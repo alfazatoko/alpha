@@ -4,7 +4,7 @@ import type { Transaction } from '../types'
 import { cn, parseLocalISO, getLocalDateString } from '../lib/utils'
 import type { KasirAccount } from './LoginScreen'
 import { printThermalReceipt, formatReceiptCenter, formatReceiptRow, formatReceiptDivider, formatReceiptDoubleDivider } from '../lib/printerService'
-import { isPpobTx, isDigitalTransferTx, getStoredCustomLabels, parseTransactionDetails } from '../lib/categoryHelper'
+import { isPpobTx, isDigitalTransferTx, getStoredCustomLabels, parseTransactionDetails, getTransactionFinancials } from '../lib/categoryHelper'
 import { formatDisplayInvoiceId, formatDisplayOfflineId, getOfflineQueue } from '../lib/offlineSyncService'
 
 interface TransactionRowProps {
@@ -83,18 +83,13 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
   // Bersihkan tag teknis internal dari keterangan tampilan
   let rawCleanKet = (t.keterangan || '')
     .replace(/\[\s*(non[_\s]tunai|admin[_\s]dalam|khusus)\s*\]/gi, '')
+    .replace(/\[\s*fee_net\s*\]/gi, '')
     .replace(/\[\s*sys:[^\]]*\]/gi, '')
     .replace(/[ \t]+/g, ' ')
     .trim();
 
-  // Ekstrak Fee / Biaya Aplikasi jika ada
-  let appFee = 0;
   if (rawCleanKet.includes('[FEE_APP:')) {
-    const feeMatch = rawCleanKet.match(/\[FEE_APP:(\d+)\]/i);
-    if (feeMatch) {
-      appFee = parseInt(feeMatch[1], 10);
-      rawCleanKet = rawCleanKet.replace(/\[fee_app:\d+\]/ig, '').trim();
-    }
+    rawCleanKet = rawCleanKet.replace(/\[\s*fee_app:\d+\s*\]/ig, '').trim();
   }
 
   const parsed = parseTransactionDetails(t, customLabels);
@@ -115,22 +110,18 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
     (t.keterangan || '').toUpperCase().includes('VOUCHER')
   );
 
-  // KUNCI UTAMA ZERO-ERROR:
-  // Hanya transaksi DIGITAL (PPOB, E-Wallet, Transfer Bank, Flip, Sinergi) yang boleh memiliki Fee Aplikasi.
-  // Tarik Tunai, Aksesoris, Voucher, dan transaksi non-digital lainnya MUTLAK TIDAK BOLEH memiliki Fee Aplikasi!
-  if (!isDigital || isTarikTunai || isAksesorisOrVoucher) {
-    appFee = 0;
-  }
+  // Gunakan helper terpusat (Zero-Error & kompatibel transaksi baru [FEE_NET] + lama)
+  const fin = getTransactionFinancials(t, customLabels);
+  const appFee = (!isDigital || isTarikTunai || isAksesorisOrVoucher) ? 0 : fin.appFee;
+  const isOrderKuota = fin.isPpob;
 
-  const isOrderKuota = isPpobTx(t, customLabels);
-  // Untuk Order Kuota: di database t.nominal sudah modal riil (termasuk fee app), dan t.adminFee sudah laba bersih (Jual - Modal Riil).
-  // Untuk kategori lain (Flip, Bank, Dana, Sinergi): t.nominal adalah nominal murni, dan t.adminFee adalah tarif kotor kasir.
-  const displayModalPokok = (appFee > 0 && isOrderKuota) ? Math.max(0, t.nominal - appFee) : t.nominal;
-  const displayTotalModal = (appFee > 0 && !isOrderKuota) ? (t.nominal + appFee) : t.nominal;
-  const displayAdminFee = (appFee > 0 && !isOrderKuota) ? Math.max(0, t.adminFee - appFee) : t.adminFee;
+  const displayModalPokok = appFee > 0 ? fin.modalPokok : t.nominal;
+  const displayTotalModal = appFee > 0 ? fin.modalRiil : t.nominal;
+  const displayAdminFee = appFee > 0 ? fin.adminBersih : t.adminFee;
+  const hasAdminDalamForTotal = (t.keterangan || '').toUpperCase().includes('[ADMIN_DALAM]');
   const displayTotal = appFee > 0
-    ? (displayTotalModal + displayAdminFee)
-    : (t.nominal + (!t.keterangan?.includes('[ADMIN_DALAM]') ? t.adminFee : 0));
+    ? (displayTotalModal + (!hasAdminDalamForTotal ? displayAdminFee : 0))
+    : (t.nominal + (!hasAdminDalamForTotal ? t.adminFee : 0));
 
   const displayJenisTransaksi = parsed.baris1Judul;
   const displaySubKategori = parsed.baris2Sub;
@@ -353,7 +344,7 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
               "text-[13px] font-black tracking-tight leading-tight",
               isKhusus ? "text-orange-600" : isNonTunai ? "text-purple-600" : ((isTarikTunai || t.kategori === 'Tarik Tunai') ? "text-rose-600" : "text-slate-900")
             )}>
-              {(appFee > 0 && isOrderKuota ? displayModalPokok : t.nominal).toLocaleString('id-ID')}
+              {(appFee > 0 ? displayModalPokok : t.nominal).toLocaleString('id-ID')}
             </div>
           </div>
           {isAksesorisOrVoucher || t.kategori === 'Aksesoris' || t.kategori === 'Voucher' || displayAdminFee === 0 ? (

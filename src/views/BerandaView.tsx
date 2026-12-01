@@ -11,7 +11,7 @@ import { saveKasirAccounts, type KasirAccount } from '../components/LoginScreen'
 import ProfitOwnerView from './ProfitOwnerView'
 import { printThermalReceipt, isAndroidBridgeAvailable } from '../lib/printerService'
 import { AbsenSelfieGalleryModal } from '../components/AbsenSelfieGalleryModal'
-import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails } from '../lib/categoryHelper'
+import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials } from '../lib/categoryHelper'
 interface BerandaViewProps {
   active: boolean
   activeView: string
@@ -5291,12 +5291,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             const isIsi = String(t.kategori).startsWith('Isi');
             
             if (!isIsi && !isKhusus) {
+              const fin = getTransactionFinancials(t, getStoredCustomLabels(t.store_id || (props.activeStoreId !== 'all' ? props.activeStoreId : undefined)));
               count++;
-              laba += Number(t.adminFee) || 0;
+              laba += fin.adminBersih;
               if (t.kategori === 'Tarik Tunai') {
                 pengeluaran += Number(t.nominal) || 0;
               } else {
-                omset += Number(t.nominal) || 0;
+                omset += fin.modalRiil;
               }
             }
           }
@@ -5876,17 +5877,18 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     return true;
   });
 
-  const ownerMonthTotalAdmin = ownerMonthSalesTxs.reduce((s, t) => s + t.adminFee, 0);
-  const ownerMonthTotalTrx = ownerMonthSalesTxs.length;
-
-  const ownerMonthTotalUangMasuk = ownerMonthSalesTxs.reduce((s, t) => s + t.nominal, 0);
-
-  const ownerTotalUangMasuk = ownerTodayTxs
-    .filter(t => t.kategori !== 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.nominal, 0);
   const ownerEffectiveStoreId = (props.pantauStoreId && props.pantauStoreId !== 'all') ? props.pantauStoreId : (props.activeStoreId && props.activeStoreId !== 'all' ? props.activeStoreId : undefined);
   const [ownerLabelsTick, setOwnerLabelsTick] = useState(0);
   const ownerCustomLabels = useMemo(() => getStoredCustomLabels(ownerEffectiveStoreId), [ownerEffectiveStoreId, ownerLabelsTick]);
+
+  const ownerMonthTotalAdmin = ownerMonthSalesTxs.reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0);
+  const ownerMonthTotalTrx = ownerMonthSalesTxs.length;
+
+  const ownerMonthTotalUangMasuk = ownerMonthSalesTxs.reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0);
+
+  const ownerTotalUangMasuk = ownerTodayTxs
+    .filter(t => t.kategori !== 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
+    .reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0);
 
   useEffect(() => {
     const handleLabelsUpdate = () => {
@@ -5918,18 +5920,18 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     !(t.keterangan || '').includes('[ADMIN_DALAM]') &&
     !(t.keterangan || '').includes('[KHUSUS]') && 
     !(t.keterangan || '').includes('[NON_TUNAI]')
-  ).reduce((s, t) => s + t.adminFee, 0)
+  ).reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0)
 
   const ownerTotalAdminNonTunai = ownerTodayTxs.filter(t => 
     !(t.keterangan || '').includes('[KHUSUS]') && 
     ((t.keterangan || '').includes('[ADMIN_DALAM]') || (t.keterangan || '').includes('[NON_TUNAI]'))
-  ).reduce((s, t) => s + t.adminFee, 0)
+  ).reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0)
 
   // Total Admin Gabungan untuk display Laba (Tunai + Non Tunai)
   const ownerTotalAdmin = ownerTotalAdminTunai + ownerTotalAdminNonTunai
   
   const ownerTotalTrx = ownerTodayTxs.length
-  const ownerTotalVolume = ownerTodayTxs.reduce((s, t) => s + t.nominal, 0)
+  const ownerTotalVolume = ownerTodayTxs.reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0)
 
   // Recalculate other stats for the 'Ringkasan Harian' modal consistency
   const ownerTotalAksesoris = ownerTodayTxs.filter(t => 
@@ -5948,27 +5950,33 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     isDigitalTransferTx(t, ownerCustomLabels) && 
     !(t.keterangan || '').includes('[KHUSUS]') && 
     !(t.keterangan || '').includes('[NON_TUNAI]')
-  ).reduce((s, t) => s + t.nominal, 0)
+  ).reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0)
   
   const ownerKasModal = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && t.kategori === 'Isi Modal Tunai Kasir').reduce((s, t) => s + t.nominal, 0)
   
   // Kas Lain Nya Calculations (Matching LaporanView logic)
-  const ownerAdminDalam = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && (t.keterangan || '').includes('[ADMIN_DALAM]')).reduce((s, t) => s + (t.adminFee || (t as any).admin || 0), 0)
-  const ownerNonTunai = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && (t.keterangan || '').includes('[NON_TUNAI]')).reduce((s, t) => s + (t.nominal || 0) + (t.adminFee || (t as any).admin || 0), 0)
-  const ownerKhusus = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && (t.keterangan || '').includes('[KHUSUS]')).reduce((s, t) => s + (t.nominal || 0) + (t.adminFee || (t as any).admin || 0), 0)
+  const ownerAdminDalam = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && (t.keterangan || '').includes('[ADMIN_DALAM]')).reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0)
+  const ownerNonTunai = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && (t.keterangan || '').includes('[NON_TUNAI]')).reduce((s, t) => {
+    const fin = getTransactionFinancials(t, ownerCustomLabels);
+    return s + fin.modalRiil + fin.adminBersih;
+  }, 0)
+  const ownerKhusus = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && (t.keterangan || '').includes('[KHUSUS]')).reduce((s, t) => {
+    const fin = getTransactionFinancials(t, ownerCustomLabels);
+    return s + fin.modalRiil + fin.adminBersih;
+  }, 0)
 
   const kasirAdminDalam = props.totalAdminDalam !== undefined
     ? props.totalAdminDalam
     : (props.transactions || [])
         .filter(t => (t.keterangan || '').includes('[ADMIN_DALAM]'))
-        .reduce((s, t) => s + (t.adminFee || (t as any).admin || 0), 0)
+        .reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0)
 
   const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai - ownerTotalTarik
   
   // ownerSaldoBank calculation (Contribution to bank balance/plafon)
   const ownerTotalBankOut = ownerTodayTxs.filter(t => 
     isDigitalTransferTx(t, ownerCustomLabels)
-  ).reduce((s, t) => s + t.nominal, 0)
+  ).reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0)
   
   const ownerIsiBank = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && t.kategori === 'Isi Saldo Bank').reduce((s, t) => s + t.nominal, 0)
   const ownerSaldoBank = ownerIsiBank - ownerTotalBankOut
@@ -6297,8 +6305,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   { label: 'Aksesoris', color: 'border-fuchsia-200 bg-fuchsia-50/50 text-fuchsia-700 dark:bg-fuchsia-950/20 dark:text-fuchsia-400 dark:border-fuchsia-900/30', icon: 'fa-headphones' },
                 ].map(cat => {
                   const txs = ownerTodayTxs.filter(t => t.kategori === cat.label);
-                  const vol = txs.reduce((s, t) => s + t.nominal, 0);
-                  const adm = txs.reduce((s, t) => s + t.adminFee, 0);
+                  const vol = txs.reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0);
+                  const adm = txs.reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0);
                   return (
                     <div key={cat.label} className={cn("p-3.5 rounded-2xl border flex flex-col justify-between transition-all hover:scale-[1.02]", cat.color)}>
                       <div className="flex items-center justify-between mb-2">

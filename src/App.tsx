@@ -22,7 +22,7 @@ import PromoBannerSlider from './components/PromoBannerSlider'
 import type { Store } from './types'
 import { preloadTransactionSound, playTransactionSound } from './lib/audioManager'
 import { PrinterReconnectModal } from './components/PrinterReconnectModal'
-import { isDigitalTransferTx, isPpobTx, getStoredCustomLabels } from './lib/categoryHelper'
+import { isDigitalTransferTx, isPpobTx, getStoredCustomLabels, getTransactionFinancials } from './lib/categoryHelper'
 import { 
   getOfflineQueue, 
   saveToOfflineQueue, 
@@ -3063,15 +3063,16 @@ const MainApp: React.FC<MainAppProps> = ({
       const isAksesoris = tx.kategori === 'Aksesoris';
       
       const storeLabels = getStoredCustomLabels(tx.store_id || targetStoreId);
+      const fin = getTransactionFinancials(tx, storeLabels);
 
       if (tx.kategori === 'Isi Saldo Bank') calcSaldoBank += tx.nominal
       if (tx.kategori === 'Isi Modal Tunai Kasir') calcKasModal += tx.nominal
       
       if (isDigitalTransferTx(tx, storeLabels)) {
-        calcSaldoBank -= tx.nominal
+        calcSaldoBank -= fin.modalRiil
         // Jika KHUSUS atau NON_TUNAI, masuk ke Kas Lainnya, bukan Penjualan Digital
         if (!(isKhusus || isNonTunai)) {
-          calcPenjualan += tx.nominal
+          calcPenjualan += fin.modalRiil
         }
       }
 
@@ -3087,9 +3088,9 @@ const MainApp: React.FC<MainAppProps> = ({
         // Obsolete
       }
 
-      // Hitung Admin Fee
+      // Hitung Admin Fee (Laba Bersih setelah Fee Aplikasi)
       if (!(isAdminDalam || isNonTunai || isKhusus)) {
-        calcAdminFee += (tx.adminFee || 0)
+        calcAdminFee += fin.adminBersih
       }
     })
 
@@ -3148,19 +3149,20 @@ const MainApp: React.FC<MainAppProps> = ({
           if (tx.kategori === 'Isi Modal Tunai Kasir') kMod += tx.nominal;
           
           const storeLabels = getStoredCustomLabels(tx.store_id || pantauStoreId);
+          const fin = getTransactionFinancials(tx, storeLabels);
           if (isDigitalTransferTx(tx, storeLabels)) {
-            sBank -= tx.nominal;
-            if (!isLain) pDig += tx.nominal;
+            sBank -= fin.modalRiil;
+            if (!isLain) pDig += fin.modalRiil;
           }
           
           if (isAksesoris && !isLain) pAks += tx.nominal;
           if (tx.kategori === 'Tarik Tunai' && !isLain) tTar += tx.nominal;
-          if (!isLain) tAdm += tx.adminFee;
+          if (!isLain) tAdm += fin.adminBersih;
 
           // Hitung detail Kas Lainnya untuk laporan
-          if (isKhusus) kKhusus += (tx.nominal + tx.adminFee);
-          if (isNonTunai) kNonTunai += (tx.nominal + tx.adminFee);
-          if (isAdminDalam) kAdminDalam += (tx.adminFee || (tx as any).admin || 0);
+          if (isKhusus) kKhusus += (fin.modalRiil + fin.adminBersih);
+          if (isNonTunai) kNonTunai += (fin.modalRiil + fin.adminBersih);
+          if (isAdminDalam) kAdminDalam += fin.adminBersih;
         });
 
         setDailyReport({
@@ -3857,12 +3859,13 @@ const MainApp: React.FC<MainAppProps> = ({
           }
         } else if (!isKhusus) {
           if (t.kasir_id === kasirUsername || kasirUsername === 'all') {
+            const fin = getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStore));
             count++
-            adminFee += Number(t.adminFee) || 0
+            adminFee += fin.adminBersih
             if (t.kategori === 'Tarik Tunai') {
               pengeluaran += Number(t.nominal) || 0
             } else {
-              omset += Number(t.nominal) || 0
+              omset += fin.modalRiil
             }
           }
         }
@@ -3934,15 +3937,23 @@ const MainApp: React.FC<MainAppProps> = ({
   const handleStartEdit = (tx: Transaction) => {
     setEditingTx(tx)
     setEditKategori(tx.kategori)
-    setEditNominal(tx.nominal.toLocaleString('id-ID').replace(/,/g, '.'))
+    const storeLabels = getStoredCustomLabels(tx.store_id || targetStoreId)
+    const fin = getTransactionFinancials(tx, storeLabels)
+    const isPpob = tx.kategori === 'Order Kuota' || isPpobTx(tx, storeLabels)
+
+    setEditNominal(fin.modalRiil.toLocaleString('id-ID').replace(/,/g, '.'))
     
-    if (tx.kategori === 'Order Kuota') {
-      setEditAdmin((tx.nominal + tx.adminFee).toLocaleString('id-ID').replace(/,/g, '.'))
+    if (isPpob) {
+      setEditAdmin((fin.modalRiil + fin.adminBersih).toLocaleString('id-ID').replace(/,/g, '.'))
     } else {
-      setEditAdmin(tx.adminFee.toLocaleString('id-ID').replace(/,/g, '.'))
+      setEditAdmin(fin.adminBersih.toLocaleString('id-ID').replace(/,/g, '.'))
     }
     
-    setEditKeterangan(tx.keterangan)
+    let editKet = tx.keterangan || ''
+    if (fin.isLegacyGrossFee && !/\[\s*FEE_NET\s*\]/i.test(editKet)) {
+      editKet = `${editKet} [FEE_NET]`.trim()
+    }
+    setEditKeterangan(editKet)
   }
 
   const handleSaveEdit = () => {
@@ -3950,7 +3961,8 @@ const MainApp: React.FC<MainAppProps> = ({
     const newNominal = parseNominal(editNominal)
     let newAdmin = parseNominal(editAdmin)
 
-    if (editKategori === 'Order Kuota') {
+    const storeLabels = getStoredCustomLabels(editingTx.store_id || targetStoreId)
+    if (editKategori === 'Order Kuota' || isPpobTx({ kategori: editKategori, keterangan: editKeterangan }, storeLabels)) {
       newAdmin = newAdmin - newNominal;
     }
 
@@ -4024,18 +4036,20 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const totalAdmin = todayTransactions
     .filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.adminFee, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).adminBersih, 0)
 
   const totalAksesoris = todayTransactions
     .filter(t => t.kategori === 'Aksesoris' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
     .reduce((s, t) => s + t.nominal, 0)
 
-  const totalVolume = todayTransactions.filter(t => !t.kategori.startsWith('Isi')).reduce((s, t) => s + t.nominal, 0)
+  const totalVolume = todayTransactions
+    .filter(t => !t.kategori.startsWith('Isi'))
+    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).modalRiil, 0)
   
   // Penjualan Digital: Transfer + DANA + FLIP + Kuota (Today Only, Cashier drawer only)
   const penjualanDigital = todayTransactions
-    .filter(t => isDigitalTransferTx(t, getStoredCustomLabels(targetStoreId)) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.nominal, 0)
+    .filter(t => isDigitalTransferTx(t, getStoredCustomLabels(t.store_id || targetStoreId)) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
+    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).modalRiil, 0)
 
   // Saldo Real Aplikasi: Akumulasi dari input manual di Isi Saldo (Today Only)
   const totalSaldoReal = todayTransactions
@@ -4044,15 +4058,21 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const totalKhusus = todayTransactions
     .filter(t => (t.keterangan || '').includes('[KHUSUS]'))
-    .reduce((s, t) => s + (t.nominal + t.adminFee), 0)
+    .reduce((s, t) => {
+      const fin = getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId));
+      return s + (fin.modalRiil + fin.adminBersih);
+    }, 0)
 
   const totalNonTunai = todayTransactions
     .filter(t => (t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + (t.nominal + t.adminFee), 0)
+    .reduce((s, t) => {
+      const fin = getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId));
+      return s + (fin.modalRiil + fin.adminBersih);
+    }, 0)
 
   const totalAdminDalam = todayTransactions
     .filter(t => (t.keterangan || '').includes('[ADMIN_DALAM]'))
-    .reduce((s, t) => s + (t.adminFee || (t as any).admin || 0), 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).adminBersih, 0)
 
   const kasLainnya = totalAdminDalam + totalKhusus + totalNonTunai
 

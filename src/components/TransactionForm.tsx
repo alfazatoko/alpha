@@ -9,6 +9,7 @@ import {
   isChannelHidden, 
   getTransactionSystemId, 
   isPpobTx, 
+  resolveSystemId,
   TransferSystemId,
   parseTransactionDetails 
 } from '../lib/categoryHelper'
@@ -1395,8 +1396,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   };
 
   // Handler pemilihan preset otomatis:
-  // Ketika kasir memilih preset, fee aplikasi tombol otomatis ditiadakan (di-nol-kan)
-  // dan tujuan transaksi diselaraskan, sehingga modal & harga jual 100% menggunakan preset.
+  // Jika preset memiliki harga (Modal & Jual > 0, seperti Token Listrik / Pulsa di Order Kuota),
+  // fee aplikasi tombol otomatis ditiadakan (di-nol-kan) agar tidak dobel fee,
+  // dan nominal/admin diisi dari preset. Jika preset hanya teks keterangan (tanpa harga),
+  // fee aplikasi tombol tetap dipertahankan.
   const handleSelectPresetItem = (p: any) => {
     if (!p) return;
     const pCat = p.kategori || 'Order Kuota';
@@ -1405,7 +1408,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     const upper = cleanPKet.toUpperCase();
     const pModal = Number(p.modal) || 0;
     const pJual = Number(p.jual) || 0;
-    const isOrderKuota = pCat.toLowerCase() === 'order kuota';
+    const pSysId = resolveSystemId(pCat, customLabels);
+    const isOrderKuota = pSysId === 'PPOB' || pSysId === 'PPOB_2' || pCat.toLowerCase() === 'order kuota';
+    const hasPresetPricing = pModal > 0 && pJual > 0;
 
     // 1. Sinkronkan nama tujuan transaksi sesuai produk preset otomatis
     let matchedTujuan = selectedTujuan;
@@ -1430,28 +1435,33 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       else if (upper.includes('MANDIRI')) setSelectedBank('BANK MANDIRI');
     }
 
-    // 2. KUNCI UTAMA: Tiadakan (nol-kan) fee aplikasi jika memilih preset otomatis!
-    setSelectedTujuanFee(0);
+    // 2. KUNCI UTAMA: Tiadakan (nol-kan) fee aplikasi jika memilih preset yang memiliki harga!
+    // Jika preset hanya teks keterangan (pModal === 0 && pJual === 0), pertahankan fee aplikasi yang dipilih.
+    if (hasPresetPricing || (isOrderKuota && pModal > 0)) {
+      setSelectedTujuanFee(0);
+    }
 
-    // 3. Set Keterangan produk: Simpan nama preset apa adanya (misal MAXIM ISI 40)
+    // 3. Set Keterangan produk: Simpan nama preset apa adanya (misal MAXIM ISI 40 / TOKEN LISTRIK 20K)
     setKeterangan(cleanPKet.toUpperCase());
     setIsKetAuto(true);
 
     // 4. Set Nominal & Admin (Modal & Jual)
-    if (isOrderKuota) {
-      if (isCurrentNominalAdmin) {
+    if (hasPresetPricing) {
+      setIsAdminManuallyEdited(true);
+      if (isOrderKuota && !isCurrentNominalAdmin) {
+        setNominal(pModal.toLocaleString('id-ID').replace(/,/g, '.'));
+        setAdmin(pJual.toLocaleString('id-ID').replace(/,/g, '.'));
+        setTimeout(() => adminRef.current?.focus(), 50);
+      } else {
         setNominal(pModal.toLocaleString('id-ID').replace(/,/g, '.'));
         const calculatedAdmin = Math.max(0, pJual - pModal);
         setAdmin(calculatedAdmin.toLocaleString('id-ID').replace(/,/g, '.'));
         setTimeout(() => adminRef.current?.focus(), 50);
-      } else {
-        setNominal(pModal.toLocaleString('id-ID').replace(/,/g, '.'));
-        setAdmin(pJual.toLocaleString('id-ID').replace(/,/g, '.'));
-        setTimeout(() => adminRef.current?.focus(), 50);
       }
-    } else {
+    } else if (pModal > 0) {
       setNominal(pModal.toLocaleString('id-ID').replace(/,/g, '.'));
-      if (pJual > 0) setAdmin(pJual.toLocaleString('id-ID').replace(/,/g, '.'));
+      setTimeout(() => nominalRef.current?.focus(), 50);
+    } else {
       setTimeout(() => nominalRef.current?.focus(), 50);
     }
   };
@@ -1571,10 +1581,29 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           return
         }
       } else {
-        // Untuk kategori lain: Admin harus lebih kecil dari Nominal (reminder saja, tidak block)
+        // Untuk kategori lain (Bank UOB, DANA, Flip, Tarik Tunai): Admin harus lebih kecil dari Nominal
         if (cleanAdmin >= cleanNominal) {
           setErrorMsg('⚠️ Perhatian: ADMIN biasanya lebih kecil dari NOMINAL. Pastikan tidak terbalik!')
           return
+        }
+
+        // METODE 2 (Seragam dengan Order Kuota):
+        // Untuk semua transaksi DIGITAL non-PPOB yang memiliki Fee Aplikasi (Bank UOB, DANA, Flip):
+        // - nominal disimpan sebagai Modal Riil (Nominal Pokok + Fee Aplikasi) -> Aset Bank & Uang Masuk akurat 100%
+        // - admin_fee disimpan sebagai Laba Bersih (Admin Kasir - Fee Aplikasi) -> Laba sinkron di semua halaman & SQL
+        if (activeMode === 'DIGITAL' && selectedTujuanFee > 0) {
+          if (cleanAdmin <= selectedTujuanFee) {
+            setErrorMsg(`Admin (${saveAdmin}) harus lebih besar dari Fee Aplikasi (${selectedTujuanFee.toLocaleString('id-ID')})!`)
+            adminRef.current?.focus()
+            return
+          }
+          const calculatedModal = cleanNominal + selectedTujuanFee;
+          const calculatedNetAdmin = cleanAdmin - selectedTujuanFee;
+          saveNominal = formatInputRupiah(calculatedModal.toString());
+          saveAdmin = formatInputRupiah(calculatedNetAdmin.toString());
+          if (!finalKeteranganBase.includes('[FEE_NET]')) {
+            finalKeteranganBase += ' [FEE_NET]';
+          }
         }
       }
       
@@ -2025,11 +2054,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 // Only show if user has typed something and there's a match
                 if (searchWords.length === 0) return null;
                 
+                const safeKatSysId = resolveSystemId(safeKat, customLabels);
                 const filtered = presets.filter(p => {
                   if (!p || p.id?.startsWith?.('_') || typeof p.keterangan !== 'string' || !p.keterangan.trim()) return false;
                   const pCat = p.kategori || 'Order Kuota';
                   const pKetLower = p.keterangan.toLowerCase();
-                  return pCat.toLowerCase() === safeKat.toLowerCase() && searchWords.every(w => pKetLower.includes(w));
+                  const pSysId = resolveSystemId(pCat, customLabels);
+                  const catMatch = pCat.toLowerCase() === safeKat.toLowerCase() || (pSysId !== 'OTHER' && pSysId === safeKatSysId);
+                  return catMatch && searchWords.every(w => pKetLower.includes(w));
                 });
                 
                 if (filtered.length === 0) return null;
@@ -2610,11 +2642,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
               .toLowerCase();
             const searchWords = cleanQuery.split(/\s+/).filter(Boolean);
             if (searchWords.length === 0) return null;
+            const safeKatSysId = resolveSystemId(safeKat, customLabels);
             const filtered = presets.filter(p => {
               if (!p || p.id?.startsWith?.('_') || typeof p.keterangan !== 'string' || !p.keterangan.trim()) return false;
               const pCat = p.kategori || 'Order Kuota';
               const pKetLower = p.keterangan.toLowerCase();
-              return pCat.toLowerCase() === safeKat.toLowerCase() && searchWords.every(w => pKetLower.includes(w));
+              const pSysId = resolveSystemId(pCat, customLabels);
+              const catMatch = pCat.toLowerCase() === safeKat.toLowerCase() || (pSysId !== 'OTHER' && pSysId === safeKatSysId);
+              return catMatch && searchWords.every(w => pKetLower.includes(w));
             });
             if (filtered.length === 0) return null;
             
@@ -3052,11 +3087,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   .toLowerCase();
                 const searchWords = cleanQuery.split(/\s+/).filter(Boolean);
                 if (searchWords.length === 0) return null;
+                const safeKatSysId = resolveSystemId(safeKat, customLabels);
                 const filtered = presets.filter(p => {
                   if (!p || p.id?.startsWith?.('_') || typeof p.keterangan !== 'string' || !p.keterangan.trim()) return false;
                   const pCat = p.kategori || 'Order Kuota';
                   const pKetLower = p.keterangan.toLowerCase();
-                  return pCat.toLowerCase() === safeKat.toLowerCase() && searchWords.every(w => pKetLower.includes(w));
+                  const pSysId = resolveSystemId(pCat, customLabels);
+                  const catMatch = pCat.toLowerCase() === safeKat.toLowerCase() || (pSysId !== 'OTHER' && pSysId === safeKatSysId);
+                  return catMatch && searchWords.every(w => pKetLower.includes(w));
                 });
                 if (filtered.length === 0) return null;
                 return filtered.map(p => {

@@ -8,7 +8,8 @@ import {
   getChannelDisplayLabel,
   getTransactionSystemId,
   isPpobTx,
-  resolveSystemId
+  resolveSystemId,
+  getTransactionFinancials
 } from '../lib/categoryHelper';
 
 interface ProfitOwnerViewProps {
@@ -219,17 +220,10 @@ export const getCategoryColor = (categoryName: string, customLabels?: Record<str
 };
 
 export const getCleanAdminProfit = (
-  t: { kategori?: string; adminFee?: number; admin_fee?: number; keterangan?: string },
+  t: { kategori?: string; adminFee?: number; admin_fee?: number; keterangan?: string; nominal?: number },
   customLabels?: Record<string, any>
 ): number => {
-  const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-  const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-  const rawAdmin = Number(t.adminFee ?? (t as any).admin_fee ?? 0);
-  const isOrderKuota = isPpobTx(t, customLabels);
-  if (appFee > 0 && !isOrderKuota) {
-    return Math.max(0, rawAdmin - appFee);
-  }
-  return rawAdmin;
+  return getTransactionFinancials(t, customLabels).adminBersih;
 };
 
 export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
@@ -831,10 +825,10 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
       const txStoreId = t.store_id || (effectiveStoreId !== 'all' ? effectiveStoreId : undefined);
       const txLabels = txStoreId ? getStoredCustomLabels(txStoreId) : customLabels;
       const normName = getNormalizedCategory(t.kategori, t, txLabels);
-      const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-      const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-      const cleanAdmin = getCleanAdminProfit(t, txLabels);
-      const nominal = Number(t.nominal || 0);
+      const fin = getTransactionFinancials(t, txLabels);
+      const appFee = fin.appFee;
+      const cleanAdmin = fin.adminBersih;
+      const nominal = fin.modalRiil;
 
       const prev = catMap.get(normName) || { count: 0, omzet: 0, profit: 0, totalFeeApp: 0 };
       catMap.set(normName, {

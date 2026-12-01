@@ -11,7 +11,8 @@ import {
   getTransactionSystemId, 
   isDigitalTransferTx, 
   isPpobTx,
-  resolveSystemId 
+  resolveSystemId,
+  getTransactionFinancials
 } from '../lib/categoryHelper'
 
 interface LaporanViewProps {
@@ -793,7 +794,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
   // Hitung ulang total berdasarkan transaksi yang difilter agar laporan akurat sesuai tanggal terpilih
   const sum = (txs: Transaction[]) => txs.reduce((s, t) => s + t.nominal, 0);
-  const sumAdmin = (txs: Transaction[]) => txs.reduce((s, t) => s + t.adminFee, 0);
+  const sumModalRiil = (txs: Transaction[]) => txs.reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0);
+  const sumAdmin = (txs: Transaction[]) => txs.reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0);
   const totalTunaiVoucher = totalUangKeseluruhan - totalUangQris;
   const {
     currentIsiBank,
@@ -811,8 +813,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     currentUangMasuk
   } = useMemo(() => {
     const isiBank = sum(props.transactions.filter(t => t.kategori === 'Isi Saldo Bank'));
-    const penjualanDigital = sum(props.transactions.filter(t => isDigitalTransferTx(t, customLabels) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
-    const saldoBank = isiBank - sum(props.transactions.filter(t => isDigitalTransferTx(t, customLabels)));
+    const penjualanDigital = sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
+    const saldoBank = isiBank - sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels)));
 
     const totalAksesoris = sum(props.transactions.filter(t => (t.kategori === 'Aksesoris' || getTransactionSystemId(t, customLabels) === 'AKSESORIS') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const totalTarik = sum(props.transactions.filter(t => (t.kategori === 'Tarik Tunai' || getTransactionSystemId(t, customLabels) === 'TARIK') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
@@ -821,17 +823,23 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     const adminDalam = sumAdmin(txsAdminDalam);
 
     const txsNonTunai = props.transactions.filter(t => (t.keterangan || '').includes('[NON_TUNAI]'));
-    const nonTunai = txsNonTunai.reduce((s, t) => s + t.nominal + t.adminFee, 0);
+    const nonTunai = txsNonTunai.reduce((s, t) => {
+      const fin = getTransactionFinancials(t, customLabels);
+      return s + fin.modalRiil + fin.adminBersih;
+    }, 0);
 
     const txsKhusus = props.transactions.filter(t => (t.keterangan || '').includes('[KHUSUS]'));
-    const khusus = txsKhusus.reduce((s, t) => s + t.nominal + t.adminFee, 0);
+    const khusus = txsKhusus.reduce((s, t) => {
+      const fin = getTransactionFinancials(t, customLabels);
+      return s + fin.modalRiil + fin.adminBersih;
+    }, 0);
 
     const totalAdmin = sumAdmin(props.transactions.filter(t => !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const totalSaldoKasLama = props.kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik;
     const totalSaldoKas = totalSaldoKasLama + totalTunaiVoucher;
 
     const txCount = props.transactions.filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')).length;
-    const uangMasuk = sum(props.transactions.filter(t => (t.kategori !== 'Tarik Tunai' && getTransactionSystemId(t, customLabels) !== 'TARIK') && !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
+    const uangMasuk = sumModalRiil(props.transactions.filter(t => (t.kategori !== 'Tarik Tunai' && getTransactionSystemId(t, customLabels) !== 'TARIK') && !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
 
     return {
       currentIsiBank: isiBank,
@@ -873,7 +881,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     const yAdmin = sumAdmin(yTxs.filter(t => !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const yTarik = sum(yTxs.filter(t => (t.kategori === 'Tarik Tunai' || getTransactionSystemId(t, customLabels) === 'TARIK') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const yTxCount = yTxs.filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')).length;
-    const yUangMasuk = sum(yTxs.filter(t => (t.kategori !== 'Tarik Tunai' && getTransactionSystemId(t, customLabels) !== 'TARIK') && !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
+    const yUangMasuk = sumModalRiil(yTxs.filter(t => (t.kategori !== 'Tarik Tunai' && getTransactionSystemId(t, customLabels) !== 'TARIK') && !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     
     return {
       admin: yAdmin,
@@ -910,8 +918,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         color: cfg.color,
         printColor: cfg.printColor,
         txs: khususTxs,
-        nominal: khususTxs.reduce((s, t) => s + t.nominal, 0),
-        adminFee: khususTxs.reduce((s, t) => s + t.adminFee, 0)
+        nominal: khususTxs.reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0),
+        adminFee: khususTxs.reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0)
       });
     }
 
@@ -933,8 +941,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           color: cfg.color,
           printColor: cfg.printColor,
           txs: matched,
-          nominal: matched.reduce((s, t) => s + t.nominal, 0),
-          adminFee: matched.reduce((s, t) => s + t.adminFee, 0)
+          nominal: matched.reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0),
+          adminFee: matched.reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0)
         });
       }
     }
@@ -956,8 +964,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           color: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300',
           printColor: 'bg-gray-100 text-gray-600',
           txs,
-          nominal: txs.reduce((s, t) => s + t.nominal, 0),
-          adminFee: txs.reduce((s, t) => s + t.adminFee, 0)
+          nominal: txs.reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0),
+          adminFee: txs.reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0)
         });
       }
     }

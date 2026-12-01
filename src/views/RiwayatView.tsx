@@ -9,7 +9,8 @@ import {
   getChannelDisplayLabel, 
   getTransactionSystemId, 
   resolveSystemId,
-  isPpobTx 
+  isPpobTx,
+  getTransactionFinancials
 } from '../lib/categoryHelper'
 
 interface RiwayatViewProps {
@@ -278,38 +279,26 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
     .reduce((s, t) => s + t.nominal, 0)
   const todayUangMasuk = dateFilteredTransactions
     .filter(t => t.kategori !== 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.nominal, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0)
   const todayVolume = dateFilteredTransactions
     .filter(t => !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.nominal, 0)
-  // Total Admin Tunai (kasir terima uang admin tunai)
+    .reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0)
+  // Total Admin Tunai (kasir terima uang admin tunai — sudah dikurangi Fee Aplikasi)
   const todayAdminTunai = dateFilteredTransactions
     .filter(t => 
       !(t.keterangan || '').includes('[KHUSUS]') && 
       !(t.keterangan || '').includes('[NON_TUNAI]') && 
       !(t.keterangan || '').includes('[ADMIN_DALAM]')
     )
-    .reduce((s, t) => {
-      const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-      const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-      const isPpob = isPpobTx(t, customLabels);
-      const cleanAdmin = (appFee > 0 && !isPpob) ? Math.max(0, t.adminFee - appFee) : t.adminFee;
-      return s + cleanAdmin;
-    }, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0)
 
-  // Total Admin Non Tunai (potong dalam saldo / via digital)
+  // Total Admin Non Tunai (potong dalam saldo / via digital — sudah dikurangi Fee Aplikasi)
   const todayAdminNonTunai = dateFilteredTransactions
     .filter(t => 
       !(t.keterangan || '').includes('[KHUSUS]') && 
       ((t.keterangan || '').includes('[NON_TUNAI]') || (t.keterangan || '').includes('[ADMIN_DALAM]'))
     )
-    .reduce((s, t) => {
-      const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-      const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-      const isPpob = isPpobTx(t, customLabels);
-      const cleanAdmin = (appFee > 0 && !isPpob) ? Math.max(0, t.adminFee - appFee) : t.adminFee;
-      return s + cleanAdmin;
-    }, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0)
 
   // Total Admin Keseluruhan (Gabungan Tunai + Non Tunai)
   const todayAdmin = todayAdminTunai + todayAdminNonTunai
@@ -319,13 +308,8 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
   const startIndex = (currentPage - 1) * itemsPerPage
   const paginatedTransactions = filteredTransactions.slice(startIndex, startIndex + itemsPerPage)
 
-  const totalNominal = filteredTransactions.reduce((s, t) => s + t.nominal, 0)
-  const totalAdmin = filteredTransactions.reduce((s, t) => {
-    const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-    const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-    const cleanAdmin = (appFee > 0 && t.kategori !== 'Order Kuota') ? Math.max(0, t.adminFee - appFee) : t.adminFee;
-    return s + cleanAdmin;
-  }, 0)
+  const totalNominal = filteredTransactions.reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0)
+  const totalAdmin = filteredTransactions.reduce((s, t) => s + getTransactionFinancials(t, customLabels).adminBersih, 0)
 
   const filteredSaldoTransactions = props.transactions.filter(t => {
     if (!t.kategori.startsWith('Isi')) return false
@@ -858,10 +842,11 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                           <td className="py-2 px-3">
                             <div className="flex flex-wrap items-center gap-1.5 max-w-[320px]">
                               {(() => {
-                                const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-                                const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
+                                const fin = getTransactionFinancials(t, customLabels);
+                                const appFee = fin.appFee;
                                 const cleanKet = (t.keterangan || '')
                                   .replace(/\[\s*fee_app:\d+\s*\]/gi, '')
+                                  .replace(/\[\s*fee_net\s*\]/gi, '')
                                   .replace(/\[\s*non[_\s]tunai\s*\]/gi, '')
                                   .replace(/\[\s*khusus\s*\]/gi, '')
                                   .replace(/\[\s*admin[_\s]dalam\s*\]/gi, '')
@@ -894,17 +879,13 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                           </td>
                           <td className="py-2 px-3 text-xs font-bold text-right text-slate-700 dark:text-slate-300 tabular-nums">
                             {(() => {
-                              const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-                              const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-                              const isOrderKuota = isPpobTx(t, customLabels);
+                              const fin = getTransactionFinancials(t, customLabels);
                               return (
                                 <div>
-                                  <div>{t.nominal.toLocaleString('id-ID')}</div>
-                                  {appFee > 0 && (
+                                  <div>{fin.modalRiil.toLocaleString('id-ID')}</div>
+                                  {fin.appFee > 0 && (
                                     <div className="text-[9px] font-semibold text-slate-400 dark:text-slate-500">
-                                      {isOrderKuota
-                                        ? `(${(t.nominal - appFee).toLocaleString('id-ID')} + Fee ${appFee.toLocaleString('id-ID')})`
-                                        : `Total Modal: ${(t.nominal + appFee).toLocaleString('id-ID')}`}
+                                      ({fin.modalPokok.toLocaleString('id-ID')} + Fee {fin.appFee.toLocaleString('id-ID')})
                                     </div>
                                   )}
                                 </div>
@@ -913,24 +894,20 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                           </td>
                           <td className="py-2 px-3 text-xs font-bold text-right text-emerald-600 tabular-nums">
                             {(() => {
-                              const feeMatch = (t.keterangan || '').match(/\[FEE_APP:(\d+)\]/i);
-                              const appFee = feeMatch ? parseInt(feeMatch[1], 10) : 0;
-                              const effectiveAdmin = (appFee > 0 && !isPpobTx(t, customLabels))
-                                ? Math.max(0, t.adminFee - appFee)
-                                : t.adminFee;
+                              const fin = getTransactionFinancials(t, customLabels);
                               return (
                                 <div>
-                                  <div>+{effectiveAdmin.toLocaleString('id-ID')}</div>
-                                  {appFee > 0 && !isPpobTx(t, customLabels) && (
+                                  <div>+{fin.adminBersih.toLocaleString('id-ID')}</div>
+                                  {fin.appFee > 0 && !fin.isPpob && (
                                     <div className="text-[8px] text-slate-400 dark:text-slate-500 font-normal">
-                                      (Tarif: {t.adminFee.toLocaleString('id-ID')})
+                                      (Tarif: {fin.adminKotor.toLocaleString('id-ID')})
                                     </div>
                                   )}
                                 </div>
                               );
                             })()}
                           </td>
-                          <td className="py-2 px-3 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums">{(t.nominal + t.adminFee).toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-3 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums">{(() => { const fin = getTransactionFinancials(t, customLabels); return (fin.modalRiil + fin.adminBersih).toLocaleString('id-ID'); })()}</td>
                           <td className="py-2 px-3">
                             <div className="flex items-center justify-center gap-1.5">
                               {canEdit ? (

@@ -387,6 +387,7 @@ export const parseTransactionDetails = (
     .replace(/\[\s*admin[_\s]dalam\s*\]/gi, '')
     .replace(/\[\s*khusus\s*\]/gi, '')
     .replace(/\[\s*fee_app:\d+\s*\]/gi, '')
+    .replace(/\[\s*fee_net\s*\]/gi, '')
     .replace(/\[\s*sys:[^\]]+\]/gi, '')
     .replace(/\[\s*split:[^\]]+\]/gi, '')
     .trim();
@@ -535,5 +536,110 @@ export const parseTransactionDetails = (
     baris1Judul: sumberNama.toUpperCase(),
     baris2Sub: targetLayanan,
     baris3Catatan: manualNotes
+  };
+};
+
+export interface TransactionFinancials {
+  appFee: number;
+  isPpob: boolean;
+  isNetStored: boolean;
+  isLegacyGrossFee: boolean;
+  modalPokok: number;
+  modalRiil: number;
+  adminBersih: number;
+  adminKotor: number;
+  totalBayar: number;
+}
+
+/**
+ * Helper Akuntansi Terpusat (Single Source of Truth) untuk Fee Aplikasi & Laba Bersih.
+ * - Transaksi PPOB (Order Kuota / Sinergi) dan transaksi baru ber-tag [FEE_NET]:
+ *   nominal di DB = Modal Riil (Pokok + Fee App), adminFee di DB = Laba Bersih (Admin - Fee App).
+ * - Transaksi lama non-PPOB ber-tag [FEE_APP:xxx] tanpa [FEE_NET]:
+ *   otomatis dinormalisasi agar Aset Bank, Uang Masuk, Laci Kasir, dan Admin/Laba 100% sinkron.
+ */
+export const getTransactionFinancials = (
+  tx: { kategori?: string; keterangan?: string; nominal?: number; adminFee?: number; admin_fee?: number } | undefined | null,
+  customLabels?: Record<string, any>
+): TransactionFinancials => {
+  if (!tx) {
+    return {
+      appFee: 0,
+      isPpob: false,
+      isNetStored: false,
+      isLegacyGrossFee: false,
+      modalPokok: 0,
+      modalRiil: 0,
+      adminBersih: 0,
+      adminKotor: 0,
+      totalBayar: 0
+    };
+  }
+
+  const rawNominal = Number(tx.nominal) || 0;
+  const rawAdmin = Number(tx.adminFee ?? tx.admin_fee ?? 0) || 0;
+  const ket = (tx.keterangan || '');
+  const upperKet = ket.toUpperCase();
+
+  const sysId = getTransactionSystemId(tx, customLabels);
+  const isDigital = ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].includes(sysId);
+  const isPpob = sysId === 'PPOB' || sysId === 'PPOB_2';
+
+  const lowerKat = (tx.kategori || '').toLowerCase();
+  const isNonDigitalGuard =
+    !isDigital ||
+    sysId === 'TARIK' ||
+    sysId === 'AKSESORIS' ||
+    sysId === 'VOUCHER' ||
+    lowerKat.includes('tarik') ||
+    lowerKat.includes('aksesoris') ||
+    lowerKat.includes('voucher') ||
+    upperKet.includes('TARIK TUNAI') ||
+    upperKet.includes('AKSESORIS') ||
+    upperKet.includes('VOUCHER');
+
+  let appFee = 0;
+  if (!isNonDigitalGuard) {
+    const feeMatch = ket.match(/\[\s*FEE_APP:(\d+)\s*\]/i);
+    if (feeMatch) {
+      appFee = parseInt(feeMatch[1], 10) || 0;
+    }
+  }
+
+  const hasFeeNetTag = /\[\s*FEE_NET\s*\]/i.test(ket);
+  const isNetStored = isPpob || hasFeeNetTag;
+  const isLegacyGrossFee = appFee > 0 && !isNetStored;
+
+  const modalPokok = (appFee > 0 && isNetStored)
+    ? Math.max(0, rawNominal - appFee)
+    : rawNominal;
+
+  const modalRiil = isLegacyGrossFee
+    ? rawNominal + appFee
+    : rawNominal;
+
+  const adminBersih = isLegacyGrossFee
+    ? Math.max(0, rawAdmin - appFee)
+    : rawAdmin;
+
+  const adminKotor = (appFee > 0 && isNetStored)
+    ? rawAdmin + appFee
+    : rawAdmin;
+
+  const hasAdminDalam = upperKet.includes('[ADMIN_DALAM]');
+  const totalBayar = hasAdminDalam
+    ? modalRiil
+    : modalRiil + adminBersih;
+
+  return {
+    appFee,
+    isPpob,
+    isNetStored,
+    isLegacyGrossFee,
+    modalPokok,
+    modalRiil,
+    adminBersih,
+    adminKotor,
+    totalBayar
   };
 };
