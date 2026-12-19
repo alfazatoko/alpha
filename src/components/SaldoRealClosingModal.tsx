@@ -1,5 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { formatRupiah, formatInputRupiah, cn } from '../lib/utils';
+import type { TransferSystemId } from '../lib/categoryHelper';
+
+export interface WalletClosingChannelInfo {
+  id: TransferSystemId;
+  label: string;
+  saldoAkhir: number;
+}
+
+export interface ClosingInputRow {
+  nominal: number;
+  keterangan: string;
+  channelId?: TransferSystemId;
+}
 
 export interface SaldoRealClosingModalProps {
   isOpen: boolean;
@@ -12,7 +25,7 @@ export interface SaldoRealClosingModalProps {
   initialCatatan: string;
   onCatatanChange?: (val: string) => void;
   onSave: (
-    finalRows: { nominal: number; keterangan: string }[],
+    finalRows: ClosingInputRow[],
     options: { isOperkan: boolean; targetKasirId: string },
     catatan: string,
     andShareWA: boolean
@@ -23,6 +36,9 @@ export interface SaldoRealClosingModalProps {
   setTargetKasirId: (id: string) => void;
   isOperkanSaldo: boolean;
   setIsOperkanSaldo: (val: boolean) => void;
+  walletMode?: boolean;
+  walletChannels?: WalletClosingChannelInfo[];
+  existingClosingTotal?: number;
 }
 
 export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React.memo(({
@@ -42,9 +58,12 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
   setTargetKasirId,
   isOperkanSaldo,
   setIsOperkanSaldo,
+  walletMode = false,
+  walletChannels = [],
+  existingClosingTotal = 0,
 }) => {
   // Local state isolated from parent to eliminate typing and scroll lag
-  const [rows, setRows] = useState<{ nominal: string; keterangan: string }[]>([
+  const [rows, setRows] = useState<{ nominal: string; keterangan: string; channelId?: TransferSystemId }[]>([
     { nominal: '', keterangan: '' },
     { nominal: '', keterangan: '' },
   ]);
@@ -52,15 +71,31 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
   const [showCatatanInput, setShowCatatanInput] = useState(Boolean(initialCatatan && initialCatatan.trim()));
   const [confirmSelisih, setConfirmSelisih] = useState(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasOpenRef = useRef(false);
 
-  // Sync initial note when modal opens
+  // Sync initial note & prefill rows only when modal transitions open
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setCatatan(initialCatatan || '');
       setShowCatatanInput(Boolean(initialCatatan && initialCatatan.trim()));
       setConfirmSelisih(false);
+      if (walletMode && walletChannels.length > 0) {
+        setRows(
+          walletChannels.map(ch => ({
+            nominal: '',
+            keterangan: ch.label,
+            channelId: ch.id,
+          }))
+        );
+      } else {
+        setRows([
+          { nominal: '', keterangan: '' },
+          { nominal: '', keterangan: '' },
+        ]);
+      }
     }
-  }, [isOpen, initialCatatan]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, initialCatatan, walletMode, walletChannels]);
 
   // Clean up debounce timer on unmount
   useEffect(() => {
@@ -69,9 +104,9 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
     };
   }, []);
 
-  // Keyboard shortcut listener (1, 2, 3, 4)
+  // Keyboard shortcut listener (1, 2, 3, 4) for Mode OFF
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || walletMode) return;
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
@@ -83,15 +118,53 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [isOpen, quickOptions, rows]);
+  }, [isOpen, walletMode, quickOptions, rows]);
 
   if (!isOpen) return null;
 
-  const totalNominal = rows.reduce((sum, r) => sum + (parseInt(r.nominal.replace(/\./g, '')) || 0), 0);
+  const parseRowNominal = (raw: string) => parseInt(raw.replace(/\./g, ''), 10) || 0;
+  const totalNominal = rows.reduce((sum, r) => sum + parseRowNominal(r.nominal), 0);
   const selisihLive = totalNominal - currentSaldoBank;
   const isKlopLive = totalNominal > 0 && selisihLive === 0;
   const isSurplusLive = totalNominal > 0 && selisihLive > 0;
   const isAllEmpty = rows.every(r => !r.nominal);
+
+  // Deteksi selisih per-aplikasi saat Mode Dompet ON:
+  // - Jika saldo sistem aplikasi = 0 dan input dibiarkan kosong -> dianggap sesuai (boleh kosong)
+  // - Jika saldo sistem aplikasi = 0 tetapi kasir mengisi > 0 -> selisih (LEBIH) & perlu konfirmasi ulang
+  // - Jika saldo sistem aplikasi != 0 dan input kosong atau nominal beda -> selisih & perlu konfirmasi ulang
+  const channelSystemMap = new Map<TransferSystemId, number>(
+    walletChannels.map(ch => [ch.id, ch.saldoAkhir])
+  );
+  const mismatchApps: { label: string; diff: number; isMissingInput: boolean }[] = [];
+  if (walletMode) {
+    walletChannels.forEach(ch => {
+      const matchedRow = rows.find(r => r.channelId === ch.id);
+      const raw = matchedRow?.nominal || '';
+      const val = parseRowNominal(raw);
+      const isEmpty = raw.trim() === '';
+      if (isEmpty && ch.saldoAkhir === 0) return;
+      const diff = val - ch.saldoAkhir;
+      if (diff !== 0) {
+        mismatchApps.push({
+          label: ch.label,
+          diff,
+          isMissingInput: isEmpty && ch.saldoAkhir !== 0,
+        });
+      }
+    });
+    rows
+      .filter(r => !r.channelId && parseRowNominal(r.nominal) > 0)
+      .forEach((r, idx) => {
+        const val = parseRowNominal(r.nominal);
+        mismatchApps.push({
+          label: r.keterangan.trim() || `Tambahan #${idx + 1}`,
+          diff: val,
+          isMissingInput: false,
+        });
+      });
+  }
+  const hasAnyPerAppMismatch = walletMode && mismatchApps.length > 0;
 
   const toggleRowOption = (opt: string) => {
     setRows(prev => {
@@ -162,8 +235,12 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
   };
 
   const handleSaveSubmit = (andShareWA = false) => {
-    const finalRows = rows
-      .map(r => ({ nominal: parseInt(r.nominal.replace(/\./g, '')) || 0, keterangan: r.keterangan.trim() }))
+    const finalRows: ClosingInputRow[] = rows
+      .map(r => ({
+        nominal: parseRowNominal(r.nominal),
+        keterangan: r.keterangan.trim(),
+        channelId: r.channelId,
+      }))
       .filter(r => r.nominal > 0);
 
     if (finalRows.length === 0) {
@@ -177,7 +254,11 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
     }
 
     const selisih = totalNominal - currentSaldoBank;
-    if (selisih < 0 && !confirmSelisih) {
+    const needsSelisihConfirm = walletMode
+      ? (selisih !== 0 || hasAnyPerAppMismatch)
+      : selisih < 0;
+
+    if (needsSelisihConfirm && !confirmSelisih) {
       setConfirmSelisih(true);
       return;
     }
@@ -199,14 +280,14 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-1.5 sm:p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[240] flex items-start sm:items-center justify-center pt-2 px-1.5 pb-20 sm:p-4 animate-in fade-in duration-150">
       {/* Overlay: Pure solid tint without GPU-heavy backdrop-filter blur for mobile speed */}
       <div 
         className="absolute inset-0 bg-slate-950/80" 
         onClick={() => !isSaving && onClose()}
       />
       
-      <div className="bg-white dark:bg-slate-800 rounded-xl sm:rounded-2xl w-full max-w-xl sm:max-w-2xl overflow-hidden shadow-2xl relative z-10 border border-slate-100 dark:border-slate-700/80 flex flex-col max-h-[96vh] sm:max-h-[90vh] animate-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-800 rounded-xl sm:rounded-2xl w-full max-w-xl sm:max-w-2xl overflow-hidden shadow-2xl relative z-10 border border-slate-100 dark:border-slate-700/80 flex flex-col max-h-[calc(100dvh-5.5rem)] sm:max-h-[90vh] animate-in zoom-in-95 duration-150">
         
         {/* MODAL HEADER: Ramping, Hemat Tempat & Full Layar Friendly */}
         <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-emerald-500/20 flex justify-between items-center bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shrink-0">
@@ -261,64 +342,174 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
             ))}
           </datalist>
 
-          {/* QUICK CHIPS */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <div className="flex items-center gap-1">
-                <span className="text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Pilihan Cepat Aplikasi:
+          {/* QUICK CHIPS (Mode OFF saja) */}
+          {!walletMode ? (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-1">
+                  <span className="text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Pilihan Cepat Aplikasi:
+                  </span>
+                  {kasirRole === 'owner' && (
+                    <button 
+                      type="button" 
+                      onClick={onOpenManageClosingOptions}
+                      className="text-[7.5px] sm:text-[8.5px] font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-1 py-0.2 rounded border border-emerald-200 dark:border-emerald-800 flex items-center gap-0.5 transition-all"
+                      title="Atur Pilihan Cepat (Khusus Owner)"
+                    >
+                      <i className="fa-solid fa-pen-to-square text-[7px]" /> Atur (Owner)
+                    </button>
+                  )}
+                </div>
+                <span className="text-[7.5px] sm:text-[8.5px] font-bold text-slate-400 italic">
+                  Klik pasang / hapus
                 </span>
-                {kasirRole === 'owner' && (
-                  <button 
-                    type="button" 
-                    onClick={onOpenManageClosingOptions}
-                    className="text-[7.5px] sm:text-[8.5px] font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-1 py-0.2 rounded border border-emerald-200 dark:border-emerald-800 flex items-center gap-0.5 transition-all"
-                    title="Atur Pilihan Cepat (Khusus Owner)"
-                  >
-                    <i className="fa-solid fa-pen-to-square text-[7px]" /> Atur (Owner)
-                  </button>
-                )}
               </div>
-              <span className="text-[7.5px] sm:text-[8.5px] font-bold text-slate-400 italic">
-                Klik pasang / hapus
+              <div className="flex flex-wrap gap-1">
+                {quickOptions.map((opt, idx) => {
+                  const isSelected = rows.some(r => r.keterangan === opt && r.nominal !== '');
+                  return (
+                    <button 
+                      key={opt}
+                      type="button"
+                      onClick={() => toggleRowOption(opt)}
+                      className={cn(
+                        "px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center gap-1 active:scale-95", 
+                        isSelected 
+                          ? "bg-emerald-600 border-emerald-600 text-white shadow-xs shadow-emerald-600/30" 
+                          : "bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600"
+                      )}
+                    >
+                      <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center text-[7.5px] sm:text-[8px]">{idx + 1}</span>
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex items-start gap-2 text-[10px] font-bold text-emerald-900 dark:text-emerald-200 leading-snug">
+              <i className="fa-solid fa-circle-info text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0"></i>
+              <span>
+                Isi saldo riil sesuai aplikasi di HP. Jika saldo aplikasi <b>Rp 0</b> dan memang kosong, biarkan kosong saja.
               </span>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {quickOptions.map((opt, idx) => {
-                const isSelected = rows.some(r => r.keterangan === opt && r.nominal !== '');
-                return (
-                  <button 
-                    key={opt}
-                    type="button"
-                    onClick={() => toggleRowOption(opt)}
-                    className={cn(
-                      "px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center gap-1 active:scale-95", 
-                      isSelected 
-                        ? "bg-emerald-600 border-emerald-600 text-white shadow-xs shadow-emerald-600/30" 
-                        : "bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600"
-                    )}
-                  >
-                    <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center text-[7.5px] sm:text-[8px]">{idx + 1}</span>
-                    {opt}
-                  </button>
-                );
-              })}
+          )}
+
+          {walletMode && existingClosingTotal > 0 && (
+            <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2 text-[10px] font-bold text-amber-800 dark:text-amber-200 leading-snug">
+              <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+              <span>
+                Hari ini sudah ada input Closing sebesar <b>{formatRupiah(existingClosingTotal)}</b>. Input baru akan menambahkan data hari ini.
+              </span>
             </div>
-          </div>
+          )}
 
           {/* LIST KOLOM SALDO APLIKASI */}
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between px-0.5">
               <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate mr-2">
-                Daftar Akun & Nominal:
+                {walletMode ? 'Kroscek Saldo Per Aplikasi:' : 'Daftar Akun & Nominal:'}
               </span>
               <span className="text-[8px] sm:text-[9px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
                 {rows.filter(r => r.nominal).length} Terisi
               </span>
             </div>
 
-            <div className="space-y-1">
-              {rows.map((row, index) => (
+            <div className="space-y-1.5">
+              {rows.map((row, index) => {
+                if (walletMode && row.channelId) {
+                  const sysBal = channelSystemMap.get(row.channelId) ?? 0;
+                  const valNum = parseRowNominal(row.nominal);
+                  const isEmpty = row.nominal.trim() === '';
+                  const diff = valNum - sysBal;
+
+                  let badgeEl: React.ReactNode;
+                  if (isEmpty && sysBal === 0) {
+                    badgeEl = (
+                      <span className="px-1.5 py-0.5 rounded-full text-[8px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-400">
+                        Kosong (Rp 0)
+                      </span>
+                    );
+                  } else if (isEmpty && sysBal !== 0) {
+                    badgeEl = (
+                      <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                        Belum diisi • Beda {formatRupiah(-sysBal)}
+                      </span>
+                    );
+                  } else if (diff === 0) {
+                    badgeEl = (
+                      <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                        ✓ KLOP (Rp 0)
+                      </span>
+                    );
+                  } else if (diff > 0) {
+                    badgeEl = (
+                      <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                        ⚠️ LEBIH +{formatRupiah(diff)}
+                      </span>
+                    );
+                  } else {
+                    badgeEl = (
+                      <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                        ❌ KURANG {formatRupiah(diff)}
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={row.channelId}
+                      className={cn(
+                        "p-2 rounded-xl border transition-all space-y-1.5",
+                        !isEmpty && diff === 0
+                          ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20"
+                          : diff !== 0 && (!isEmpty || sysBal !== 0)
+                            ? "border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20"
+                            : "border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40"
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[9px] font-black text-slate-400">#{index + 1}</span>
+                            <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase truncate">
+                              {row.keterangan}
+                            </span>
+                          </div>
+                          <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                            Sistem: <span className="font-black text-slate-700 dark:text-slate-200">{formatRupiah(sysBal)}</span>
+                          </div>
+                        </div>
+
+                        <div className="w-[136px] sm:w-[155px] relative shrink-0">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] sm:text-[10px] font-black text-slate-400 select-none">Rp</span>
+                          <input
+                            id={`closing-nom-${index}`}
+                            type="text"
+                            inputMode="numeric"
+                            value={row.nominal}
+                            onChange={(e) => handleNominalChange(index, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const nextNom = document.getElementById(`closing-nom-${index + 1}`);
+                                if (nextNom) nextNom.focus();
+                              }
+                            }}
+                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-6 pr-2 py-1.5 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
+                            placeholder="0"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-end">
+                        {badgeEl}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
                 <div 
                   key={index} 
                   className="p-1 sm:p-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40 hover:border-emerald-300/70 dark:hover:border-emerald-600/50 transition-all flex items-center gap-1 sm:gap-1.5 group"
@@ -387,7 +578,8 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <button 
@@ -521,6 +713,14 @@ export const SaldoRealClosingModal: React.FC<SaldoRealClosingModalProps> = React
                 </span>
               )}
             </div>
+            {walletMode && hasAnyPerAppMismatch && !isAllEmpty && (
+              <div className="pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-[9.5px] font-bold text-amber-700 dark:text-amber-300 flex items-start gap-1.5 leading-snug">
+                <i className="fa-solid fa-triangle-exclamation mt-0.5 shrink-0"></i>
+                <span>
+                  Beda di {mismatchApps.length} aplikasi ({mismatchApps.map(m => `${m.label}: ${m.diff > 0 ? '+' : ''}${formatRupiah(m.diff)}`).join(', ')}). Klik simpan lagi jika yakin tetap simpan.
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

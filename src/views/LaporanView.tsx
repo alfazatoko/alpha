@@ -1,18 +1,26 @@
 import { KasSummary } from '../components/KasSummary';
 import React, { useState, useEffect, useMemo } from 'react'
 import { GlobalHeader } from '../components/GlobalHeader';
-import { SaldoRealClosingModal } from '../components/SaldoRealClosingModal';
+import { SaldoRealClosingModal, type ClosingInputRow, type WalletClosingChannelInfo } from '../components/SaldoRealClosingModal';
 import { formatRupiah, formatInputRupiah, cn } from '../lib/utils'
 import type { Transaction, Store } from '../types'
 import { supabase } from '../lib/supabase'
-import { 
-  getStoredCustomLabels, 
-  getChannelDisplayLabel, 
-  getTransactionSystemId, 
-  isDigitalTransferTx, 
+import {
+  TRANSFER_CHANNELS,
+  getStoredCustomLabels,
+  getChannelDisplayLabel,
+  getTransactionSystemId,
+  isDigitalTransferTx,
   isPpobTx,
   resolveSystemId,
-  getTransactionFinancials
+  getTransactionFinancials,
+  sumWalletCashAndBankDeltas,
+  matchVoucherHandoverKasir,
+  calculateWalletBalances,
+  getTarikCashKeluar,
+  isWalletModeEnabled,
+  resolveWalletEndpoint,
+  type TransferSystemId
 } from '../lib/categoryHelper'
 
 interface LaporanViewProps {
@@ -34,7 +42,7 @@ interface LaporanViewProps {
   filterTanggal: string
   setFilterTanggal: (v: string) => void
   saldoReal: number
-  onUpdateSaldoReal?: (rows: {nominal: number, keterangan: string}[], operkanInfo?: { isOperkan: boolean, targetKasirId: string }) => void
+  onUpdateSaldoReal?: (rows: ClosingInputRow[], operkanInfo?: { isOperkan: boolean, targetKasirId: string }) => void
   isSaving?: boolean
   onEdit: (tx: Transaction) => void
   onDelete?: (tx: Transaction) => void
@@ -45,6 +53,7 @@ interface LaporanViewProps {
   storeSubtext?: string
   storePhoto?: string
   kasirName?: string
+  currentUsername?: string
   setIsSidePanelOpen?: (v: boolean) => void
   isPc?: boolean
   activeStoreId?: string
@@ -52,6 +61,7 @@ interface LaporanViewProps {
   stores?: Store[]
   pantauStoreId?: string | 'all'
   setPantauStoreId?: (id: string | 'all') => void
+  financialSettings?: Record<string, any>
 }
 
 interface VoucherItem {
@@ -163,6 +173,7 @@ const initialDataVoucher: Record<string, VoucherItem[]> = {
 const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const [currentTime, setCurrentTime] = useState(new Date())
   const [showSaldoRealModal, setShowSaldoRealModal] = useState(false)
+  const [showPerAppClosing, setShowPerAppClosing] = useState(false)
   const [showVoucherModal, setShowVoucherModal] = useState(false)
   const [showKasDetailModal, setShowKasDetailModal] = useState(false)
   const [kasDetailFilter, setKasDetailFilter] = useState<'all' | 'masuk' | 'keluar' | 'lainnya'>('all')
@@ -187,14 +198,14 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {}
+    } catch { }
     try {
       const active = localStorage.getItem('alphaPro_active_store');
       if (active) {
         const parsed = JSON.parse(active);
         if (parsed && parsed.id) return [parsed];
       }
-    } catch {}
+    } catch { }
     return [];
   }, [props.stores]);
 
@@ -217,7 +228,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       try {
         const raw = localStorage.getItem(`alphaPro_${currentStoreId}_kasir_list`);
         if (raw) addFromList(JSON.parse(raw));
-      } catch {}
+      } catch { }
 
       if (props.activeStoreId === currentStoreId && props.kasirList) {
         addFromList(props.kasirList);
@@ -237,7 +248,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         try {
           const raw = localStorage.getItem(`alphaPro_${s.id}_kasir_list`);
           if (raw) addFromList(JSON.parse(raw));
-        } catch {}
+        } catch { }
       });
 
       if (props.kasirList) {
@@ -293,7 +304,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
+      } catch (e) { }
     }
     return DEFAULT_CLOSING_SALDO_OPTIONS;
   });
@@ -321,7 +332,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           localStorage.setItem(`alphaPro_${storeId}_closing_saldo_options`, JSON.stringify(data.labels.CLOSING_SALDO_OPTIONS));
           localStorage.setItem('alphaPro_closing_saldo_options', JSON.stringify(data.labels.CLOSING_SALDO_OPTIONS));
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     fetchCloudOptions();
@@ -428,7 +439,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const [isEditingCatatan, setIsEditingCatatan] = useState(false)
   const [tempCatatan, setTempCatatan] = useState('')
   const [confirmSelisih, setConfirmSelisih] = useState(false)
-  const [selisihNotification, setSelisihNotification] = useState<{show: boolean, selisih: number}>({show: false, selisih: 0})
+  const [selisihNotification, setSelisihNotification] = useState<{ show: boolean, selisih: number }>({ show: false, selisih: 0 })
   const [isOperkanSaldo, setIsOperkanSaldo] = useState(false)
   const [targetKasirId, setTargetKasirId] = useState('')
   const [showKasirPenerimaSheet, setShowKasirPenerimaSheet] = useState(false)
@@ -678,11 +689,11 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       try {
         const { data } = await supabase.from('store_voucher_app_data').select('voucher_app_data').eq('store_id', props.activeStoreId).maybeSingle();
         if (data && data.voucher_app_data && data.voucher_app_data['all_detailed_handovers']) {
-           setCloudHandovers(data.voucher_app_data['all_detailed_handovers']);
-           localStorage.setItem(`v_${props.activeStoreId}_all_detailed_handovers`, JSON.stringify(data.voucher_app_data['all_detailed_handovers']));
-           setSyncTrigger(prev => prev + 1);
+          setCloudHandovers(data.voucher_app_data['all_detailed_handovers']);
+          localStorage.setItem(`v_${props.activeStoreId}_all_detailed_handovers`, JSON.stringify(data.voucher_app_data['all_detailed_handovers']));
+          setSyncTrigger(prev => prev + 1);
         }
-      } catch (err) {}
+      } catch (err) { }
     };
     fetchDirect();
   }, [props.activeStoreId]);
@@ -691,7 +702,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     if (!props.activeStoreId) {
       return { totalQtyLaku: 0, totalUangKeseluruhan: 0, totalUangQris: 0, totalProfitVoucher: 0, totalPascaClosingQty: 0 }
     }
-    
+
     let qty = 0
     let uang = 0
     let qris = 0
@@ -708,8 +719,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     }
 
     if (props.filterKasir && props.filterKasir !== 'Semua') {
-       // Only filter by the specific selected cashier
-       cashierIds = [`c_${props.filterKasir}`]
+      // Only filter by the specific selected cashier
+      cashierIds = [`c_${props.filterKasir}`]
     }
 
     // 1. Ambil data dari shift yang sudah ditutup (detailedHandovers)
@@ -727,23 +738,23 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
              } catch(err) {}
            }
            const dateMatch = hDate === props.filterTanggal;
-           
-           // Jika difilter berdasarkan kasir, cocokkan nama kasirnya
-           // LaporanView memiliki props.filterKasir (nama unik kasir tanpa awalan c_)
-           const isFiltered = props.filterKasir && props.filterKasir !== 'Semua';
-           // cId biasanya format c_nama. Jadi kita cocokkan bagian namanya atau id-nya
-           const cashierMatch = !isFiltered || (h.cashierFromName === props.filterKasir || h.cashierFromId === `c_${props.filterKasir}`);
-           
+
+           // Jika kasir yang login, paksa filter ke kasir tersebut; jika Owner, ikut filterKasir
+           const effectiveVoucherKasir = props.kasirRole !== 'owner'
+             ? (props.currentUsername || props.filterKasir)
+             : props.filterKasir;
+           const cashierMatch = matchVoucherHandoverKasir(h, effectiveVoucherKasir, props.kasirList, props.kasirName);
+
            return dateMatch && cashierMatch;
         });
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Hitung data dari shift yang ditutup
     closedHandoversToday.forEach((h: any) => {
-       uang += h.totalSalesAmount || 0;
-       qris += h.qrisAmount || 0;
-       qty += h.totalSoldPcs || 0;
+      uang += h.totalSalesAmount || 0;
+      qris += h.qrisAmount || 0;
+      qty += h.totalSoldPcs || 0;
     });
 
     const lastHandoverTime = closedHandoversToday.length > 0
@@ -757,7 +768,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     if (qty === 0 && uang === 0) {
       const savedOldV = localStorage.getItem(`alphaPro_${props.activeStoreId}_stok_voucher_${props.filterTanggal}`)
       const savedOldQ = localStorage.getItem(`alphaPro_${props.activeStoreId}_stok_qris_${props.filterTanggal}`)
-      
+
       if (savedOldV) {
         try {
           const dataVoucher = JSON.parse(savedOldV)
@@ -771,7 +782,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               }
             });
           });
-        } catch(e){}
+        } catch (e) { }
       }
       if (savedOldQ) {
         try {
@@ -779,18 +790,75 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           dataQris.forEach((item: any) => {
             qris += item.harga * item.qty
           });
-        } catch(e){}
+        } catch (e) { }
       }
     }
-    
-    return { 
-      totalQtyLaku: qty, 
-      totalUangKeseluruhan: uang, 
+
+    return {
+      totalQtyLaku: qty,
+      totalUangKeseluruhan: uang,
       totalUangQris: qris,
       totalProfitVoucher: profit,
       totalPascaClosingQty: pascaQty
     }
-  }, [props.activeStoreId, props.filterTanggal, syncTrigger, props.filterKasir, props.kasirList])
+  }, [props.activeStoreId, props.filterTanggal, syncTrigger, props.filterKasir, props.kasirList, props.kasirRole, props.currentUsername, props.kasirName])
+
+  const walletMode = isWalletModeEnabled(props.financialSettings);
+
+  const walletBalances = useMemo(
+    () => calculateWalletBalances(props.transactions || [], customLabels),
+    [props.transactions, customLabels]
+  );
+
+  const walletLaciBreakdown = walletBalances.laciKasir;
+
+  const walletClosingChannels: WalletClosingChannelInfo[] = useMemo(() => {
+    return TRANSFER_CHANNELS
+      .map(c => walletBalances.channels[c.id])
+      .filter(ch => ch && !ch.hidden)
+      .map(ch => ({
+        id: ch.id as TransferSystemId,
+        label: ch.label,
+        saldoAkhir: ch.saldoAkhir
+      }));
+  }, [walletBalances]);
+
+  const perAppClosingRows = useMemo(() => {
+    const realMap: Record<string, number> = {};
+    (props.transactions || []).forEach(tx => {
+      if (tx.kategori !== 'Isi Saldo Real Aplikasi') return;
+      const ep = resolveWalletEndpoint(tx.keterangan || '', customLabels);
+      realMap[ep] = (realMap[ep] || 0) + (Number(tx.nominal || 0) || 0);
+    });
+
+    const rows = walletClosingChannels.map(ch => {
+      const saldoReal = realMap[ch.id] || 0;
+      const saldoSistem = ch.saldoAkhir;
+      const selisih = saldoReal - saldoSistem;
+      return {
+        id: ch.id,
+        label: ch.label,
+        saldoSistem,
+        saldoReal,
+        selisih,
+        isKosongZero: saldoSistem === 0 && saldoReal === 0
+      };
+    });
+
+    const umumSistem = walletBalances.umum.saldoAkhir;
+    const umumReal = realMap.UMUM || 0;
+    if (umumSistem !== 0 || umumReal !== 0) {
+      rows.push({
+        id: 'UMUM' as any,
+        label: 'Saldo Umum / Lainnya',
+        saldoSistem: umumSistem,
+        saldoReal: umumReal,
+        selisih: umumReal - umumSistem,
+        isKosongZero: false
+      });
+    }
+    return rows;
+  }, [props.transactions, customLabels, walletClosingChannels, walletBalances.umum.saldoAkhir]);
 
   // Hitung ulang total berdasarkan transaksi yang difilter agar laporan akurat sesuai tanggal terpilih
   const sum = (txs: Transaction[]) => txs.reduce((s, t) => s + t.nominal, 0);
@@ -813,11 +881,14 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     currentUangMasuk
   } = useMemo(() => {
     const isiBank = sum(props.transactions.filter(t => t.kategori === 'Isi Saldo Bank'));
+    const walletDeltas = sumWalletCashAndBankDeltas(props.transactions, customLabels);
     const penjualanDigital = sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
-    const saldoBank = isiBank - sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels)));
+    const saldoBank = isiBank - sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels))) + walletDeltas.bankDelta;
 
     const totalAksesoris = sum(props.transactions.filter(t => (t.kategori === 'Aksesoris' || getTransactionSystemId(t, customLabels) === 'AKSESORIS') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
-    const totalTarik = sum(props.transactions.filter(t => (t.kategori === 'Tarik Tunai' || getTransactionSystemId(t, customLabels) === 'TARIK') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
+    const totalTarik = props.transactions
+      .filter(t => (t.kategori === 'Tarik Tunai' || getTransactionSystemId(t, customLabels) === 'TARIK') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
+      .reduce((s, t) => s + getTarikCashKeluar(t, customLabels), 0);
 
     const txsAdminDalam = props.transactions.filter(t => (t.keterangan || '').includes('[ADMIN_DALAM]'));
     const adminDalam = sumAdmin(txsAdminDalam);
@@ -835,7 +906,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     }, 0);
 
     const totalAdmin = sumAdmin(props.transactions.filter(t => !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
-    const totalSaldoKasLama = props.kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik;
+    const totalSaldoKasLama = props.kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik - walletDeltas.laciOutDelta;
     const totalSaldoKas = totalSaldoKasLama + totalTunaiVoucher;
 
     const txCount = props.transactions.filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')).length;
@@ -860,29 +931,29 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
   const yesterdayStats = useMemo(() => {
     if (!props.allTransactions || !props.filterTanggal) return null;
-    
+
     // Convert filterTanggal (YYYY-MM-DD) to a Date object
     const [y, m, d] = props.filterTanggal.split('-');
     const current = new Date(parseInt(y), parseInt(m) - 1, parseInt(d));
     current.setDate(current.getDate() - 1); // subtract 1 day
-    
+
     // Format back to YYYY-MM-DD
     const yy = current.getFullYear();
     const mm = String(current.getMonth() + 1).padStart(2, '0');
     const dd = String(current.getDate()).padStart(2, '0');
     const yesterdayStr = `${yy}-${mm}-${dd}`;
-    
+
     // Filter transactions for yesterday
     const yTxs = props.allTransactions.filter(t => t.timestamp.startsWith(yesterdayStr));
-    
+
     if (yTxs.length === 0) return null; // No data for yesterday
-    
+
     // Calculate stats
     const yAdmin = sumAdmin(yTxs.filter(t => !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const yTarik = sum(yTxs.filter(t => (t.kategori === 'Tarik Tunai' || getTransactionSystemId(t, customLabels) === 'TARIK') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const yTxCount = yTxs.filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')).length;
     const yUangMasuk = sumModalRiil(yTxs.filter(t => (t.kategori !== 'Tarik Tunai' && getTransactionSystemId(t, customLabels) !== 'TARIK') && !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
-    
+
     return {
       admin: yAdmin,
       tarik: yTarik,
@@ -977,12 +1048,12 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     if (yesterday === undefined) return null;
     const diff = current - yesterday;
     if (diff === 0) return <span className="text-[9px] text-slate-400 mt-0.5 inline-block font-bold">=</span>;
-    
+
     const isUp = diff > 0;
     const color = isUp ? "text-emerald-500 bg-emerald-50/80 dark:bg-emerald-500/10" : "text-rose-500 bg-rose-50/80 dark:bg-rose-500/10";
     const icon = isUp ? "fa-arrow-up" : "fa-arrow-down";
     const valStr = isRupiah ? formatRupiah(Math.abs(diff)) : Math.abs(diff).toString() + ' TRX';
-    
+
     return (
       <span className={cn("text-[9px] font-black px-1.5 py-0.5 rounded-md mt-0.5 inline-flex items-center gap-1 leading-none shadow-sm", color)}>
         <i className={cn("fa-solid", icon, "text-[8px]")}></i>
@@ -997,35 +1068,35 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     try {
       if (type === 'download-pdf' || type === 'share-pdf') {
         const jsPDF = (await import('jspdf')).default;
-        
+
         const pdf = new jsPDF({
           orientation: 'portrait',
           unit: 'mm',
           format: 'a4'
         });
-        
+
         // Define margins and pointer
         let y = 10;
-        
+
         // 1. Header (Deep Blue / Navy card)
         pdf.setFillColor(5, 28, 95);
         pdf.rect(10, y, 190, 36, 'F');
-        
+
         pdf.setTextColor(255, 255, 255);
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(16);
         pdf.text((props.storeName || 'ALFAZA CELL').toUpperCase(), 15, y + 9);
-        
+
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(8.5);
         pdf.setTextColor(200, 210, 255);
         pdf.text(props.storeSubtext || 'Pembukuan Agen brilink & Konter', 15, y + 14);
-        
+
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9.5);
         pdf.setTextColor(255, 255, 255);
         pdf.text(`Kasir: ${props.kasirName || '-'} (${props.kasirRole === 'owner' ? 'OWNER' : 'KASIR'})`, 15, y + 23);
-        
+
         if (props.filterKasir && props.filterKasir !== 'Semua') {
           const kasirObj = props.kasirList[props.filterKasir];
           pdf.setFont('helvetica', 'normal');
@@ -1033,31 +1104,31 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           pdf.setTextColor(200, 210, 255);
           pdf.text(`Pantau Kasir: ${kasirObj ? kasirObj.name : props.filterKasir}`, 15, y + 28);
         }
-        
+
         // Date on Right of Header
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9);
         pdf.setTextColor(200, 210, 255);
         pdf.text('Laporan Tanggal:', 195, y + 9, { align: 'right' });
-        
+
         pdf.setFontSize(12);
         pdf.setTextColor(255, 220, 100);
         pdf.text(props.filterTanggal, 195, y + 15, { align: 'right' });
-        
+
         pdf.setFont('helvetica', 'italic');
         pdf.setFontSize(7.5);
         pdf.setTextColor(200, 210, 255);
         pdf.text(`Waktu Cetak: ${new Date().toLocaleString('id-ID')}`, 195, y + 30, { align: 'right' });
-        
+
         y += 42;
-        
+
         // 2. Summary Boxes (Bank & Laci)
         // Box 1: Saldo Bank
         pdf.setFillColor(235, 245, 255);
         pdf.rect(10, y, 92, 20, 'F');
         pdf.setDrawColor(200, 225, 255);
         pdf.rect(10, y, 92, 20, 'D');
-        
+
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(8.5);
         pdf.setTextColor(30, 80, 150);
@@ -1065,13 +1136,13 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setFontSize(12.5);
         pdf.setTextColor(5, 28, 95);
         pdf.text(formatRupiah(currentSaldoBank), 15, y + 14);
-        
+
         // Box 2: Saldo Laci Kasir
         pdf.setFillColor(230, 250, 240);
         pdf.rect(108, y, 92, 20, 'F');
         pdf.setDrawColor(180, 240, 200);
         pdf.rect(108, y, 92, 20, 'D');
-        
+
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(8.5);
         pdf.setTextColor(20, 120, 80);
@@ -1079,40 +1150,40 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setFontSize(12.5);
         pdf.setTextColor(10, 90, 50);
         pdf.text(formatRupiah(currentTotalSaldoKas), 113, y + 14);
-        
+
         y += 25;
-        
+
         // 2b. Voucher Summary Row in PDF
         pdf.setFillColor(250, 250, 250);
         pdf.rect(10, y, 190, 12, 'F');
         pdf.setDrawColor(230, 230, 235);
         pdf.rect(10, y, 190, 12, 'D');
-        
+
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(8);
         pdf.setTextColor(80, 80, 100);
         pdf.text('REKAP VOUCHER:', 15, y + 8);
-        
+
         pdf.setFont('helvetica', 'normal');
         pdf.text(`Laku: ${totalQtyLaku} pcs`, 50, y + 8);
         pdf.text(`Tunai: ${formatRupiah(totalUangKeseluruhan - totalUangQris)}`, 100, y + 8);
         pdf.text(`QRIS: ${formatRupiah(totalUangQris)}`, 150, y + 8);
-        
+
         y += 18;
-        
+
         // 3. Table: Rekap per Kategori
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9.5);
         pdf.setTextColor(5, 28, 95);
         pdf.text('REKAP PER KATEGORI', 10, y);
         y += 3.5;
-        
+
         pdf.setFillColor(240, 244, 248);
         pdf.rect(10, y, 190, 7, 'F');
         pdf.setDrawColor(210, 215, 220);
         pdf.line(10, y, 200, y);
         pdf.line(10, y + 7, 200, y + 7);
-        
+
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(8);
         pdf.setTextColor(60, 60, 60);
@@ -1120,46 +1191,46 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.text('Qty', 90, y + 4.5, { align: 'center' });
         pdf.text('Nominal', 140, y + 4.5, { align: 'right' });
         pdf.text('Laba / Admin', 195, y + 4.5, { align: 'right' });
-        
+
         y += 7;
-        
+
         let rowCount = 0;
         categoryBreakdown.forEach(item => {
           const qty = item.txs.length;
           const nom = item.nominal;
           const laba = item.adminFee;
-          
+
           if (rowCount % 2 === 1) {
             pdf.setFillColor(249, 250, 251);
             pdf.rect(10, y, 190, 6, 'F');
           }
-          
+
           pdf.setFont('helvetica', 'normal');
           pdf.setFontSize(8);
           pdf.setTextColor(40, 40, 40);
           pdf.text(item.label, 13, y + 4.2);
-          
+
           pdf.setFont('helvetica', 'bold');
           pdf.text(String(qty), 90, y + 4.2, { align: 'center' });
           pdf.text(formatRupiah(nom), 140, y + 4.2, { align: 'right' });
-          
+
           pdf.setTextColor(16, 185, 129); // green
           pdf.text(formatRupiah(laba), 195, y + 4.2, { align: 'right' });
-          
+
           pdf.setDrawColor(240, 242, 245);
           pdf.line(10, y + 6, 200, y + 6);
-          
+
           y += 6;
           rowCount++;
         });
-        
+
         y += 6;
-        
+
         // 4. Details Section (Two Columns)
         const col1X = 10;
         const col2X = 108;
         const startY = y;
-        
+
         // Col 1: Kas Masuk & Kas Keluar
         let col1Y = startY;
         pdf.setFont('helvetica', 'bold');
@@ -1167,29 +1238,29 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setTextColor(16, 185, 129);
         pdf.text('KAS MASUK', col1X, col1Y);
         col1Y += 3.5;
-        
+
         const drawPDFDetailRow = (cx: number, cy: number, label: string, value: number, isMinus = false) => {
           pdf.setFillColor(248, 250, 252);
           pdf.rect(cx, cy, 92, 6, 'F');
           pdf.setDrawColor(240, 242, 245);
           pdf.rect(cx, cy, 92, 6, 'D');
-          
+
           pdf.setFont('helvetica', 'normal');
           pdf.setFontSize(7.5);
           pdf.setTextColor(60, 60, 60);
           pdf.text(label, cx + 3, cy + 4.2);
-          
+
           pdf.setFont('helvetica', 'bold');
           pdf.setTextColor(20, 20, 20);
           pdf.text(`${isMinus ? '-' : ''}${formatRupiah(value)}`, cx + 89, cy + 4.2, { align: 'right' });
           return cy + 6.5;
         };
-        
+
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Modal Tunai Kasir', props.kasModal);
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Penjualan Digital', currentPenjualanDigital);
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Penjualan Aksesoris', currentTotalAksesoris);
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Total Admin Fee', currentTotalAdmin);
-        
+
         col1Y += 2;
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9.5);
@@ -1197,7 +1268,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.text('KAS KELUAR', col1X, col1Y);
         col1Y += 3.5;
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Tarik Tunai Nasabah', currentTotalTarik, true);
-        
+
         // Total Saldo Laci Kasir Banner (under col1)
         col1Y += 2;
         pdf.setFillColor(5, 28, 95);
@@ -1210,7 +1281,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setTextColor(74, 222, 128);
         pdf.text(formatRupiah(currentTotalSaldoKas), col1X + 89, col1Y + 5.8, { align: 'right' });
         col1Y += 9;
-        
+
         // Col 2: Kas Lainnya
         let col2Y = startY;
         pdf.setFont('helvetica', 'bold');
@@ -1218,11 +1289,11 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setTextColor(124, 58, 237);
         pdf.text('KAS LAINNYA', col2X, col2Y);
         col2Y += 3.5;
-        
+
         col2Y = drawPDFDetailRow(col2X, col2Y, 'Admin Dalam/Non Tunai', totalAdminDalam);
         col2Y = drawPDFDetailRow(col2X, col2Y, 'Transaksi Non Tunai', totalNonTunai);
         col2Y = drawPDFDetailRow(col2X, col2Y, 'Transaksi Khusus', totalKhusus);
-        
+
         col2Y += 2;
         pdf.setFillColor(124, 58, 237);
         pdf.rect(col2X, col2Y, 92, 9, 'F');
@@ -1234,55 +1305,55 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setTextColor(255, 255, 255);
         pdf.text(formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus), col2X + 89, col2Y + 5.8, { align: 'right' });
         col2Y += 9;
-        
+
         y = Math.max(col1Y, col2Y) + 6;
-        
+
         // 5. Jurnal Penyesuaian Saldo Section
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9.5);
         pdf.setTextColor(5, 28, 95);
         pdf.text('JURNAL PENYESUAIAN SALDO', 10, y);
         y += 3.5;
-        
+
         pdf.setFillColor(250, 251, 252);
         pdf.rect(10, y, 190, 38, 'F');
         pdf.setDrawColor(210, 215, 220);
         pdf.rect(10, y, 190, 38, 'D');
-        
+
         let itemY = y + 1.5;
         const drawPDFJurnalRow = (label: string, subtitle: string, val: number, isMinus = false) => {
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(8);
           pdf.setTextColor(40, 40, 40);
           pdf.text(label, 14, itemY + 3.2);
-          
+
           pdf.setFont('helvetica', 'italic');
           pdf.setFontSize(7);
           pdf.setTextColor(120, 120, 120);
           pdf.text(subtitle, 14, itemY + 6.8);
-          
+
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(8.5);
           pdf.setTextColor(20, 20, 20);
           pdf.text(`${isMinus ? '-' : ''}${formatRupiah(val)}`, 196, itemY + 5, { align: 'right' });
-          
+
           pdf.setDrawColor(240, 242, 245);
           pdf.line(12, itemY + 8.5, 198, itemY + 8.5);
           itemY += 9;
         };
-        
+
         drawPDFJurnalRow('1. Modal Saldo Bank (Isi)', 'Total pengisian/setoran saldo hari ini', currentIsiBank);
         drawPDFJurnalRow('2. Penjualan Digital', 'Saldo Bank yang sudah terpakai', currentPenjualanDigital, true);
         drawPDFJurnalRow('3. Sisa Saldo (Buku)', 'Uang seharusnya di bank', currentSaldoBank);
         drawPDFJurnalRow('4. Saldo Real App (HP)', "Input menu 'Isi Saldo'", props.saldoReal);
-        
+
         // Status box under Jurnal - Centered and narrower to prevent cut-off issues
         const selisih = props.saldoReal - currentSaldoBank;
         let statusText = '';
         let statusDesc = '';
         let statusVal = '';
         let r = 0, g = 0, b = 0;
-        
+
         if (selisih === 0) {
           statusText = 'STATUS: KLOP';
           statusDesc = 'Sisa saldo di HP cocok dengan catatan buku';
@@ -1299,32 +1370,80 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           statusVal = formatRupiah(selisih);
           r = 225; g = 29; b = 72; // Rose/Red
         }
-        
+
         const boxWidth = 150;
         const boxHeight = 15;
         const boxX = (210 - boxWidth) / 2; // 30mm margin on left and right
         const boxY = y + 38;
-        
+
         pdf.setFillColor(r, g, b);
         pdf.rect(boxX, boxY, boxWidth, boxHeight, 'F');
-        
+
         pdf.setTextColor(255, 255, 255);
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9);
         pdf.text(`${statusText} (${statusVal})`, 105, boxY + 5.5, { align: 'center' });
-        
+
         pdf.setFont('helvetica', 'italic');
         pdf.setFontSize(7.5);
         pdf.setTextColor(240, 240, 240);
         pdf.text(statusDesc, 105, boxY + 10.5, { align: 'center' });
-        
-        let footerY = boxY + 25;
+
+        let footerY = boxY + 21;
+        if (walletMode && perAppClosingRows.length > 0) {
+          if (footerY > 250) {
+            pdf.addPage();
+            footerY = 18;
+          }
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(8.5);
+          pdf.setTextColor(5, 28, 95);
+          pdf.text('KROSCEK PER-APLIKASI (SISTEM VS REAL HP):', 15, footerY);
+          footerY += 4.5;
+
+          perAppClosingRows.forEach(row => {
+            if (footerY > 272) {
+              pdf.addPage();
+              footerY = 18;
+            }
+            const statusStr = row.isKosongZero
+              ? 'Kosong (Rp 0)'
+              : row.selisih === 0
+                ? 'KLOP'
+                : row.selisih > 0
+                  ? `LEBIH +${formatRupiah(row.selisih)}`
+                  : `KURANG ${formatRupiah(row.selisih)}`;
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(7.5);
+            pdf.setTextColor(40, 40, 40);
+            pdf.text(`• ${row.label}`, 16, footerY);
+
+            pdf.setFont('helvetica', 'normal');
+            pdf.setTextColor(70, 70, 70);
+            pdf.text(`Sistem: ${formatRupiah(row.saldoSistem)} | Real: ${formatRupiah(row.saldoReal)}`, 75, footerY);
+
+            pdf.setFont('helvetica', 'bold');
+            if (row.isKosongZero) pdf.setTextColor(120, 120, 120);
+            else if (row.selisih === 0) pdf.setTextColor(16, 185, 129);
+            else if (row.selisih > 0) pdf.setTextColor(217, 119, 6);
+            else pdf.setTextColor(225, 29, 72);
+            pdf.text(statusStr, 195, footerY, { align: 'right' });
+            footerY += 4.5;
+          });
+          footerY += 4;
+        }
+
         if (catatanKasir.trim()) {
+          if (footerY > 268) {
+            pdf.addPage();
+            footerY = 18;
+          }
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(9);
           pdf.setTextColor(60, 60, 60);
           pdf.text('CATATAN KASIR:', 15, footerY);
-          
+
           pdf.setFont('helvetica', 'italic');
           pdf.setFontSize(8.5);
           pdf.setTextColor(80, 80, 80);
@@ -1338,9 +1457,9 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setFontSize(7.5);
         pdf.setTextColor(140, 140, 140);
         pdf.text('Dokumen ini dibuat otomatis oleh Aplikasi ALFAZA CELL dan sah sebagai rekapitulasi keuangan.', 105, 285, { align: 'center' });
-        
+
         const fileName = `Laporan_Alfaza_${props.filterTanggal}.pdf`;
-        
+
         if (type === 'download-pdf') {
           pdf.save(fileName);
         } else {
@@ -1348,7 +1467,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             const { Share } = await import('@capacitor/share');
             const { Filesystem, Directory } = await import('@capacitor/filesystem');
             const pdfBase64 = pdf.output('datauristring').split(',')[1];
-            
+
             const result = await Filesystem.writeFile({
               path: fileName,
               data: pdfBase64,
@@ -1396,32 +1515,46 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         lines.push(`• Penjualan Digital: ${formatRupiah(currentPenjualanDigital)}`);
         lines.push(`• Penjualan Aksesoris: ${formatRupiah(currentTotalAksesoris)}`);
         lines.push(`• Total Admin Fee: ${formatRupiah(currentTotalAdmin)}`);
-        
+
         lines.push(`==================================`);
         lines.push(`📤 *KAS KELUAR*`);
         lines.push(`• Tarik Tunai Nasabah: -${formatRupiah(currentTotalTarik)}`);
-        
+
         lines.push(`==================================`);
         lines.push(`💼 *KAS LAINNYA*`);
         lines.push(`• Admin Dalam: ${formatRupiah(totalAdminDalam)}`);
         lines.push(`• Transaksi Non Tunai: ${formatRupiah(totalNonTunai)}`);
         lines.push(`• Transaksi Khusus: ${formatRupiah(totalKhusus)}`);
         lines.push(`*Total Kas Lainnya:* ${formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus)}`);
-        
+
         lines.push(`==================================`);
         lines.push(`⚖️ *JURNAL PENYESUAIAN SALDO*`);
         lines.push(`• 1. Modal Saldo Bank (Isi): ${formatRupiah(currentIsiBank)}`);
         lines.push(`• 2. Penjualan Digital: -${formatRupiah(currentPenjualanDigital)}`);
         lines.push(`• 3. Sisa Saldo (Buku): ${formatRupiah(currentSaldoBank)}`);
         lines.push(`• 4. Saldo Real HP: ${formatRupiah(props.saldoReal)}`);
-        
+
         const selisih = props.saldoReal - currentSaldoBank;
         let statusStr = '';
         if (selisih === 0) statusStr = '✅ KLOP (✓ MATCH)';
         else if (selisih > 0) statusStr = `🔵 SURPLUS (+${formatRupiah(selisih)})`;
         else statusStr = `🔴 SELISIH (${formatRupiah(selisih)})`;
-        
+
         lines.push(`👉 *STATUS:* *${statusStr}*`);
+        if (walletMode && perAppClosingRows.length > 0) {
+          lines.push(`----------------------------------`);
+          lines.push(`📱 *KROSCEK PER-APLIKASI:*`);
+          perAppClosingRows.forEach(row => {
+            const st = row.isKosongZero
+              ? '➖ Kosong (Rp 0)'
+              : row.selisih === 0
+                ? '✅ KLOP'
+                : row.selisih > 0
+                  ? `⚠️ LEBIH +${formatRupiah(row.selisih)}`
+                  : `❌ KURANG ${formatRupiah(row.selisih)}`;
+            lines.push(`• *${row.label}:* Sistem ${formatRupiah(row.saldoSistem)} | Real ${formatRupiah(row.saldoReal)} → *${st}*`);
+          });
+        }
         if (catatanKasir.trim()) {
           lines.push(`==================================`);
           lines.push(`📝 *CATATAN KASIR:*`);
@@ -1455,7 +1588,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         categoryBreakdown.forEach(item => {
           csvContent += `"${item.label}",${item.txs.length},${item.nominal},${item.adminFee}\n`;
         });
-        
+
         csvContent += `\nRingkasan Kas\n`;
         csvContent += `"Modal Tunai Kasir",${props.kasModal}\n`;
         csvContent += `"Penjualan Digital",${currentPenjualanDigital}\n`;
@@ -1468,7 +1601,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         csvContent += `"Voucher Laku (Qty)",${totalQtyLaku}\n`;
         csvContent += `"Voucher Tunai",${totalUangKeseluruhan - totalUangQris}\n`;
         csvContent += `"Voucher QRIS",${totalUangQris}\n`;
-        
+
         if (catatanKasir.trim()) {
           csvContent += `\nCatatan Kasir\n`;
           csvContent += `"${catatanKasir.replace(/"/g, '""')}"\n`;
@@ -1478,7 +1611,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         try {
           const { Share } = await import('@capacitor/share');
           const { Filesystem, Directory } = await import('@capacitor/filesystem');
-          
+
           const result = await Filesystem.writeFile({
             path: fileName,
             data: btoa(unescape(encodeURIComponent(csvContent))),
@@ -1517,7 +1650,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   };
 
   const handleSaveFromModal = (
-    finalRows: { nominal: number; keterangan: string }[],
+    finalRows: ClosingInputRow[],
     options: { isOperkan: boolean; targetKasirId: string },
     catatan: string,
     andShareWA: boolean
@@ -1544,14 +1677,14 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     if (!showManageClosingOptionsModal) return null;
 
     return (
-      <div 
+      <div
         className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-200"
         onClick={(e) => {
           e.stopPropagation();
           setShowManageClosingOptionsModal(false);
         }}
       >
-        <div 
+        <div
           className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh] relative z-10"
           onClick={e => e.stopPropagation()}
         >
@@ -1566,7 +1699,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 <p className="text-[10px] text-emerald-100 font-medium">Khusus Akun Owner Toko</p>
               </div>
             </div>
-            <button 
+            <button
               type="button"
               onClick={() => setShowManageClosingOptionsModal(false)}
               className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-all"
@@ -1587,13 +1720,13 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                     <span className="w-6 h-6 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 font-black text-xs flex items-center justify-center shrink-0">
                       {idx + 1}
                     </span>
-                    <input 
+                    <input
                       type="text"
                       value={opt}
                       onChange={(e) => handleEditClosingOptionChange(idx, e.target.value)}
                       className="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-black uppercase text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
                     />
-                    <button 
+                    <button
                       type="button"
                       onClick={() => handleRemoveClosingOption(idx)}
                       className="w-7 h-7 rounded-lg bg-red-50 hover:bg-red-500 hover:text-white text-red-500 flex items-center justify-center transition-all shrink-0"
@@ -1612,7 +1745,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 + Tambah Pilihan Baru
               </label>
               <div className="flex gap-2">
-                <input 
+                <input
                   type="text"
                   placeholder="Contoh: SINERGI PULSA, GOPAY, dll"
                   value={newClosingOptionInput}
@@ -1620,7 +1753,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddClosingOption(); } }}
                   className="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-black uppercase text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
                 />
-                <button 
+                <button
                   type="button"
                   onClick={handleAddClosingOption}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-black px-3.5 py-2 rounded-xl text-xs transition-all flex items-center gap-1 shrink-0"
@@ -1633,7 +1766,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
           {/* Footer */}
           <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-            <button 
+            <button
               type="button"
               onClick={handleResetClosingToDefault}
               className="text-[10px] font-bold text-slate-500 hover:text-red-500 underline decoration-dotted"
@@ -1641,14 +1774,14 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               Reset Default
             </button>
             <div className="flex items-center gap-2">
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowManageClosingOptionsModal(false)}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
               >
                 Batal
               </button>
-              <button 
+              <button
                 type="button"
                 onClick={handleSaveManageClosingOptions}
                 disabled={isSavingClosingOptions}
@@ -1659,6 +1792,80 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             </div>
           </div>
         </div>
+      </div>
+    );
+  };
+
+  const renderPerAppClosingBreakdown = () => {
+    if (!walletMode || perAppClosingRows.length === 0) return null;
+    const mismatchCount = perAppClosingRows.filter(r => !r.isKosongZero && r.selisih !== 0).length;
+
+    return (
+      <div className="mt-2.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700/70 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowPerAppClosing(v => !v)}
+          className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                Kroscek Closing Per-Aplikasi
+              </span>
+              {mismatchCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                  {mismatchCount} Beda
+                </span>
+              )}
+            </div>
+            <span className="text-[8.5px] font-bold text-slate-400 block">
+              Sistem vs Real HP
+            </span>
+          </div>
+          <i
+            className={cn(
+              "fa-solid fa-chevron-right text-xs text-slate-400 transition-transform duration-200 shrink-0",
+              showPerAppClosing && "rotate-90 text-blue-600"
+            )}
+          ></i>
+        </button>
+
+        {showPerAppClosing && (
+          <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/60 space-y-1.5">
+            {perAppClosingRows.map(row => (
+              <div
+                key={row.id}
+                className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[10px]"
+              >
+                <div className="min-w-0">
+                  <div className="font-black text-slate-800 dark:text-slate-100 uppercase truncate">
+                    {row.label}
+                  </div>
+                  <div className="text-[8.5px] font-bold text-slate-400 tabular-nums truncate">
+                    Sistem: {formatRupiah(row.saldoSistem)} • Real: {formatRupiah(row.saldoReal)}
+                  </div>
+                </div>
+                {row.isKosongZero ? (
+                  <span className="px-2 py-0.5 rounded-full text-[8px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 shrink-0">
+                    Kosong Rp 0
+                  </span>
+                ) : row.selisih === 0 ? (
+                  <span className="px-2 py-0.5 rounded-full text-[8px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
+                    ✓ KLOP
+                  </span>
+                ) : row.selisih > 0 ? (
+                  <span className="px-2 py-0.5 rounded-full text-[8px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0 tabular-nums">
+                    LEBIH +{formatRupiah(row.selisih)}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[8px] font-black bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0 tabular-nums">
+                    KURANG {formatRupiah(row.selisih)}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -1683,6 +1890,9 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           setTargetKasirId={setTargetKasirId}
           isOperkanSaldo={isOperkanSaldo}
           setIsOperkanSaldo={setIsOperkanSaldo}
+          walletMode={walletMode}
+          walletChannels={walletClosingChannels}
+          existingClosingTotal={props.saldoReal}
         />
         {renderManageClosingOptionsModal()}
       </>
@@ -1725,7 +1935,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <div className="flex flex-col">
               <span className="text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-0.5">Tanggal Laporan</span>
               <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-1 shadow-sm">
-                <button 
+                <button
                   onClick={() => {
                     if (!props.filterTanggal) return;
                     const d = new Date(props.filterTanggal);
@@ -1739,13 +1949,13 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 >
                   <i className="fa-solid fa-chevron-left text-[10px]"></i>
                 </button>
-                <input 
+                <input
                   type="date"
                   value={props.filterTanggal}
                   onChange={(e) => props.setFilterTanggal(e.target.value)}
                   className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 outline-none w-[125px] text-center cursor-pointer"
                 />
-                <button 
+                <button
                   onClick={() => {
                     if (!props.filterTanggal) return;
                     const d = new Date(props.filterTanggal);
@@ -1766,7 +1976,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             {props.kasirRole === 'owner' && (
               <div className="flex flex-col">
                 <span className="text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-0.5">Pilih Toko</span>
-                <select 
+                <select
                   value={currentStoreId}
                   onChange={(e) => handleStoreChange(e.target.value)}
                   className="h-[38px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-violet-500/20 cursor-pointer shadow-sm"
@@ -1783,7 +1993,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             {props.kasirRole === 'owner' && props.setFilterKasir && (
               <div className="flex flex-col">
                 <span className="text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-0.5">Pantau Kasir</span>
-                <select 
+                <select
                   value={props.filterKasir || 'Semua'}
                   onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
                   className="h-[38px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-violet-500/20 cursor-pointer shadow-sm"
@@ -1840,7 +2050,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
               {/* Action Buttons Share */}
               <div className="relative">
-                <button 
+                <button
                   onClick={() => setShowShareMenu(!showShareMenu)}
                   disabled={isSharing}
                   className="h-[38px] bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 active:scale-95 transition-all shadow-sm shadow-blue-500/10"
@@ -2060,7 +2270,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                       <tr className="border-t-2 border-slate-200 dark:border-slate-700 font-black text-xs">
                         <td className="pt-3 pl-1 text-slate-800 dark:text-white uppercase tracking-wider">Grand Total</td>
                         <td className="pt-3 text-center text-slate-800 dark:text-white">{props.transactions.filter(t => !t.kategori.startsWith('Isi Saldo Real')).length}</td>
-                        <td className="pt-3 text-right text-slate-800 dark:text-white">{formatRupiah(props.transactions.reduce((s,t) => s + t.nominal, 0))}</td>
+                        <td className="pt-3 text-right text-slate-800 dark:text-white">{formatRupiah(props.transactions.reduce((s, t) => s + t.nominal, 0))}</td>
                         <td className="pt-3 text-right text-emerald-600 dark:text-emerald-400">{formatRupiah(currentTotalAdmin)}</td>
                         <td className="pt-3 pr-1 text-right text-slate-400 text-[10px]">100%</td>
                       </tr>
@@ -2256,22 +2466,22 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 {/* Selisih Verification Box */}
                 {(() => {
                   const selisih = props.saldoReal - currentSaldoBank;
-                  
+
                   return (
                     <div className={cn(
                       "p-3.5 rounded-2xl flex justify-between items-center border-2 transition-all shadow-sm",
-                      selisih === 0 ? "bg-emerald-600 border-emerald-400 text-white shadow-emerald-500/10" : 
-                      selisih > 0 ? "bg-blue-600 border-blue-400 text-white shadow-blue-500/10" : "bg-rose-600 border-rose-400 text-white shadow-rose-500/10"
+                      selisih === 0 ? "bg-emerald-600 border-emerald-400 text-white shadow-emerald-500/10" :
+                        selisih > 0 ? "bg-blue-600 border-blue-400 text-white shadow-blue-500/10" : "bg-rose-600 border-rose-400 text-white shadow-rose-500/10"
                     )}>
                       <div>
                         <p className="text-xs font-black uppercase tracking-widest flex items-center gap-1.5 leading-none">
-                          {selisih === 0 ? <><i className="fa-solid fa-circle-check"></i> KLOP / MATCH</> : 
-                           selisih > 0 ? <><i className="fa-solid fa-circle-exclamation"></i> SURPLUS</> : 
-                           <><i className="fa-solid fa-circle-xmark"></i> SELISIH</>}
+                          {selisih === 0 ? <><i className="fa-solid fa-circle-check"></i> KLOP / MATCH</> :
+                            selisih > 0 ? <><i className="fa-solid fa-circle-exclamation"></i> SURPLUS</> :
+                              <><i className="fa-solid fa-circle-xmark"></i> SELISIH</>}
                         </p>
                         <p className="text-[9px] opacity-90 font-bold italic mt-1 leading-tight">
-                          {selisih === 0 ? 'Catatan sisa saldo HP & buku pas sempurna' : 
-                           selisih > 0 ? 'Saldo di HP surplus dibanding catatan buku' : 'Uang di bank riil kurang dari catatan'}
+                          {selisih === 0 ? 'Catatan sisa saldo HP & buku pas sempurna' :
+                            selisih > 0 ? 'Saldo di HP surplus dibanding catatan buku' : 'Uang di bank riil kurang dari catatan'}
                         </p>
                       </div>
                       <div className="text-right">
@@ -2281,6 +2491,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                     </div>
                   );
                 })()}
+                {renderPerAppClosingBreakdown()}
               </div>
             </div>
 
@@ -2408,7 +2619,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                     <p className="text-slate-300 text-[10px] font-medium">Rekap Kronologis Closing Kasir A ➔ Saldo Awal Kasir B</p>
                   </div>
                 </div>
-                <button 
+                <button
                   onClick={() => setShowAuditModal(false)}
                   className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all"
                 >
@@ -2428,11 +2639,11 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                     const isDiscrepancy = pair.selisih !== 0 && pair.kasirOpening !== 'Shift Selanjutnya'
 
                     return (
-                      <div 
+                      <div
                         key={pair.id + '-' + idx}
                         className={cn(
                           "p-4 rounded-2xl border transition-all space-y-3",
-                          isDiscrepancy 
+                          isDiscrepancy
                             ? "bg-rose-50/60 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 shadow-sm"
                             : "bg-slate-50 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-700/80"
                         )}
@@ -2537,7 +2748,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
         {/* BOTTOM SHEET / MODAL: PILIH KASIR PENERIMA (PC View) */}
         {showKasirPenerimaSheet && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-[280] flex items-center justify-center p-4 animate-in fade-in duration-200">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowKasirPenerimaSheet(false)}></div>
             <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-[2rem] shadow-2xl relative z-10 overflow-hidden animate-in zoom-in-95 duration-200">
               <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-white dark:bg-slate-800">
@@ -2545,7 +2756,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                   <h3 className="font-black text-[13px] uppercase tracking-widest text-slate-800 dark:text-white">Pilih Kasir Penerima</h3>
                   <p className="text-[9px] text-slate-500 font-bold mt-0.5 uppercase tracking-wider">Shift Selanjutnya</p>
                 </div>
-                <button 
+                <button
                   onClick={() => setShowKasirPenerimaSheet(false)}
                   className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 transition-colors"
                 >
@@ -2556,35 +2767,35 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 {Object.entries(props.kasirList || {})
                   .filter(([username, data]: [string, any]) => username.toLowerCase() !== 'owner' && (data.role || '').toLowerCase() !== 'owner')
                   .map(([username, data]: [string, any]) => {
-                  const isSelected = targetKasirId === username;
-                  const kasirName = data.name || username;
-                  return (
-                    <button
-                      key={username}
-                      onClick={() => {
-                        setTargetKasirId(username);
-                        setTimeout(() => setShowKasirPenerimaSheet(false), 200);
-                      }}
-                      className={cn(
-                        "w-full flex items-center gap-4 p-3 rounded-2xl border transition-all active:scale-[0.98]",
-                        isSelected 
-                          ? "bg-blue-50 dark:bg-blue-900/20 border-blue-300 shadow-sm" 
-                          : "bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-blue-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-                      )}
-                    >
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-sm font-black shadow-sm">
-                        {kasirName.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="text-left flex-1">
-                        <p className="text-xs font-black text-slate-800 dark:text-white uppercase">{kasirName}</p>
-                        <p className="text-[10px] text-slate-400 font-bold">{data.role || 'Kasir'}</p>
-                      </div>
-                      {isSelected && (
-                        <i className="fa-solid fa-circle-check text-blue-600 text-base"></i>
-                      )}
-                    </button>
-                  );
-                })}
+                    const isSelected = targetKasirId === username;
+                    const kasirName = data.name || username;
+                    return (
+                      <button
+                        key={username}
+                        onClick={() => {
+                          setTargetKasirId(username);
+                          setTimeout(() => setShowKasirPenerimaSheet(false), 200);
+                        }}
+                        className={cn(
+                          "w-full flex items-center gap-4 p-3 rounded-2xl border transition-all active:scale-[0.98]",
+                          isSelected
+                            ? "bg-blue-50 dark:bg-blue-900/20 border-blue-300 shadow-sm"
+                            : "bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-blue-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                        )}
+                      >
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-sm font-black shadow-sm">
+                          {kasirName.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="text-left flex-1">
+                          <p className="text-xs font-black text-slate-800 dark:text-white uppercase">{kasirName}</p>
+                          <p className="text-[10px] text-slate-400 font-bold">{data.role || 'Kasir'}</p>
+                        </div>
+                        {isSelected && (
+                          <i className="fa-solid fa-circle-check text-blue-600 text-base"></i>
+                        )}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           </div>
@@ -2596,7 +2807,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   return (
     <div id="laporan-content" className={cn("page-view hide-scrollbar bg-gray-50/50", props.active && "active")}>
       {/* HEADER TOKO IDENTIK BERANDA */}
-      <GlobalHeader 
+      <GlobalHeader
         storePhoto={props.storePhoto}
         storeName={props.storeName}
         storeSubtext={props.storeSubtext}
@@ -2610,45 +2821,45 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
       <div className="mx-1.5 mb-4 mt-[-1.25rem] relative z-[40]">
         <div className="bg-gradient-to-r from-[#004A8B] to-[#0069BA] rounded-t-[1.5rem] rounded-b-[2rem] shadow-lg border-[2px] border-white p-3.5 overflow-hidden relative flex flex-col gap-3.5">
-          
+
           {/* TOP ROW */}
           <div className="flex items-center justify-between gap-2 relative">
-             <div className="flex-1 min-w-0">
-               <h2 className="text-[17px] font-black text-white leading-none truncate mb-1.5">Rekapitulasi</h2>
-               <p className="text-[11px] text-white/90 truncate">Arus kas & laba</p>
-             </div>
-             
-             <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => setShowAuditModal(true)}
-                  className={cn(
-                    "border border-white/30 bg-white/10 text-white rounded-full py-1.5 px-2.5 flex items-center justify-center gap-1.5 font-bold text-[9px] shadow-sm active:scale-95 transition",
-                    auditDiscrepancies.length > 0 ? "bg-rose-500 border-rose-500 animate-pulse" : ""
-                  )}
-                >
-                  <i className="fa-solid fa-clipboard-check text-[10px] text-white/90"></i>
-                  <span>AUDIT SHIFT</span>
-                  {auditDiscrepancies.length > 0 && (
-                    <span className="w-3.5 h-3.5 rounded-full bg-white text-rose-600 text-[8px] font-black flex items-center justify-center ml-0.5">
-                      {auditDiscrepancies.length}
-                    </span>
-                  )}
-                </button>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-[17px] font-black text-white leading-none truncate mb-1.5">Rekapitulasi</h2>
+              <p className="text-[11px] text-white/90 truncate">Arus kas & laba</p>
+            </div>
 
-                <button 
-                  id="laporan-share-action"
-                  onClick={() => setShowShareMenu(!showShareMenu)}
-                  disabled={isSharing}
-                  className="border border-white/30 bg-white/10 text-white rounded-full py-1.5 px-2.5 flex items-center justify-center gap-1.5 font-bold text-[9px] shadow-sm active:scale-95 transition"
-                >
-                  <span>BAGIKAN</span>
-                  {isSharing ? <i className="fa-solid fa-circle-notch fa-spin text-white/90 text-[10px]"></i> : <i className="fa-solid fa-share-nodes text-white/90 text-[10px]"></i>}
-                </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => setShowAuditModal(true)}
+                className={cn(
+                  "border border-white/30 bg-white/10 text-white rounded-full py-1.5 px-2.5 flex items-center justify-center gap-1.5 font-bold text-[9px] shadow-sm active:scale-95 transition",
+                  auditDiscrepancies.length > 0 ? "bg-rose-500 border-rose-500 animate-pulse" : ""
+                )}
+              >
+                <i className="fa-solid fa-clipboard-check text-[10px] text-white/90"></i>
+                <span>AUDIT SHIFT</span>
+                {auditDiscrepancies.length > 0 && (
+                  <span className="w-3.5 h-3.5 rounded-full bg-white text-rose-600 text-[8px] font-black flex items-center justify-center ml-0.5">
+                    {auditDiscrepancies.length}
+                  </span>
+                )}
+              </button>
 
-                <div className="w-7 h-7 rounded-full border border-white/30 bg-white/10 flex items-center justify-center shrink-0 shadow-sm">
-                  <i className="fa-solid fa-chart-line text-[11px] text-white/90"></i>
-                </div>
-             </div>
+              <button
+                id="laporan-share-action"
+                onClick={() => setShowShareMenu(!showShareMenu)}
+                disabled={isSharing}
+                className="border border-white/30 bg-white/10 text-white rounded-full py-1.5 px-2.5 flex items-center justify-center gap-1.5 font-bold text-[9px] shadow-sm active:scale-95 transition"
+              >
+                <span>BAGIKAN</span>
+                {isSharing ? <i className="fa-solid fa-circle-notch fa-spin text-white/90 text-[10px]"></i> : <i className="fa-solid fa-share-nodes text-white/90 text-[10px]"></i>}
+              </button>
+
+              <div className="w-7 h-7 rounded-full border border-white/30 bg-white/10 flex items-center justify-center shrink-0 shadow-sm">
+                <i className="fa-solid fa-chart-line text-[11px] text-white/90"></i>
+              </div>
+            </div>
           </div>
 
           {/* Share Menu Dropdown */}
@@ -2675,7 +2886,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               <i className="fa-solid fa-calendar-day text-[11px]"></i> TANGGAL LAPORAN:
             </span>
             <div className="flex items-center gap-1.5">
-              <button 
+              <button
                 onClick={() => {
                   if (!props.filterTanggal) return;
                   const d = new Date(props.filterTanggal);
@@ -2698,7 +2909,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                     return props.filterTanggal;
                   })()}
                 </div>
-                <input 
+                <input
                   type="date"
                   value={props.filterTanggal}
                   onChange={(e) => props.setFilterTanggal(e.target.value)}
@@ -2707,7 +2918,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 <i className="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] text-[#0069BA] pointer-events-none"></i>
               </div>
 
-              <button 
+              <button
                 onClick={() => {
                   if (!props.filterTanggal) return;
                   const d = new Date(props.filterTanggal);
@@ -2722,7 +2933,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               </button>
             </div>
           </div>
-          
+
         </div>
 
         {props.kasirRole === 'owner' && (
@@ -2734,7 +2945,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               </div>
               <div className="relative flex-1 min-w-0">
                 <span className="block text-[8px] font-black text-slate-400 uppercase tracking-wider leading-none mb-0.5">Toko / Cabang</span>
-                <select 
+                <select
                   value={currentStoreId}
                   onChange={(e) => handleStoreChange(e.target.value)}
                   className="w-full bg-transparent text-blue-700 text-[10px] font-black outline-none border-none cursor-pointer appearance-none pr-3.5 truncate font-sans"
@@ -2755,7 +2966,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               </div>
               <div className="relative flex-1 min-w-0">
                 <span className="block text-[8px] font-black text-slate-400 uppercase tracking-wider leading-none mb-0.5">Pantau Kasir</span>
-                <select 
+                <select
                   value={props.filterKasir || 'Semua'}
                   onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
                   className="w-full bg-transparent text-blue-700 text-[10px] font-black outline-none border-none cursor-pointer appearance-none pr-3.5 truncate font-sans"
@@ -2842,7 +3053,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             </div>
             <p className="text-[7.5px] text-blue-100 font-medium leading-tight mt-1.5 opacity-80">Total seluruh uang di rekening bank</p>
           </div>
-          
+
           {/* Baris 1 Kanan: Saldo Laci Kasir */}
           <div className="bg-slate-900 dark:bg-slate-950 p-3 rounded-2xl shadow-md relative overflow-hidden flex flex-col justify-between">
             <div>
@@ -2862,7 +3073,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           </div>
 
           {/* Baris 2 Kanan: Penjualan Voucher */}
-          <div 
+          <div
             onClick={() => setShowVoucherModal(true)}
             className="bg-gradient-to-br from-emerald-500 to-green-600 p-3 rounded-2xl shadow-md relative overflow-hidden cursor-pointer hover:opacity-90 transition-all flex flex-col justify-between"
           >
@@ -2913,7 +3124,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             </div>
           </div>
         </div>
-        
+
         {/* KAS MASUK & KELUAR BLOCK */}
         <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700/60 rounded-3xl overflow-hidden shadow-sm">
           {/* Header */}
@@ -2939,7 +3150,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           {/* 3 Kolom — hanya judul + nominal */}
           <div className="grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-700/60 p-3">
             {/* Kas Masuk */}
-            <div 
+            <div
               onClick={() => { setKasDetailFilter('masuk'); setShowKasDetailModal(true); }}
               className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
@@ -2947,7 +3158,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               <p className="text-sm font-black text-emerald-500">{formatRupiah(currentUangMasuk + totalTunaiVoucher)}</p>
             </div>
             {/* Kas Keluar */}
-            <div 
+            <div
               onClick={() => { setKasDetailFilter('keluar'); setShowKasDetailModal(true); }}
               className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
@@ -2955,7 +3166,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               <p className="text-sm font-black text-rose-500">{formatRupiah(currentTotalTarik)}</p>
             </div>
             {/* Kas Lainnya */}
-            <div 
+            <div
               onClick={() => { setKasDetailFilter('lainnya'); setShowKasDetailModal(true); }}
               className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
@@ -3002,23 +3213,23 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
         {/* JURNAL PENYESUAIAN SALDO BLOCK */}
         <div className="mt-4 flex flex-col gap-2 relative w-full overflow-hidden">
-          
+
           {/* Header Block */}
           <div className="bg-gradient-to-r from-[#004bb8] to-[#0073e6] rounded-2xl p-4 flex items-center justify-between shadow-lg relative overflow-hidden">
-             <div className="absolute top-0 left-0 w-full h-full opacity-20 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-white via-transparent to-transparent"></div>
-             <div className="flex items-center gap-3 relative z-10">
-                <div className="w-10 h-10 border border-white/30 rounded-xl flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-inner">
-                   <i className="fa-solid fa-scale-balanced text-white text-xl"></i>
-                </div>
-                <div>
-                   <h3 className="text-white font-black text-[15px] sm:text-base uppercase tracking-tight leading-none mb-1 shadow-sm">Jurnal Penyesuaian</h3>
-                   <p className="text-blue-100/90 text-[10px] sm:text-xs">Sinkronisasi saldo aplikasi & fisik</p>
-                </div>
-             </div>
-             <div className="relative z-10 border border-white/30 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 bg-white/10 backdrop-blur-sm cursor-default hover:bg-white/20 transition-colors">
-                <i className="fa-solid fa-arrows-rotate text-white text-[10px]"></i>
-                <span className="text-white text-[9px] font-black uppercase tracking-widest">Otomatis</span>
-             </div>
+            <div className="absolute top-0 left-0 w-full h-full opacity-20 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-white via-transparent to-transparent"></div>
+            <div className="flex items-center gap-3 relative z-10">
+              <div className="w-10 h-10 border border-white/30 rounded-xl flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-inner">
+                <i className="fa-solid fa-scale-balanced text-white text-xl"></i>
+              </div>
+              <div>
+                <h3 className="text-white font-black text-[15px] sm:text-base uppercase tracking-tight leading-none mb-1 shadow-sm">Jurnal Penyesuaian</h3>
+                <p className="text-blue-100/90 text-[10px] sm:text-xs">Sinkronisasi saldo aplikasi & fisik</p>
+              </div>
+            </div>
+            <div className="relative z-10 border border-white/30 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 bg-white/10 backdrop-blur-sm cursor-default hover:bg-white/20 transition-colors">
+              <i className="fa-solid fa-arrows-rotate text-white text-[10px]"></i>
+              <span className="text-white text-[9px] font-black uppercase tracking-widest">Otomatis</span>
+            </div>
           </div>
 
           {/* Row 1 */}
@@ -3075,22 +3286,22 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <div className="bg-white dark:bg-slate-800 rounded-2xl border border-blue-100 dark:border-slate-700 shadow-sm flex flex-col relative overflow-hidden">
               {/* Header decorative bg */}
               <div className="absolute top-0 left-0 right-0 h-16 bg-gradient-to-b from-blue-50 to-transparent dark:from-blue-900/20 dark:to-transparent opacity-80 pointer-events-none"></div>
-              
+
               <div className="p-2.5 sm:p-3 relative z-10 flex flex-col h-full justify-between gap-2.5">
-                 <div>
-                   <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5">
-                     <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#0066ff] flex items-center justify-center text-white text-[10px] sm:text-xs shrink-0 shadow-sm shadow-blue-500/30">
-                       <i className="fa-solid fa-wallet"></i>
-                     </div>
-                     <span className="text-[8px] sm:text-[9px] font-black text-[#003d99] dark:text-blue-300 uppercase leading-tight tracking-tight line-clamp-2">Saldo Pembukuan</span>
-                   </div>
-                   <p className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-none mb-1">{formatRupiah(currentSaldoBank)}</p>
-                 </div>
-                 
-                 <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-1.5 sm:p-2 flex items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 mt-auto">
-                    <div className="text-blue-500 text-xs w-4 text-center shrink-0"><i className="fa-solid fa-book-open"></i></div>
-                    <p className="text-[7px] sm:text-[8px] text-slate-600 dark:text-slate-400 leading-tight font-medium">Pencatatan sisa saldo sistem otomatis</p>
-                 </div>
+                <div>
+                  <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5">
+                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#0066ff] flex items-center justify-center text-white text-[10px] sm:text-xs shrink-0 shadow-sm shadow-blue-500/30">
+                      <i className="fa-solid fa-wallet"></i>
+                    </div>
+                    <span className="text-[8px] sm:text-[9px] font-black text-[#003d99] dark:text-blue-300 uppercase leading-tight tracking-tight line-clamp-2">Saldo Pembukuan</span>
+                  </div>
+                  <p className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-none mb-1">{formatRupiah(currentSaldoBank)}</p>
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-1.5 sm:p-2 flex items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 mt-auto">
+                  <div className="text-blue-500 text-xs w-4 text-center shrink-0"><i className="fa-solid fa-book-open"></i></div>
+                  <p className="text-[7px] sm:text-[8px] text-slate-600 dark:text-slate-400 leading-tight font-medium">Pencatatan sisa saldo sistem otomatis</p>
+                </div>
               </div>
             </div>
 
@@ -3098,22 +3309,22 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <div className="bg-white dark:bg-slate-800 rounded-2xl border border-blue-100 dark:border-slate-700 shadow-sm flex flex-col relative overflow-hidden">
               {/* Header decorative bg */}
               <div className="absolute top-0 left-0 right-0 h-16 bg-gradient-to-b from-blue-50 to-transparent dark:from-blue-900/20 dark:to-transparent opacity-80 pointer-events-none"></div>
-              
+
               <div className="p-2.5 sm:p-3 relative z-10 flex flex-col h-full justify-between gap-2.5">
-                 <div>
-                   <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5">
-                     <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#0066ff] flex items-center justify-center text-white text-[10px] sm:text-xs shrink-0 shadow-sm shadow-blue-500/30">
-                       <i className="fa-solid fa-building-columns"></i>
-                     </div>
-                     <span className="text-[8px] sm:text-[9px] font-black text-[#003d99] dark:text-blue-300 uppercase leading-tight tracking-tight line-clamp-2">Saldo Real Bank</span>
-                   </div>
-                   <p className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-none mb-1">{formatRupiah(props.saldoReal)}</p>
-                 </div>
-                 
-                 <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-1.5 sm:p-2 flex items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 mt-auto">
-                    <div className="text-blue-500 text-xs w-4 text-center shrink-0"><i className="fa-solid fa-mobile-screen"></i></div>
-                    <p className="text-[7px] sm:text-[8px] text-slate-600 dark:text-slate-400 leading-tight font-medium">Pencatatan Saldo Real di Mbanking (Manual)</p>
-                 </div>
+                <div>
+                  <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5">
+                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#0066ff] flex items-center justify-center text-white text-[10px] sm:text-xs shrink-0 shadow-sm shadow-blue-500/30">
+                      <i className="fa-solid fa-building-columns"></i>
+                    </div>
+                    <span className="text-[8px] sm:text-[9px] font-black text-[#003d99] dark:text-blue-300 uppercase leading-tight tracking-tight line-clamp-2">Saldo Real Bank</span>
+                  </div>
+                  <p className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-none mb-1">{formatRupiah(props.saldoReal)}</p>
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-1.5 sm:p-2 flex items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 mt-auto">
+                  <div className="text-blue-500 text-xs w-4 text-center shrink-0"><i className="fa-solid fa-mobile-screen"></i></div>
+                  <p className="text-[7px] sm:text-[8px] text-slate-600 dark:text-slate-400 leading-tight font-medium">Pencatatan Saldo Real di Mbanking (Manual)</p>
+                </div>
               </div>
             </div>
           </div>
@@ -3121,54 +3332,55 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           {/* Update Button Row */}
           {props.onUpdateSaldoReal && (
             <div className="bg-white dark:bg-slate-800 rounded-2xl p-1.5 sm:p-2 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between gap-2 mt-0.5 relative z-10">
-               <div className="flex items-center gap-2 pl-1 overflow-hidden">
-                  <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-blue-50 dark:bg-blue-900/30 text-[#0066ff] flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-800/50">
-                     <i className="fa-solid fa-pen text-[9px] sm:text-xs"></i>
-                  </div>
-                  <div className="w-px h-4 sm:h-5 bg-slate-200 dark:bg-slate-700 shrink-0"></div>
-                  <span className="text-[7px] sm:text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest whitespace-nowrap overflow-hidden text-ellipsis">Input Saldo M.Bangking Disini</span>
-               </div>
-               
-               <button 
-                 onClick={() => setShowSaldoRealModal(true)}
-                 className="bg-[#0052cc] hover:bg-[#0040a3] active:bg-[#003380] text-white rounded-xl px-3 py-1.5 sm:px-4 sm:py-2.5 flex items-center gap-1.5 sm:gap-2 transition-all shadow-md shadow-blue-500/20 shrink-0"
-               >
-                 <i className="fa-solid fa-pen text-[8px] sm:text-[10px]"></i>
-                 <span className="text-[8px] sm:text-[10px] font-black uppercase tracking-widest">Update <i className="fa-solid fa-arrow-right ml-0.5 sm:ml-1"></i></span>
-               </button>
+              <div className="flex items-center gap-2 pl-1 overflow-hidden">
+                <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-blue-50 dark:bg-blue-900/30 text-[#0066ff] flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-800/50">
+                  <i className="fa-solid fa-pen text-[9px] sm:text-xs"></i>
+                </div>
+                <div className="w-px h-4 sm:h-5 bg-slate-200 dark:bg-slate-700 shrink-0"></div>
+                <span className="text-[7px] sm:text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest whitespace-nowrap overflow-hidden text-ellipsis">Input Saldo M.Bangking Disini</span>
+              </div>
+
+              <button
+                onClick={() => setShowSaldoRealModal(true)}
+                className="bg-[#0052cc] hover:bg-[#0040a3] active:bg-[#003380] text-white rounded-xl px-3 py-1.5 sm:px-4 sm:py-2.5 flex items-center gap-1.5 sm:gap-2 transition-all shadow-md shadow-blue-500/20 shrink-0"
+              >
+                <i className="fa-solid fa-pen text-[8px] sm:text-[10px]"></i>
+                <span className="text-[8px] sm:text-[10px] font-black uppercase tracking-widest">Update <i className="fa-solid fa-arrow-right ml-0.5 sm:ml-1"></i></span>
+              </button>
             </div>
           )}
 
           {/* Status Selisih/Match */}
           {(() => {
-                const selisih = props.saldoReal - currentSaldoBank;
-                const isKlop = selisih === 0;
-                const isSurplus = selisih > 0;
-                
-                return (
-                  <div className={cn(
-                    "p-3 sm:p-4 rounded-2xl flex justify-between items-center shadow-lg transition-all mt-0.5",
-                    isKlop ? "bg-gradient-to-r from-emerald-500 to-teal-500 shadow-emerald-500/30 text-white" : 
-                    isSurplus ? "bg-gradient-to-r from-blue-500 to-indigo-500 shadow-blue-500/30 text-white" : "bg-gradient-to-r from-rose-500 to-red-500 shadow-rose-500/30 text-white"
-                  )}>
-                    <div>
-                      <p className="text-[10px] sm:text-xs font-black uppercase tracking-widest flex items-center gap-1.5">
-                        {isKlop ? <><i className="fa-solid fa-circle-check"></i> STATUS: KLOP</> : 
-                         isSurplus ? <><i className="fa-solid fa-circle-exclamation"></i> STATUS: SURPLUS</> : 
-                         <><i className="fa-solid fa-circle-xmark"></i> STATUS: SELISIH</>}
-                      </p>
-                      <p className="text-[7px] sm:text-[9px] opacity-90 font-bold italic mt-0.5">
-                        {isKlop ? 'Sisa saldo di HP cocok dengan catatan' : 
-                         isSurplus ? 'Saldo di HP lebih besar dari catatan' : 'Saldo di HP lebih kecil (Uang kurang)'}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className="font-black text-xs sm:text-base block leading-none flex items-center justify-end gap-1">{isKlop ? <><i className="fa-solid fa-check text-sm"></i> MATCH</> : formatRupiah(selisih)}</span>
-                      {!isKlop && <span className="text-[7px] sm:text-[8px] font-black opacity-90 uppercase tracking-widest mt-1 block">Periksa Kembali</span>}
-                    </div>
-                  </div>
-                );
+            const selisih = props.saldoReal - currentSaldoBank;
+            const isKlop = selisih === 0;
+            const isSurplus = selisih > 0;
+
+            return (
+              <div className={cn(
+                "p-3 sm:p-4 rounded-2xl flex justify-between items-center shadow-lg transition-all mt-0.5",
+                isKlop ? "bg-gradient-to-r from-emerald-500 to-teal-500 shadow-emerald-500/30 text-white" :
+                  isSurplus ? "bg-gradient-to-r from-blue-500 to-indigo-500 shadow-blue-500/30 text-white" : "bg-gradient-to-r from-rose-500 to-red-500 shadow-rose-500/30 text-white"
+              )}>
+                <div>
+                  <p className="text-[10px] sm:text-xs font-black uppercase tracking-widest flex items-center gap-1.5">
+                    {isKlop ? <><i className="fa-solid fa-circle-check"></i> STATUS: KLOP</> :
+                      isSurplus ? <><i className="fa-solid fa-circle-exclamation"></i> STATUS: SURPLUS</> :
+                        <><i className="fa-solid fa-circle-xmark"></i> STATUS: SELISIH</>}
+                  </p>
+                  <p className="text-[7px] sm:text-[9px] opacity-90 font-bold italic mt-0.5">
+                    {isKlop ? 'Sisa saldo di HP cocok dengan catatan' :
+                      isSurplus ? 'Saldo di HP lebih besar dari catatan' : 'Saldo di HP lebih kecil (Uang kurang)'}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="font-black text-xs sm:text-base block leading-none flex items-center justify-end gap-1">{isKlop ? <><i className="fa-solid fa-check text-sm"></i> MATCH</> : formatRupiah(selisih)}</span>
+                  {!isKlop && <span className="text-[7px] sm:text-[8px] font-black opacity-90 uppercase tracking-widest mt-1 block">Periksa Kembali</span>}
+                </div>
+              </div>
+            );
           })()}
+          {renderPerAppClosingBreakdown()}
         </div>
 
 
@@ -3241,7 +3453,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           ) : (
             <div>
               {catatanKasir.trim() ? (
-                <div 
+                <div
                   className="w-full bg-white/95 backdrop-blur-sm border border-amber-200/90 rounded-2xl p-3.5 shadow-2xs relative overflow-hidden select-text"
                 >
                   <div className="absolute top-0 left-0 bottom-0 w-1.5 bg-gradient-to-b from-amber-400 to-orange-400 rounded-l-2xl"></div>
@@ -3280,19 +3492,19 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             </div>
             <h2 className="text-xl font-black text-white uppercase tracking-widest mb-1 shadow-black drop-shadow-sm">STATUS: SELISIH</h2>
             <p className="text-rose-100 text-[11px] font-bold uppercase tracking-wider mb-4">Saldo di HP lebih kecil (Uang kurang)</p>
-            
+
             <div className="bg-white/20 rounded-2xl py-3 px-4 mb-5 border border-white/30 backdrop-blur-sm">
               <span className="text-3xl font-black text-white drop-shadow-md">
                 {formatRupiah(selisihNotification.selisih)}
               </span>
             </div>
-            
+
             <p className="text-white text-xs font-black uppercase tracking-widest leading-relaxed">
               ⚠️ SILAHKAN PERIKSA KEMBALI PEMBUKUAN KAMU
             </p>
-            
-            <button 
-              onClick={() => setSelisihNotification({show: false, selisih: 0})}
+
+            <button
+              onClick={() => setSelisihNotification({ show: false, selisih: 0 })}
               className="mt-6 w-full py-3 rounded-xl bg-white text-rose-700 font-black text-sm uppercase tracking-widest shadow-lg active:scale-95 transition-all hover:bg-rose-50"
             >
               OK, SAYA PERIKSA
@@ -3305,7 +3517,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       {showAuditModal && (
         <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200">
           <div className="bg-white dark:bg-slate-900 rounded-[2rem] max-w-xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[85vh]">
-            
+
             {/* Header Modal */}
             <div className="p-5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
               <div className="flex items-center gap-3">
@@ -3317,7 +3529,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                   <p className="text-slate-300 text-[10px] font-medium">Rekap Kronologis Closing Kasir A ➔ Saldo Awal Kasir B</p>
                 </div>
               </div>
-              <button 
+              <button
                 onClick={() => setShowAuditModal(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all"
               >
@@ -3337,11 +3549,11 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                   const isDiscrepancy = pair.selisih !== 0 && pair.kasirOpening !== 'Shift Selanjutnya'
 
                   return (
-                    <div 
+                    <div
                       key={pair.id + '-' + idx}
                       className={cn(
                         "p-4 rounded-2xl border transition-all space-y-3",
-                        isDiscrepancy 
+                        isDiscrepancy
                           ? "bg-rose-50/60 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 shadow-sm"
                           : "bg-slate-50 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-700/80"
                       )}
@@ -3447,7 +3659,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
       {/* BOTTOM SHEET: PILIH KASIR PENERIMA */}
       {showKasirPenerimaSheet && (
-        <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[280] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowKasirPenerimaSheet(false)}></div>
           <div className="bg-white dark:bg-slate-800 w-full sm:max-w-md rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl relative z-10 overflow-hidden animate-in slide-in-from-bottom-10 sm:slide-in-from-bottom-4 duration-300">
             {/* Header */}
@@ -3456,65 +3668,65 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 <h3 className="font-black text-[13px] uppercase tracking-widest text-slate-800 dark:text-white">Pilih Kasir Penerima</h3>
                 <p className="text-[9px] text-slate-500 font-bold mt-0.5 uppercase tracking-wider">Shift Selanjutnya</p>
               </div>
-              <button 
+              <button
                 onClick={() => setShowKasirPenerimaSheet(false)}
                 className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 transition-colors"
               >
                 <i className="fa-solid fa-xmark text-sm text-slate-600 dark:text-slate-300"></i>
               </button>
             </div>
-            
+
             {/* Body / List */}
             <div className="p-4 pb-12 sm:pb-4 max-h-[60vh] overflow-y-auto space-y-2 custom-scrollbar">
               {Object.entries(props.kasirList || {})
                 .filter(([username, data]: [string, any]) => username.toLowerCase() !== 'owner' && (data.role || '').toLowerCase() !== 'owner')
                 .map(([username, data]: [string, any]) => {
-                const isSelected = targetKasirId === username;
-                const kasirName = data.name || username;
-                const initial = kasirName.charAt(0).toUpperCase();
-                return (
-                  <button
-                    key={username}
-                    onClick={() => {
-                      setTargetKasirId(username);
-                      setTimeout(() => setShowKasirPenerimaSheet(false), 200);
-                    }}
-                    className={cn(
-                      "w-full flex items-center gap-4 p-3 rounded-2xl border transition-all active:scale-[0.98]",
-                      isSelected 
-                        ? "bg-blue-50 dark:bg-blue-900/20 border-blue-300 shadow-sm" 
-                        : "bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-blue-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-                    )}
-                  >
-                    {/* Avatar */}
-                    <div className={cn(
-                      "w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-black shadow-sm overflow-hidden",
-                      isSelected && !data.avatar ? "bg-gradient-to-br from-blue-500 to-indigo-600" : !data.avatar ? "bg-gradient-to-br from-slate-300 to-slate-400 dark:from-slate-600 dark:to-slate-700" : ""
-                    )}>
-                      {data.avatar ? (
-                        <img src={data.avatar} alt="Avatar" className="w-full h-full object-cover" />
-                      ) : (
-                        initial
+                  const isSelected = targetKasirId === username;
+                  const kasirName = data.name || username;
+                  const initial = kasirName.charAt(0).toUpperCase();
+                  return (
+                    <button
+                      key={username}
+                      onClick={() => {
+                        setTargetKasirId(username);
+                        setTimeout(() => setShowKasirPenerimaSheet(false), 200);
+                      }}
+                      className={cn(
+                        "w-full flex items-center gap-4 p-3 rounded-2xl border transition-all active:scale-[0.98]",
+                        isSelected
+                          ? "bg-blue-50 dark:bg-blue-900/20 border-blue-300 shadow-sm"
+                          : "bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-blue-200 hover:bg-slate-50 dark:hover:bg-slate-700"
                       )}
-                    </div>
-                    
-                    {/* Name */}
-                    <div className="flex-1 text-left">
-                      <p className={cn("text-xs font-black uppercase tracking-wider", isSelected ? "text-blue-900 dark:text-blue-300" : "text-slate-700 dark:text-slate-200")}>
-                        {kasirName}
-                      </p>
-                    </div>
+                    >
+                      {/* Avatar */}
+                      <div className={cn(
+                        "w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-black shadow-sm overflow-hidden",
+                        isSelected && !data.avatar ? "bg-gradient-to-br from-blue-500 to-indigo-600" : !data.avatar ? "bg-gradient-to-br from-slate-300 to-slate-400 dark:from-slate-600 dark:to-slate-700" : ""
+                      )}>
+                        {data.avatar ? (
+                          <img src={data.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                        ) : (
+                          initial
+                        )}
+                      </div>
 
-                    {/* Radio Indicator */}
-                    <div className={cn(
-                      "w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all",
-                      isSelected ? "border-blue-500" : "border-slate-300 dark:border-slate-600"
-                    )}>
-                      {isSelected && <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-in zoom-in duration-200"></div>}
-                    </div>
-                  </button>
-                );
-              })}
+                      {/* Name */}
+                      <div className="flex-1 text-left">
+                        <p className={cn("text-xs font-black uppercase tracking-wider", isSelected ? "text-blue-900 dark:text-blue-300" : "text-slate-700 dark:text-slate-200")}>
+                          {kasirName}
+                        </p>
+                      </div>
+
+                      {/* Radio Indicator */}
+                      <div className={cn(
+                        "w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all",
+                        isSelected ? "border-blue-500" : "border-slate-300 dark:border-slate-600"
+                      )}>
+                        {isSelected && <div className="w-2.5 h-2.5 bg-blue-500 rounded-full animate-in zoom-in duration-200"></div>}
+                      </div>
+                    </button>
+                  );
+                })}
             </div>
           </div>
         </div>
@@ -3523,7 +3735,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       {/* MODAL KAS DETAIL */}
       {showKasDetailModal && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-t-3xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom duration-300" style={{paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 100px)'}}>
+          <div className="bg-white dark:bg-slate-900 rounded-t-3xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom duration-300" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 100px)' }}>
             {/* Header Modal */}
             <div className="sticky top-0 bg-gradient-to-r from-emerald-700 to-teal-700 px-5 py-4 flex items-center justify-between z-10">
               <div>
@@ -3539,13 +3751,15 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             </div>
 
             <div className="p-5 space-y-5">
-              <KasSummary 
+              <KasSummary
                 kasModal={props.kasModal}
                 penjualanDigital={currentPenjualanDigital}
                 penjualanAksesoris={currentTotalAksesoris}
                 totalAdminFee={currentTotalAdmin}
                 penjualanVoucherTunai={totalTunaiVoucher}
                 tarikTunaiNasabah={currentTotalTarik}
+                setorKeAplikasi={walletLaciBreakdown.setorKeAplikasi + walletLaciBreakdown.biayaAdminSetor}
+                ambilTunaiOwner={walletLaciBreakdown.ambilTunaiOwner}
                 adminDalamNonTunai={totalAdminDalam}
                 transaksiKhusus={totalKhusus}
                 transaksiNonTunai={totalNonTunai}
@@ -3573,7 +3787,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 <h3 className="font-black text-sm uppercase tracking-widest">Penjualan Voucher</h3>
                 <p className="text-[10px] text-emerald-100 font-medium mt-0.5">Rincian Laku & Tunai</p>
               </div>
-              <button 
+              <button
                 onClick={() => setShowVoucherModal(false)}
                 className="w-8 h-8 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 transition-colors"
               >

@@ -2046,6 +2046,49 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                       <i className="fa-solid fa-circle-info mr-2"></i>
                       Apabila PIN diaktifkan, pastikan setiap akun kasir telah dikonfigurasi dengan PIN masing-masing di tab Kasir atau menu absensi. PIN bawaan default untuk kasir baru adalah <strong className="text-blue-900 dark:text-blue-200">1234</strong>.
                     </div>
+
+                    {/* Toggle Mode Dompet Digital Per-Aplikasi (Khusus Owner, Per-Toko) */}
+                    <div className="mt-6 flex items-center justify-between p-6 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/40">
+                      <div className="flex items-center gap-4">
+                        <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shadow-sm border border-emerald-100 dark:border-emerald-800">
+                          <i className="fa-solid fa-wallet text-sm"></i>
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">Mode Dompet Digital Per-Aplikasi (Kelola Aset)</h4>
+                            <span className={cn(
+                              "text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider",
+                              financialSettings.walletModeEnabled === 'true'
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+                            )}>
+                              {financialSettings.walletModeEnabled === 'true' ? 'Aktif (ON)' : 'Nonaktif (OFF)'}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
+                            Pisahkan saldo per aplikasi (Bank UOB, DANA, Flip, Order Kuota), Pindah Saldo, Dompet Owner &amp; Ambil Tunai Owner (Khusus Owner)
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={props.activeStoreId === 'all'}
+                        onClick={() => {
+                          if (props.activeStoreId === 'all') return;
+                          const nextVal = financialSettings.walletModeEnabled === 'true' ? 'false' : 'true';
+                          handleSaveFinancial('walletModeEnabled', nextVal);
+                        }}
+                        className={cn(
+                          "w-14 h-8 rounded-full p-1 transition-all duration-300 relative shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                          financialSettings.walletModeEnabled === 'true' ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
+                        )}
+                      >
+                        <div className={cn(
+                          "w-6 h-6 bg-white rounded-full shadow-md transition-all duration-300",
+                          financialSettings.walletModeEnabled === 'true' ? "translate-x-6" : "translate-x-0"
+                        )}></div>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Card Edit PIN Owner */}
@@ -4717,6 +4760,49 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                     {/* Khusus Akun Owner */}
                     {props.kasirRole === 'owner' && (
                       <>
+                        {/* 1b. Toggle Mode Dompet Digital Per-Aplikasi (Per-Toko, Default OFF) */}
+                        <div className="p-3.5 flex items-center justify-between hover:bg-emerald-50/40 transition-colors">
+                          <div className="flex items-center gap-3 min-w-0 pr-2">
+                            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                              <i className="fa-solid fa-wallet text-xs"></i>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs font-black text-slate-800 leading-none">Mode Dompet Digital</p>
+                                <span className={cn(
+                                  "text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider",
+                                  financialSettings.walletModeEnabled === 'true'
+                                    ? "bg-emerald-50 text-emerald-600 border border-emerald-200/60"
+                                    : "bg-slate-100 text-slate-400"
+                                )}>
+                                  {financialSettings.walletModeEnabled === 'true' ? 'ON' : 'OFF'}
+                                </span>
+                              </div>
+                              <p className="text-[9px] text-slate-400 font-medium mt-1 leading-snug">
+                                Saldo per aplikasi (UOB, DANA, Flip, Order Kuota) &amp; Ambil Tunai Owner
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={props.activeStoreId === 'all'}
+                            onClick={() => {
+                              if (props.activeStoreId === 'all') return;
+                              const nextVal = financialSettings.walletModeEnabled === 'true' ? 'false' : 'true';
+                              handleSaveFinancial('walletModeEnabled', nextVal);
+                            }}
+                            className={cn(
+                              "w-11 h-6 rounded-full p-0.5 transition-all duration-300 relative shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                              financialSettings.walletModeEnabled === 'true' ? "bg-emerald-600" : "bg-slate-300"
+                            )}
+                          >
+                            <div className={cn(
+                              "w-5 h-5 bg-white rounded-full shadow-xs transition-all duration-300",
+                              financialSettings.walletModeEnabled === 'true' ? "translate-x-5" : "translate-x-0"
+                            )}></div>
+                          </button>
+                        </div>
+
                         {/* 2. Ganti PIN Owner */}
                         <div>
                           <button

@@ -11,7 +11,7 @@ import { saveKasirAccounts, type KasirAccount } from '../components/LoginScreen'
 import ProfitOwnerView from './ProfitOwnerView'
 import { printThermalReceipt, isAndroidBridgeAvailable } from '../lib/printerService'
 import { AbsenSelfieGalleryModal } from '../components/AbsenSelfieGalleryModal'
-import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials } from '../lib/categoryHelper'
+import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials, sumWalletCashAndBankDeltas, calculateWalletBalances, isWalletModeEnabled, getTarikCashKeluar, type TransferSystemId } from '../lib/categoryHelper'
 interface BerandaViewProps {
   active: boolean
   activeView: string
@@ -5915,6 +5915,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   }, [ownerEffectiveStoreId]);
 
   const [showAdminDetail, setShowAdminDetail] = useState(false);
+  const [showWalletBreakdownModal, setShowWalletBreakdownModal] = useState(false);
+  const [expandedWalletMutationId, setExpandedWalletMutationId] = useState<string | null>(null);
 
   const ownerTotalAdminTunai = ownerTodayTxs.filter(t => 
     !(t.keterangan || '').includes('[ADMIN_DALAM]') &&
@@ -5944,7 +5946,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     t.kategori === 'Tarik Tunai' && 
     !(t.keterangan || '').includes('[KHUSUS]') && 
     !(t.keterangan || '').includes('[NON_TUNAI]')
-  ).reduce((s, t) => s + t.nominal, 0)
+  ).reduce((s, t) => s + getTarikCashKeluar(t, ownerCustomLabels), 0)
   
   const ownerPenjualanDigital = ownerTodayTxs.filter(t => 
     isDigitalTransferTx(t, ownerCustomLabels) && 
@@ -5971,7 +5973,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
         .filter(t => (t.keterangan || '').includes('[ADMIN_DALAM]'))
         .reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0)
 
-  const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai - ownerTotalTarik
+  const ownerWalletDeltas = sumWalletCashAndBankDeltas(ownerTodayTxs, ownerCustomLabels)
+  const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai - ownerTotalTarik - ownerWalletDeltas.laciOutDelta
   
   // ownerSaldoBank calculation (Contribution to bank balance/plafon)
   const ownerTotalBankOut = ownerTodayTxs.filter(t => 
@@ -5979,7 +5982,195 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   ).reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).modalRiil, 0)
   
   const ownerIsiBank = ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO) && t.kategori === 'Isi Saldo Bank').reduce((s, t) => s + t.nominal, 0)
-  const ownerSaldoBank = ownerIsiBank - ownerTotalBankOut
+  const ownerSaldoBank = ownerIsiBank - ownerTotalBankOut + ownerWalletDeltas.bankDelta
+  const berandaWalletMode = isWalletModeEnabled(props.financialSettings || financialSettings)
+  const berandaWalletBalances = useMemo(
+    () => calculateWalletBalances(props.transactions || [], ownerCustomLabels, { voucherTunai: props.penjualanVoucherTunai || 0 }),
+    [props.transactions, ownerCustomLabels, props.penjualanVoucherTunai]
+  )
+  const kasirLaciBreakdown = berandaWalletBalances.laciKasir
+
+  const renderWalletBreakdownModal = () => {
+    if (!showWalletBreakdownModal || !berandaWalletMode) return null
+    const visibleChannels = (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[])
+      .map(id => berandaWalletBalances.channels[id])
+      .filter(ch => !ch.hidden)
+
+    return (
+      <div className="fixed inset-0 z-[240] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[88vh] flex flex-col">
+          <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-5 py-4 flex items-center justify-between text-white shrink-0">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider">Rincian Dompet Per-Aplikasi</h3>
+              <p className="text-[10px] font-bold text-blue-100 mt-0.5">Saldo real sistem &amp; Dompet Owner hari ini</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowWalletBreakdownModal(false)}
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+            >
+              <i className="fa-solid fa-xmark text-sm"></i>
+            </button>
+          </div>
+
+          <div className="p-4 space-y-3 overflow-y-auto">
+            <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex items-center justify-between">
+              <span className="text-[10px] font-black text-blue-800 dark:text-blue-200 uppercase tracking-wider">Total Aset Bank</span>
+              <span className="text-base font-black text-blue-700 dark:text-blue-300 tabular-nums">{formatRupiah(berandaWalletBalances.totalAsetBank)}</span>
+            </div>
+
+            <div className="space-y-1.5">
+              {visibleChannels.map(ch => {
+                const isExpanded = expandedWalletMutationId === ch.id
+                const sortedMuts = [...ch.mutations].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+                return (
+                  <div key={ch.id} className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-700/60 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedWalletMutationId(prev => prev === ch.id ? null : ch.id)}
+                      className="w-full flex items-center justify-between p-2.5 text-xs text-left hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <i className={cn("fa-solid text-blue-600 w-4 text-center shrink-0", ch.icon)}></i>
+                        <div className="min-w-0">
+                          <span className="font-black text-slate-800 dark:text-slate-100 block truncate">{ch.label}</span>
+                          <span className="text-[9px] font-bold text-slate-400">
+                            {ch.mutations.length} mutasi • klik lihat detail
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={cn("font-black tabular-nums", ch.saldoAkhir < 0 ? "text-rose-600" : "text-slate-900 dark:text-white")}>
+                          {formatRupiah(ch.saldoAkhir)}
+                        </span>
+                        <i className={cn("fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform", isExpanded && "rotate-180")}></i>
+                      </div>
+                    </button>
+                    {isExpanded && (
+                      <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/60 space-y-1 max-h-44 overflow-y-auto">
+                        {sortedMuts.length === 0 ? (
+                          <p className="text-[10px] font-bold text-slate-400 text-center py-2">
+                            Belum ada mutasi hari ini
+                          </p>
+                        ) : (
+                          sortedMuts.map((m, idx) => {
+                            const jam = m.timestamp ? parseLocalISO(m.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''
+                            const isPos = m.amount >= 0
+                            return (
+                              <div key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 text-[10px]">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-700 dark:text-slate-200 truncate">{m.label}</div>
+                                  <div className="text-[8.5px] font-semibold text-slate-400">{jam} • {m.type.replace('_', ' ')}</div>
+                                </div>
+                                <span className={cn("font-black tabular-nums shrink-0", isPos ? "text-emerald-600" : "text-rose-600")}>
+                                  {isPos ? '+' : ''}{formatRupiah(m.amount)}
+                                </span>
+                              </div>
+                            )
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+              {berandaWalletBalances.umum.saldoAkhir !== 0 && (
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-700/60 text-xs">
+                  <span className="font-black text-slate-600 dark:text-slate-300">Saldo Umum</span>
+                  <span className="font-black tabular-nums">{formatRupiah(berandaWalletBalances.umum.saldoAkhir)}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-slate-800 via-slate-900 to-zinc-900 border border-slate-700/80 text-white overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setExpandedWalletMutationId(prev => prev === 'OWNER_NON_TUNAI' ? null : 'OWNER_NON_TUNAI')}
+                className="w-full p-3.5 text-left space-y-2 cursor-pointer hover:bg-white/5 transition-colors"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <i className="fa-solid fa-vault"></i> Dompet Owner (Saldo Non Tunai)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-black text-white tabular-nums">
+                      {formatRupiah(berandaWalletBalances.dompetOwner.saldoAkhir)}
+                    </span>
+                    <i className={cn("fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform", expandedWalletMutationId === 'OWNER_NON_TUNAI' && "rotate-180")}></i>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-[9px] font-bold text-slate-300 pt-1.5 border-t border-slate-700/80">
+                  <div>
+                    <span className="block text-[8px] text-slate-400">Tarik</span>
+                    <span className="font-black tabular-nums text-emerald-300">+{formatRupiah(berandaWalletBalances.dompetOwner.tarikTunaiMasuk).replace('Rp ', '')}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[8px] text-slate-400">Non-Tunai</span>
+                    <span className="font-black tabular-nums text-emerald-300">+{formatRupiah(berandaWalletBalances.dompetOwner.nonTunaiMasuk).replace('Rp ', '')}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[8px] text-slate-400">Adm Dalam</span>
+                    <span className="font-black tabular-nums text-emerald-300">+{formatRupiah(berandaWalletBalances.dompetOwner.adminDalamMasuk).replace('Rp ', '')}</span>
+                  </div>
+                </div>
+              </button>
+              {expandedWalletMutationId === 'OWNER_NON_TUNAI' && (
+                <div className="px-3 pb-3 pt-1.5 border-t border-slate-700/80 space-y-1 max-h-40 overflow-y-auto">
+                  {berandaWalletBalances.dompetOwner.mutations.length === 0 ? (
+                    <p className="text-[10px] font-bold text-slate-400 text-center py-2">
+                      Belum ada mutasi Dompet Owner hari ini
+                    </p>
+                  ) : (
+                    [...berandaWalletBalances.dompetOwner.mutations]
+                      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+                      .map((m, idx) => {
+                        const jam = m.timestamp ? parseLocalISO(m.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''
+                        const isPos = m.amount >= 0
+                        return (
+                          <div key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/10 text-[10px]">
+                            <span className="font-bold text-slate-200 truncate">{jam} • {m.label}</span>
+                            <span className={cn("font-black tabular-nums shrink-0", isPos ? "text-emerald-300" : "text-rose-300")}>
+                              {isPos ? '+' : ''}{formatRupiah(m.amount)}
+                            </span>
+                          </div>
+                        )
+                      })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {kasirLaciBreakdown.ambilTunaiOwner > 0 && (
+              <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between text-[10px]">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300">Tunai Diambil Owner Hari Ini</span>
+                <span className="font-black text-rose-600 dark:text-rose-400 tabular-nums">-{formatRupiah(kasirLaciBreakdown.ambilTunaiOwner)}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 pt-2 border-t border-slate-100 dark:border-slate-700 grid grid-cols-2 gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowWalletBreakdownModal(false)}
+              className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-black uppercase cursor-pointer"
+            >
+              Tutup
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowWalletBreakdownModal(false)
+                props.setActiveView('view-isi-saldo')
+              }}
+              className="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <i className="fa-solid fa-wallet text-[11px]"></i> Kelola Aset
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (props.isPc && !isOwnerSubView) {
     if (!props.active) return null;
@@ -5992,6 +6183,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
     return (
       <div className="flex-1 flex flex-col h-full bg-slate-50 dark:bg-slate-900 p-6 overflow-y-auto hide-scrollbar gap-6 animate-in fade-in duration-200">
+        {renderWalletBreakdownModal()}
         {/* TOP BAR / HEADER BERANDA PC */}
         <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-slate-700/50 flex flex-wrap items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-4">
@@ -6119,13 +6311,21 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
         {/* SECTION 1: 4 KARTU ASET LIKUID & FISIK (LEGA & INFORMATIF) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 shrink-0">
           {/* Card 1: Saldo Bank */}
-          <div className="bg-gradient-to-br from-blue-600 to-indigo-700 p-6 rounded-3xl shadow-sm text-white relative overflow-hidden flex flex-col justify-between">
+          <div
+            onClick={() => berandaWalletMode && setShowWalletBreakdownModal(true)}
+            className={cn(
+              "bg-gradient-to-br from-blue-600 to-indigo-700 p-6 rounded-3xl shadow-sm text-white relative overflow-hidden flex flex-col justify-between",
+              berandaWalletMode && "cursor-pointer hover:brightness-105 transition-all active:scale-[0.99]"
+            )}
+          >
             <div className="absolute right-3 bottom-2 text-white/10 text-6xl font-bold"><i className="fa-solid fa-building-columns"></i></div>
             <div className="flex items-center justify-between z-10">
               <span className="text-[10px] font-black uppercase tracking-widest text-blue-100 flex items-center gap-2">
                 <i className="fa-solid fa-building-columns text-blue-200"></i> Saldo Bank (Plafon)
               </span>
-              <span className="text-[9px] bg-white/20 px-2 py-0.5 rounded-full font-bold">DIGITAL</span>
+              <span className="text-[9px] bg-white/20 px-2 py-0.5 rounded-full font-bold">
+                {berandaWalletMode ? 'RINCIAN ▾' : 'DIGITAL'}
+              </span>
             </div>
             <div className="my-4 z-10">
               <p className="text-2xl font-black tracking-tight drop-shadow-sm">{formatRupiah(props.saldoBank)}</p>
@@ -6693,6 +6893,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           </div>
         )}
 
+      {renderWalletBreakdownModal()}
       <div className="mx-1.5 mb-3 mt-[-1.25rem] relative z-[40]">
         <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-500 rounded-t-[1.5rem] rounded-b-[2rem] shadow-lg border-[2px] border-white overflow-hidden relative">
           
@@ -6704,12 +6905,17 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           <div id="blue-carousel" onScroll={(e) => { const el = e.currentTarget; setBlueCardIndex(Math.round(el.scrollLeft / el.clientWidth)); }} className="flex overflow-x-auto snap-x snap-mandatory hide-scrollbar w-full h-full pb-4 pt-6 px-4 gap-4" style={{ scrollBehavior: 'smooth' }}>
             {/* Slide 1: Aset Bank & Laci Kasir */}
             <div className="snap-center min-w-full flex justify-between gap-3">
-              <div className="flex-1 flex flex-col justify-center gap-1.5">
+              <div
+                onClick={() => berandaWalletMode && setShowWalletBreakdownModal(true)}
+                className={cn("flex-1 flex flex-col justify-center gap-1.5", berandaWalletMode && "cursor-pointer active:opacity-80")}
+              >
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
                     <i className="fa-solid fa-building-columns text-[12px] text-white"></i>
                   </div>
-                  <p className="text-[11px] font-bold text-white truncate">Aset Bank</p>
+                  <p className="text-[11px] font-bold text-white truncate">
+                    Aset Bank {berandaWalletMode && <span className="text-[8px] opacity-80">▾</span>}
+                  </p>
                 </div>
                 <p className="text-lg font-black text-white leading-none truncate">{formatRupiah(props.saldoBank)}</p>
               </div>
@@ -7265,6 +7471,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 totalAdminFee={props.totalAdmin}
                 penjualanVoucherTunai={props.penjualanVoucherTunai}
                 tarikTunaiNasabah={props.totalTarik}
+                setorKeAplikasi={kasirLaciBreakdown.setorKeAplikasi + kasirLaciBreakdown.biayaAdminSetor}
+                ambilTunaiOwner={kasirLaciBreakdown.ambilTunaiOwner}
                 adminDalamNonTunai={kasirAdminDalam}
                 transaksiKhusus={props.totalKhusus || 0}
                 transaksiNonTunai={props.totalNonTunai || 0}

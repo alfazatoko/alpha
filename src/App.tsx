@@ -22,7 +22,22 @@ import PromoBannerSlider from './components/PromoBannerSlider'
 import type { Store } from './types'
 import { preloadTransactionSound, playTransactionSound } from './lib/audioManager'
 import { PrinterReconnectModal } from './components/PrinterReconnectModal'
-import { isDigitalTransferTx, isPpobTx, getStoredCustomLabels, getTransactionFinancials } from './lib/categoryHelper'
+import {
+  isDigitalTransferTx,
+  isPpobTx,
+  getStoredCustomLabels,
+  getTransactionFinancials,
+  resolveWalletEndpoint,
+  getChannelDisplayLabel,
+  sumWalletCashAndBankDeltas,
+  matchVoucherHandoverKasir,
+  getTarikCashKeluar,
+  calculateWalletBalances,
+  isWalletModeEnabled,
+  type TransferSystemId,
+  type WalletEndpointId,
+  type WalletChannelKey
+} from './lib/categoryHelper'
 import { 
   getOfflineQueue, 
   saveToOfflineQueue, 
@@ -975,6 +990,23 @@ const MainApp: React.FC<MainAppProps> = ({
     }
   }, [googleUid, activeStoreId])
 
+  // Sinkronkan financialSettings per-toko secara instan setiap kali Owner ganti pantauStoreId / activeStoreId
+  useEffect(() => {
+    const eff = activeRole === 'owner'
+      ? (pantauStoreId !== 'all' ? pantauStoreId : (activeStoreId !== 'all' ? activeStoreId : (activeStore?.id !== 'all' ? activeStore?.id : null)))
+      : (activeStoreId !== 'all' ? activeStoreId : null)
+    if (!eff) {
+      setFinancialSettings({})
+      return
+    }
+    try {
+      const saved = localStorage.getItem(`alphaPro_${eff}_financial`)
+      setFinancialSettings(saved ? JSON.parse(saved) : {})
+    } catch {
+      setFinancialSettings({})
+    }
+  }, [activeRole, pantauStoreId, activeStoreId, activeStore?.id])
+
   // Sync & Realtime promoBanners: otomatis ambil dari cloud Supabase saat login / buka aplikasi,
   // dan dengarkan secara realtime saat Owner ganti banner agar HP kasir langsung ter-update seketika
   useEffect(() => {
@@ -1027,9 +1059,14 @@ const MainApp: React.FC<MainAppProps> = ({
 
         const { data, error } = await supabase
           .from('store_settings')
-          .select('promo_banners, presets')
+          .select('promo_banners, presets, financial_settings')
           .eq('store_id', effectiveStoreId)
           .maybeSingle()
+
+        if (!error && data?.financial_settings && typeof data.financial_settings === 'object') {
+          setFinancialSettings(data.financial_settings)
+          localStorage.setItem(`alphaPro_${effectiveStoreId}_financial`, JSON.stringify(data.financial_settings))
+        }
 
         if (!error && data?.promo_banners && Array.isArray(data.promo_banners) && data.promo_banners.length > 0) {
           setPromoBanners(data.promo_banners)
@@ -1114,6 +1151,10 @@ const MainApp: React.FC<MainAppProps> = ({
             const incomingAudio = payload.new.audio_settings
             localStorage.setItem(`alphaPro_${effectiveStoreId}_audio_settings`, JSON.stringify(incomingAudio))
             console.log('[Audio Sync] Setting suara notifikasi diperbarui oleh Owner, berlaku sekarang.')
+          }
+          if (payload.new && payload.new.financial_settings && typeof payload.new.financial_settings === 'object') {
+            setFinancialSettings(payload.new.financial_settings)
+            localStorage.setItem(`alphaPro_${effectiveStoreId}_financial`, JSON.stringify(payload.new.financial_settings))
           }
           if (payload.new && Array.isArray(payload.new.presets)) {
             const incomingPresets = payload.new.presets
@@ -2657,8 +2698,13 @@ const MainApp: React.FC<MainAppProps> = ({
 
   // Save Financial Settings (Beban Operasional & Shift Absensi) online ke Supabase
   const saveFinancial = async (settings: Record<string, string>) => {
-    const targetId = activeRole === 'owner' ? (pantauStoreId || activeStoreId) : activeStoreId
-    if (!targetId || targetId === 'all') return
+    const targetId = activeRole === 'owner'
+      ? (pantauStoreId !== 'all' ? pantauStoreId : (activeStoreId !== 'all' ? activeStoreId : 'all'))
+      : activeStoreId
+    if (!targetId || targetId === 'all') {
+      showToast('Pilih toko spesifik terlebih dahulu!')
+      return
+    }
 
     // PENTING: Pertahankan pengaturan shift dan absensi yang sudah ada di toko ini agar tidak terhapus
     let existingSettings: Record<string, string> = {}
@@ -2676,10 +2722,8 @@ const MainApp: React.FC<MainAppProps> = ({
       updated_at: new Date().toISOString()
     }
 
-    // Update state & simpan lokal
-    if (targetId === activeStoreId) {
-      setFinancialSettings(payloadSettings)
-    }
+    // Update state langsung untuk toko aktif/dipantau (jangan hanya cek targetId === activeStoreId!)
+    setFinancialSettings(payloadSettings)
     localStorage.setItem(`alphaPro_${targetId}_financial`, JSON.stringify(payloadSettings))
 
     // Upload ke Supabase via store_finances
@@ -2703,6 +2747,24 @@ const MainApp: React.FC<MainAppProps> = ({
     } catch (e) {
       console.error('Gagal simpan financial ke cloud:', e)
     }
+  }
+
+  const handleToggleWalletMode = async (nextVal: boolean) => {
+    if (activeRole !== 'owner') {
+      showToast('Hanya Owner yang dapat mengubah Mode Dompet!')
+      return
+    }
+    const targetId = pantauStoreId !== 'all' ? pantauStoreId : (activeStoreId !== 'all' ? activeStoreId : 'all')
+    if (!targetId || targetId === 'all') {
+      showToast('Pilih toko spesifik terlebih dahulu (bukan Semua Cabang)!')
+      return
+    }
+    await saveFinancial({ walletModeEnabled: nextVal ? 'true' : 'false' })
+    showToast(
+      nextVal
+        ? 'Mode Dompet Digital AKTIF (ON) untuk toko ini'
+        : 'Mode Dompet Digital NONAKTIF (OFF) — kembali ke mode standar'
+    )
   }
 
 
@@ -3094,7 +3156,8 @@ const MainApp: React.FC<MainAppProps> = ({
       }
     })
 
-    setSaldoBank(calcSaldoBank)
+    const { bankDelta } = sumWalletCashAndBankDeltas(todayTxs)
+    setSaldoBank(calcSaldoBank + bankDelta)
     setKasModal(calcKasModal)
     setTotalPenjualan(calcPenjualan)
   }, [transactions, account?.role, username, filterKasir, pantauStoreId])
@@ -3114,29 +3177,40 @@ const MainApp: React.FC<MainAppProps> = ({
       }
 
       const { data } = await query.maybeSingle()
+
+      const dateTxs = transactions.filter(t => t.timestamp.startsWith(filterTanggalLaporan))
+      let filteredTxs = (account?.role === 'owner' && targetStoreId !== 'all')
+        ? dateTxs.filter(t => t.store_id === targetStoreId)
+        : dateTxs;
+      if (account?.role !== 'owner') {
+        filteredTxs = filteredTxs.filter(t => t.kasir_id === username)
+      } else if (filterKasir !== 'Semua') {
+        filteredTxs = filteredTxs.filter(t => t.kasir_id === filterKasir)
+      }
+      const { bankDelta, laciOutDelta } = sumWalletCashAndBankDeltas(filteredTxs)
+      const tarikAdminDalamAdjust = filteredTxs
+        .filter(tx => {
+          const isLain = (tx.keterangan || '').includes('[KHUSUS]') || (tx.keterangan || '').includes('[NON_TUNAI]')
+          const isAdminDalam = (tx.keterangan || '').includes('[ADMIN_DALAM]')
+          return tx.kategori === 'Tarik Tunai' && !isLain && isAdminDalam
+        })
+        .reduce((s, tx) => s + getTransactionFinancials(tx, getStoredCustomLabels(tx.store_id || pantauStoreId)).adminBersih, 0)
       
       if (data) {
+        const adjustedTotalTarik = Math.max(0, Number(data.total_tarik) - tarikAdminDalamAdjust)
         setDailyReport({
-          saldoBank: Number(data.saldo_bank),
+          saldoBank: Number(data.saldo_bank) + bankDelta,
           kasModal: Number(data.modal_kasir),
           penjualanDigital: Number(data.penjualan_digital),
           totalAksesoris: Number(data.penjualan_aksesoris),
           totalAdmin: Number(data.total_admin),
-          totalTarik: Number(data.total_tarik),
+          totalTarik: adjustedTotalTarik,
           kasLainnya: Number(data.kas_lainnya || 0),
           saldoReal: Number(data.saldo_real || 0),
-          totalSaldoKas: Number(data.modal_kasir) + Number(data.penjualan_digital) + Number(data.penjualan_aksesoris) + Number(data.total_admin) - Number(data.total_tarik)
+          totalSaldoKas: Number(data.modal_kasir) + Number(data.penjualan_digital) + Number(data.penjualan_aksesoris) + Number(data.total_admin) - adjustedTotalTarik - laciOutDelta
         })
       } else {
         // Fallback: Calculate manually
-        const dateTxs = transactions.filter(t => t.timestamp.startsWith(filterTanggalLaporan))
-        let filteredTxs = dateTxs;
-        if (account?.role !== 'owner') {
-          filteredTxs = dateTxs.filter(t => t.kasir_id === username)
-        } else if (filterKasir !== 'Semua') {
-          filteredTxs = dateTxs.filter(t => t.kasir_id === filterKasir)
-        }
-
         let sBank = 0, kMod = 0, pDig = 0, pAks = 0, tAdm = 0, tTar = 0, kKhusus = 0, kNonTunai = 0, kAdminDalam = 0;
         filteredTxs.forEach(tx => {
           const isKhusus = (tx.keterangan || '').includes('[KHUSUS]');
@@ -3156,7 +3230,7 @@ const MainApp: React.FC<MainAppProps> = ({
           }
           
           if (isAksesoris && !isLain) pAks += tx.nominal;
-          if (tx.kategori === 'Tarik Tunai' && !isLain) tTar += tx.nominal;
+          if (tx.kategori === 'Tarik Tunai' && !isLain) tTar += getTarikCashKeluar(tx, storeLabels);
           if (!isLain) tAdm += fin.adminBersih;
 
           // Hitung detail Kas Lainnya untuk laporan
@@ -3166,7 +3240,7 @@ const MainApp: React.FC<MainAppProps> = ({
         });
 
         setDailyReport({
-          saldoBank: sBank,
+          saldoBank: sBank + bankDelta,
           kasModal: kMod,
           penjualanDigital: pDig,
           totalAksesoris: pAks,
@@ -3177,7 +3251,7 @@ const MainApp: React.FC<MainAppProps> = ({
           totalNonTunai: kNonTunai,
           totalAdminDalam: kAdminDalam,
           saldoReal: 0,
-          totalSaldoKas: kMod + pDig + pAks + tAdm - tTar
+          totalSaldoKas: kMod + pDig + pAks + tAdm - tTar - laciOutDelta
         })
       }
     }
@@ -3547,83 +3621,467 @@ const MainApp: React.FC<MainAppProps> = ({
     })
   }
 
-  const handleSimpanIsiSaldo = (bypassDuplicateCheck = false) => {
+  const commitSaldoTransaction = (
+    newTx: {
+      id: string
+      user_id: string
+      kasir_id: string
+      kategori: string
+      nominal: number
+      admin_fee: number
+      keterangan: string
+      timestamp: string
+      store_id: string
+    },
+    successMessage: string,
+    onDone?: (isOffline: boolean) => void
+  ) => {
+    const applyOptimisticAndDone = (isOffline: boolean, serverRow?: any) => {
+      const optimisticTx: Transaction = {
+        id: serverRow?.id ? String(serverRow.id) : newTx.id,
+        kategori: newTx.kategori,
+        nominal: newTx.nominal,
+        adminFee: newTx.admin_fee,
+        keterangan: newTx.keterangan,
+        timestamp: newTx.timestamp,
+        kasir_id: newTx.kasir_id,
+        store_id: newTx.store_id || undefined
+      }
+      setTransactions(prev => [optimisticTx, ...prev])
+      setIsSaving(false)
+      showToast(isOffline ? '⚠️ Disimpan Offline (Menunggu Sinyal)' : successMessage)
+      onDone?.(isOffline)
+    }
+
+    if (navigator.onLine) {
+      supabase.from('transactions').insert(newTx).select().then(({ data: insertedRows, error }) => {
+        if (error) {
+          console.warn('Gagal simpan mutasi saldo online, simpan ke antrean offline:', error.message)
+          saveToOfflineQueue(newTx)
+          applyOptimisticAndDone(true)
+        } else {
+          applyOptimisticAndDone(false, insertedRows?.[0])
+        }
+      })
+    } else {
+      saveToOfflineQueue(newTx)
+      applyOptimisticAndDone(true)
+    }
+  }
+
+  const handleSimpanIsiSaldo = (
+    bypassDuplicateCheck: any = false,
+    override?: {
+      jenis: 'Saldo Bank' | 'Modal Tunai Kasir'
+      channelId?: TransferSystemId
+      nominal: number
+      keterangan: string
+      targetKasirId?: string
+      isLegacyFlow?: boolean
+      isSaldoAwal?: boolean
+      onSuccess?: () => void
+    }
+  ) => {
     if (isSaving) return
-    const nominal = parseNominal(isiNominal)
-    if (!isiJenis) return showToast('Pilih jenis saldo!')
+    const isBypass = bypassDuplicateCheck === true
+    const targetJenis = override ? override.jenis : isiJenis
+    const nominal = override ? override.nominal : parseNominal(isiNominal)
+    if (!targetJenis) return showToast('Pilih jenis saldo!')
     if (nominal <= 0) return showToast('Nominal tidak valid!')
 
+    const expectedKategori = 'Isi ' + targetJenis
+    const finalStoreId = activeRole === 'owner' ? (pantauStoreId === 'all' ? null : pantauStoreId) : activeStoreId
+    if (!finalStoreId) {
+      return showToast('Pilih cabang (toko) terlebih dahulu!')
+    }
+
+    const resolvedOwnerTargetKasir =
+      override?.targetKasirId ||
+      (filterKasir && filterKasir !== 'Semua' && filterKasir !== 'owner' ? filterKasir : '')
+    if (activeRole === 'owner' && (!resolvedOwnerTargetKasir || resolvedOwnerTargetKasir === 'Semua' || resolvedOwnerTargetKasir === 'owner')) {
+      return showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.')
+    }
+    const finalKasirId = activeRole === 'owner' ? resolvedOwnerTargetKasir : username
+
+    const storeLabels = getStoredCustomLabels(finalStoreId)
+    let finalKeterangan = (override ? override.keterangan : isiKeterangan).trim()
+    if (override?.channelId && targetJenis === 'Saldo Bank') {
+      const chLabel = getChannelDisplayLabel(override.channelId, storeLabels)
+      const baseNote = finalKeterangan || (override.isSaldoAwal ? `Saldo Awal ${chLabel}` : `Tambah Saldo ${chLabel}`)
+      const awalTag = override.isSaldoAwal ? ' [SALDO_AWAL]' : ''
+      finalKeterangan = `${baseNote}${awalTag} [CH:${override.channelId}]`
+    } else {
+      finalKeterangan = finalKeterangan || 'Setoran Saldo'
+    }
+
     // Pengecekan Transaksi Ganda
-    if (!bypassDuplicateCheck) {
-      const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).getTime();
+    if (!isBypass) {
+      const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).getTime()
       const duplicateTx = transactions.find(t => {
-        const txTime = new Date(t.timestamp).getTime();
-        return t.kategori === ('Isi ' + isiJenis) && 
-               t.nominal === nominal && 
-               t.kasir_id === username &&
-               txTime >= fiveMinsAgo;
-      });
+        const txTime = new Date(t.timestamp).getTime()
+        const sameCh = override?.channelId
+          ? (t.keterangan || '').includes(`[CH:${override.channelId}]`)
+          : true
+        return t.kategori === expectedKategori &&
+          t.nominal === nominal &&
+          t.kasir_id === finalKasirId &&
+          sameCh &&
+          txTime >= fiveMinsAgo
+      })
 
       if (duplicateTx) {
+        const dupLabel = override?.channelId && targetJenis === 'Saldo Bank'
+          ? getChannelDisplayLabel(override.channelId, storeLabels)
+          : targetJenis
         handleConfirm(
           '⚠️ Indikasi Pencatatan Ganda',
-          `Kamu baru saja mencatat pengisian saldo ${isiJenis} sebesar Rp ${nominal.toLocaleString('id-ID')} beberapa menit yang lalu.\n\nApakah ini pengisian yang baru, atau pencatatan ganda?\n\nTekan Lanjutkan jika ini memang isi saldo baru.`,
-          () => handleSimpanIsiSaldo(true)
-        );
-        return;
+          `Kasir ${kasirList[finalKasirId]?.name || finalKasirId} baru saja mencatat pengisian saldo ${dupLabel} sebesar Rp ${nominal.toLocaleString('id-ID')} beberapa menit yang lalu.\n\nApakah ini pengisian yang baru, atau pencatatan ganda?\n\nTekan Lanjutkan jika ini memang isi saldo baru.`,
+          () => handleSimpanIsiSaldo(true, override)
+        )
+        return
       }
     }
 
     setIsSaving(true)
 
     const id = Date.now().toString()
-    const finalStoreId = activeRole === 'owner' ? (pantauStoreId === 'all' ? null : pantauStoreId) : activeStoreId
-    if (!finalStoreId) {
-      setIsSaving(false)
-      return showToast('Pilih cabang (toko) terlebih dahulu!')
-    }
     const newTx = {
       id,
       user_id: googleUid,
-      kasir_id: username,
-      kategori: 'Isi ' + isiJenis,
+      kasir_id: finalKasirId,
+      kategori: expectedKategori,
       nominal,
       admin_fee: 0,
-      keterangan: isiKeterangan || 'Setoran Saldo',
+      keterangan: finalKeterangan,
       timestamp: getLocalISOString(),
       store_id: finalStoreId
     }
 
-    supabase.from('transactions').insert(newTx).then(({ error }) => {
-      setIsSaving(false)
-      if (error) {
-        showToast('Gagal update: ' + error.message)
-      } else {
-        // Optimistic UI Update
-        const optimisticTx: Transaction = {
-          id: newTx.id,
-          kategori: newTx.kategori,
-          nominal: newTx.nominal,
-          adminFee: newTx.admin_fee,
-          keterangan: newTx.keterangan,
-          timestamp: newTx.timestamp,
-          kasir_id: newTx.kasir_id,
-          store_id: newTx.store_id || undefined
-        }
-        setTransactions(prev => [optimisticTx, ...prev])
+    const kasirLabel = kasirList[finalKasirId]?.name || finalKasirId
+    const successMsg = override?.channelId && targetJenis === 'Saldo Bank'
+      ? `Saldo ${getChannelDisplayLabel(override.channelId, storeLabels)} +Rp ${nominal.toLocaleString('id-ID')} (${kasirLabel}) berhasil ditambahkan!`
+      : activeRole === 'owner'
+        ? `Saldo ${kasirLabel} Berhasil Diperbarui!`
+        : 'Saldo Berhasil Diperbarui!'
 
+    commitSaldoTransaction(newTx, successMsg, () => {
+      if (override && !override.isLegacyFlow) {
+        override.onSuccess?.()
+      } else {
         setIsiJenis('')
         setIsiNominal('')
         setIsiKeterangan('')
-        showToast('Saldo Berhasil Diperbarui!')
         setActiveView('view-beranda')
+        override?.onSuccess?.()
       }
     })
   }
 
+  const handleSimpanPindahSaldo = (
+    payload: {
+      fromId: WalletEndpointId
+      toId: WalletChannelKey
+      nominal: number
+      adminPindah: number
+      keterangan: string
+      targetKasirId?: string
+      onSuccess?: () => void
+    },
+    bypassDuplicateCheck = false
+  ) => {
+    if (isSaving) return
+    const { fromId, toId, nominal, adminPindah, keterangan, targetKasirId, onSuccess } = payload
+    if (!fromId || !toId || fromId === toId) {
+      return showToast('Dompet asal dan tujuan tidak boleh sama!')
+    }
+    if (nominal <= 0) {
+      return showToast('Nominal pindah harus lebih dari 0!')
+    }
+    if (adminPindah < 0) {
+      return showToast('Biaya admin pindah tidak valid!')
+    }
+
+    const finalStoreId = activeRole === 'owner' ? (pantauStoreId === 'all' ? null : pantauStoreId) : activeStoreId
+    if (!finalStoreId) {
+      return showToast('Pilih cabang (toko) terlebih dahulu!')
+    }
+
+    const resolvedOwnerTargetKasir =
+      targetKasirId ||
+      (filterKasir && filterKasir !== 'Semua' && filterKasir !== 'owner' ? filterKasir : '')
+    if (activeRole === 'owner' && (!resolvedOwnerTargetKasir || resolvedOwnerTargetKasir === 'Semua' || resolvedOwnerTargetKasir === 'owner')) {
+      return showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.')
+    }
+    const finalKasirId = activeRole === 'owner' ? resolvedOwnerTargetKasir : username
+
+    const storeLabels = getStoredCustomLabels(finalStoreId)
+    const getEpLabel = (ep: WalletEndpointId) => {
+      if (ep === 'LACI') return 'Laci Kasir'
+      if (ep === 'OWNER_NON_TUNAI') return 'Dompet Owner'
+      if (ep === 'UMUM') return 'Saldo Umum'
+      return getChannelDisplayLabel(ep, storeLabels)
+    }
+
+    const pindahTag = `[PINDAH:${fromId}->${toId}]`
+    const adminTag = adminPindah > 0 ? ` [ADMIN_PINDAH:${adminPindah}]` : ''
+    const defaultNote = fromId === 'LACI'
+      ? `Setor Tunai Laci ke ${getEpLabel(toId)}`
+      : `Pindah Saldo ${getEpLabel(fromId)} -> ${getEpLabel(toId)}`
+    const finalKeterangan = `${keterangan.trim() || defaultNote} ${pindahTag}${adminTag}`
+
+    if (!bypassDuplicateCheck) {
+      const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).getTime()
+      const duplicateTx = transactions.find(t => {
+        const txTime = new Date(t.timestamp).getTime()
+        return t.kategori === 'Isi Pindah Saldo' &&
+          t.nominal === nominal &&
+          t.kasir_id === finalKasirId &&
+          (t.keterangan || '').includes(pindahTag) &&
+          txTime >= fiveMinsAgo
+      })
+
+      if (duplicateTx) {
+        handleConfirm(
+          '⚠️ Indikasi Pindah Saldo Ganda',
+          `Kasir ${kasirList[finalKasirId]?.name || finalKasirId} baru saja memindahkan Rp ${nominal.toLocaleString('id-ID')} dari ${getEpLabel(fromId)} ke ${getEpLabel(toId)} beberapa menit yang lalu.\n\nApakah ini pemindahan baru, atau pencatatan ganda?`,
+          () => handleSimpanPindahSaldo(payload, true)
+        )
+        return
+      }
+    }
+
+    setIsSaving(true)
+
+    const id = Date.now().toString()
+    const newTx = {
+      id,
+      user_id: googleUid,
+      kasir_id: finalKasirId,
+      kategori: 'Isi Pindah Saldo',
+      nominal,
+      admin_fee: 0,
+      keterangan: finalKeterangan,
+      timestamp: getLocalISOString(),
+      store_id: finalStoreId
+    }
+
+    const kasirLabel = kasirList[finalKasirId]?.name || finalKasirId
+    commitSaldoTransaction(
+      newTx,
+      `Berhasil pindah Rp ${nominal.toLocaleString('id-ID')} (${getEpLabel(fromId)} → ${getEpLabel(toId)}) • ${kasirLabel}`,
+      () => {
+        onSuccess?.()
+      }
+    )
+  }
+
+  const handleSimpanAmbilTunaiOwner = (
+    payload: {
+      nominal: number
+      keterangan: string
+      targetKasirId?: string
+      onSuccess?: () => void
+    },
+    bypassDuplicateCheck = false
+  ) => {
+    if (isSaving) return
+    const { nominal, keterangan, targetKasirId, onSuccess } = payload
+    if (nominal <= 0) {
+      return showToast('Nominal ambil tunai harus lebih dari 0!')
+    }
+
+    const finalStoreId = activeRole === 'owner' ? (pantauStoreId === 'all' ? null : pantauStoreId) : activeStoreId
+    if (!finalStoreId) {
+      return showToast('Pilih cabang (toko) terlebih dahulu!')
+    }
+
+    const resolvedOwnerTargetKasir =
+      targetKasirId ||
+      (filterKasir && filterKasir !== 'Semua' && filterKasir !== 'owner' ? filterKasir : '')
+    if (activeRole === 'owner' && (!resolvedOwnerTargetKasir || resolvedOwnerTargetKasir === 'Semua' || resolvedOwnerTargetKasir === 'owner')) {
+      return showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.')
+    }
+    const finalKasirId = activeRole === 'owner' ? resolvedOwnerTargetKasir : username
+
+    const finalKeterangan = `${keterangan.trim() || 'Setoran Tunai Laci ke Owner'} [AMBIL_OWNER]`
+
+    if (!bypassDuplicateCheck) {
+      const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).getTime()
+      const duplicateTx = transactions.find(t => {
+        const txTime = new Date(t.timestamp).getTime()
+        return t.kategori === 'Isi Ambil Tunai Owner' &&
+          t.nominal === nominal &&
+          t.kasir_id === finalKasirId &&
+          txTime >= fiveMinsAgo
+      })
+
+      if (duplicateTx) {
+        handleConfirm(
+          '⚠️ Indikasi Pengambilan Tunai Ganda',
+          `Pengambilan tunai Owner Rp ${nominal.toLocaleString('id-ID')} (${kasirList[finalKasirId]?.name || finalKasirId}) baru saja dicatat beberapa menit yang lalu.\n\nApakah ini pengambilan baru, atau pencatatan ganda?`,
+          () => handleSimpanAmbilTunaiOwner(payload, true)
+        )
+        return
+      }
+    }
+
+    setIsSaving(true)
+
+    const id = Date.now().toString()
+    const newTx = {
+      id,
+      user_id: googleUid,
+      kasir_id: finalKasirId,
+      kategori: 'Isi Ambil Tunai Owner',
+      nominal,
+      admin_fee: 0,
+      keterangan: finalKeterangan,
+      timestamp: getLocalISOString(),
+      store_id: finalStoreId
+    }
+
+    const kasirLabel = kasirList[finalKasirId]?.name || finalKasirId
+    commitSaldoTransaction(
+      newTx,
+      `Ambil Tunai Owner Rp ${nominal.toLocaleString('id-ID')} (${kasirLabel}) berhasil dicatat!`,
+      () => {
+        onSuccess?.()
+      }
+    )
+  }
+
+  const handleSimpanSaldoAwalBatch = (
+    payload: {
+      items: Array<
+        | { kind: 'channel'; channelId: TransferSystemId; nominal: number }
+        | { kind: 'laci'; nominal: number }
+      >
+      keterangan: string
+      targetKasirId?: string
+      onSuccess?: () => void
+    },
+    bypassDuplicateCheck = false
+  ) => {
+    if (isSaving) return
+    const validItems = (payload.items || []).filter(it => Number(it.nominal || 0) > 0)
+    if (validItems.length === 0) {
+      return showToast('Isi minimal satu nominal Saldo Awal lebih dari 0!')
+    }
+
+    const finalStoreId = activeRole === 'owner' ? (pantauStoreId === 'all' ? null : pantauStoreId) : activeStoreId
+    if (!finalStoreId) {
+      return showToast('Pilih cabang (toko) terlebih dahulu!')
+    }
+
+    const resolvedOwnerTargetKasir =
+      payload.targetKasirId ||
+      (filterKasir && filterKasir !== 'Semua' && filterKasir !== 'owner' ? filterKasir : '')
+    if (activeRole === 'owner' && (!resolvedOwnerTargetKasir || resolvedOwnerTargetKasir === 'Semua' || resolvedOwnerTargetKasir === 'owner')) {
+      return showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.')
+    }
+    const finalKasirId = activeRole === 'owner' ? resolvedOwnerTargetKasir : username
+
+    const storeLabels = getStoredCustomLabels(finalStoreId)
+    const nowTs = Date.now()
+    const nowISO = getLocalISOString()
+    const baseNote = (payload.keterangan || '').trim()
+
+    const newTxs = validItems.map((item, idx) => {
+      if (item.kind === 'laci') {
+        return {
+          id: `${nowTs}-awal-${idx}`,
+          user_id: googleUid,
+          kasir_id: finalKasirId,
+          kategori: 'Isi Modal Tunai Kasir',
+          nominal: item.nominal,
+          admin_fee: 0,
+          keterangan: `${baseNote || 'Saldo Awal Laci Kasir'} [SALDO_AWAL]`,
+          timestamp: nowISO,
+          store_id: finalStoreId
+        }
+      }
+      const chLabel = getChannelDisplayLabel(item.channelId, storeLabels)
+      return {
+        id: `${nowTs}-awal-${idx}`,
+        user_id: googleUid,
+        kasir_id: finalKasirId,
+        kategori: 'Isi Saldo Bank',
+        nominal: item.nominal,
+        admin_fee: 0,
+        keterangan: `${baseNote || `Saldo Awal ${chLabel}`} [SALDO_AWAL] [CH:${item.channelId}]`,
+        timestamp: nowISO,
+        store_id: finalStoreId
+      }
+    })
+
+    if (!bypassDuplicateCheck) {
+      const fiveMinsAgo = Date.now() - 5 * 60 * 1000
+      const hasRecentSame = newTxs.some(ntx =>
+        transactions.some(t => {
+          const txTime = new Date(t.timestamp).getTime()
+          return (
+            t.kategori === ntx.kategori &&
+            t.nominal === ntx.nominal &&
+            t.kasir_id === finalKasirId &&
+            (t.keterangan || '').includes('[SALDO_AWAL]') &&
+            txTime >= fiveMinsAgo
+          )
+        })
+      )
+      if (hasRecentSame) {
+        const kasirLabel = kasirList[finalKasirId]?.name || finalKasirId
+        handleConfirm(
+          '⚠️ Indikasi Saldo Awal Ganda',
+          `Sebagian nominal Saldo Awal untuk ${kasirLabel} baru saja dicatat dalam 5 menit terakhir.\n\nApakah ini pencatatan baru atau dobel?`,
+          () => handleSimpanSaldoAwalBatch(payload, true)
+        )
+        return
+      }
+    }
+
+    setIsSaving(true)
+    const kasirLabel = kasirList[finalKasirId]?.name || finalKasirId
+
+    const finishBatchSave = (isOffline: boolean, insertedRows?: any[]) => {
+      const optimisticTxs: Transaction[] = newTxs.map((tx, idx) => ({
+        id: insertedRows?.[idx]?.id ? String(insertedRows[idx].id) : tx.id,
+        kategori: tx.kategori,
+        nominal: tx.nominal,
+        adminFee: tx.admin_fee,
+        keterangan: tx.keterangan,
+        timestamp: tx.timestamp,
+        kasir_id: tx.kasir_id,
+        store_id: tx.store_id || undefined
+      }))
+      setTransactions(prev => [...optimisticTxs, ...prev])
+      setIsSaving(false)
+      showToast(
+        isOffline
+          ? '⚠️ Saldo Awal Disimpan Offline (Menunggu Sinyal)'
+          : `Saldo Awal (${newTxs.length} dompet • ${kasirLabel}) berhasil disimpan!`
+      )
+      payload.onSuccess?.()
+    }
+
+    if (navigator.onLine) {
+      supabase.from('transactions').insert(newTxs).select().then(({ data: insertedRows, error }) => {
+        if (error) {
+          console.warn('Gagal simpan Saldo Awal batch online, simpan offline:', error.message)
+          newTxs.forEach(tx => saveToOfflineQueue(tx))
+          finishBatchSave(true)
+        } else {
+          finishBatchSave(false, insertedRows)
+        }
+      })
+    } else {
+      newTxs.forEach(tx => saveToOfflineQueue(tx))
+      finishBatchSave(true)
+    }
+  }
+
   const handleSimpanSaldoRealAplikasi = (
-    rows: { nominal: number, keterangan: string }[],
-    operkanInfo?: { isOperkan: boolean, targetKasirId: string }
+    rows: { nominal: number; keterangan: string; channelId?: TransferSystemId }[],
+    operkanInfo?: { isOperkan: boolean; targetKasirId: string }
   ) => {
     if (isSaving || rows.length === 0) return
     const validRows = rows.filter(r => r.nominal > 0)
@@ -3638,17 +4096,22 @@ const MainApp: React.FC<MainAppProps> = ({
     }
     
     const nowISO = getLocalISOString()
-    const newTxs: any[] = validRows.map((row, index) => ({
-      id: Date.now().toString() + '-' + index,
-      user_id: googleUid,
-      kasir_id: username,
-      kategori: 'Isi Saldo Real Aplikasi',
-      nominal: row.nominal,
-      admin_fee: 0,
-      keterangan: row.keterangan || 'Update Saldo Real HP',
-      timestamp: nowISO,
-      store_id: finalStoreId
-    }))
+    const newTxs: any[] = validRows.map((row, index) => {
+      const baseKet = (row.keterangan || 'Update Saldo Real HP').trim()
+      const hasChTag = /\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|UMUM)\s*\]/i.test(baseKet)
+      const chTag = row.channelId && !hasChTag ? ` [CH:${row.channelId}]` : ''
+      return {
+        id: Date.now().toString() + '-' + index,
+        user_id: googleUid,
+        kasir_id: username,
+        kategori: 'Isi Saldo Real Aplikasi',
+        nominal: row.nominal,
+        admin_fee: 0,
+        keterangan: `${baseKet}${chTag}`,
+        timestamp: nowISO,
+        store_id: finalStoreId
+      }
+    })
 
     // CATATAN: Operkan saldo sekarang menggunakan sistem titipan (2 tahap).
     // Tidak lagi langsung insert transaksi ke kasir penerima.
@@ -3677,7 +4140,11 @@ const MainApp: React.FC<MainAppProps> = ({
 
         // Kirim operan sebagai titipan (sistem 2 tahap) jika diaktifkan
         if (operkanInfo?.isOperkan && operkanInfo.targetKasirId) {
-          handleKirimOperkanSaldo(validRows, operkanInfo.targetKasirId, finalStoreId)
+          const operanRows = validRows.map(r => ({
+            nominal: r.nominal,
+            keterangan: (r.keterangan || '').replace(/\[\s*CH:[^\]]+\]/gi, '').trim()
+          }))
+          handleKirimOperkanSaldo(operanRows, operkanInfo.targetKasirId, finalStoreId)
         } else {
           showToast('Saldo Real Aplikasi Diperbarui!')
         }
@@ -3790,17 +4257,25 @@ const MainApp: React.FC<MainAppProps> = ({
         ? `Operan Saldo dari ${operkan.pengirim_name}`
         : `Saldo Diambil Kembali (batal operan ke ${operkan.penerima_name})`
 
-      const newTxs = operkan.items.map((row, index) => ({
-        id: `${operkan.id}-${newStatus.toLowerCase()}-${index}`,
-        user_id: googleUid,
-        kasir_id: targetKasirId,
-        kategori: 'Isi Saldo Bank',
-        nominal: row.nominal,
-        admin_fee: 0,
-        keterangan: `${labelPrefix} (${row.keterangan})`,
-        timestamp: nowISO,
-        store_id: finalStoreId
-      }))
+      const storeLabels = getStoredCustomLabels(finalStoreId)
+      const newTxs = operkan.items.map((row, index) => {
+        const hasTag = /\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|UMUM)\s*\]/i.test(row.keterangan || '')
+        const resolvedEp = resolveWalletEndpoint(row.keterangan, storeLabels)
+        const chTag = !hasTag && resolvedEp !== 'UMUM' && resolvedEp !== 'LACI' && resolvedEp !== 'OWNER_NON_TUNAI'
+          ? ` [CH:${resolvedEp}]`
+          : ''
+        return {
+          id: `${operkan.id}-${newStatus.toLowerCase()}-${index}`,
+          user_id: googleUid,
+          kasir_id: targetKasirId,
+          kategori: 'Isi Saldo Bank',
+          nominal: row.nominal,
+          admin_fee: 0,
+          keterangan: `${labelPrefix} (${row.keterangan})${chTag}`,
+          timestamp: nowISO,
+          store_id: finalStoreId
+        }
+      })
 
       const { error: txError } = await supabase.from('transactions').insert(newTxs)
       if (!txError) {
@@ -4027,12 +4502,27 @@ const MainApp: React.FC<MainAppProps> = ({
   // Filtered Transactions for Dashboard (Today Only)
   const todayTransactions = displayTransactions.filter(t => t.timestamp.startsWith(todayISO))
 
+  const walletModeEnabled = isWalletModeEnabled(financialSettings)
+  const todayWalletChannelBalances = React.useMemo(() => {
+    if (!walletModeEnabled) return undefined
+    const activeSid = activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId
+    const labels = getStoredCustomLabels(activeSid)
+    const wb = calculateWalletBalances(todayTransactions, labels)
+    return {
+      BANK: wb.channels.BANK.saldoAkhir,
+      ewallet: wb.channels.ewallet.saldoAkhir,
+      BANK_2: wb.channels.BANK_2.saldoAkhir,
+      PPOB: wb.channels.PPOB.saldoAkhir,
+      PPOB_2: wb.channels.PPOB_2.saldoAkhir,
+    }
+  }, [walletModeEnabled, todayTransactions, activeRole, pantauStoreId, activeStoreId])
+
   // Derived Calculations (Dashboard - Today Only)
   // Exclude [KHUSUS] and [NON_TUNAI] from totals that affect Cashier Drawer, but ALWAYS include Aksesoris
   
   const totalTarik = todayTransactions
     .filter(t => t.kategori === 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.nominal, 0)
+    .reduce((s, t) => s + getTarikCashKeluar(t, getStoredCustomLabels(t.store_id || targetStoreId)), 0)
 
   const totalAdmin = todayTransactions
     .filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
@@ -4094,8 +4584,8 @@ const MainApp: React.FC<MainAppProps> = ({
            }
            const dateMatch = hDate === todayISO;
            
-           const isFiltered = filterKasir && filterKasir !== 'Semua';
-           const cashierMatch = !isFiltered || (h.cashierFromName === filterKasir || h.cashierFromId === `c_${filterKasir}`);
+           const effectiveVoucherKasir = activeRole !== 'owner' ? username : filterKasir;
+           const cashierMatch = matchVoucherHandoverKasir(h, effectiveVoucherKasir, kasirList, account?.name);
            
            return dateMatch && cashierMatch;
         });
@@ -4116,8 +4606,10 @@ const MainApp: React.FC<MainAppProps> = ({
     // Blok "2. Ambil data dari shift aktif" TELAH DIHAPUS.
   }
 
+  const todayWalletDeltas = sumWalletCashAndBankDeltas(todayTransactions)
+
   // Saldo Laci Kasir (Cumulative Calculation)
-  const totalSaldoKas = kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik + penjualanVoucherTunai;
+  const totalSaldoKas = kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik + penjualanVoucherTunai - todayWalletDeltas.laciOutDelta;
 
   const totalSaldoBank = todayTransactions
     .filter(t => t.kategori === 'Isi Saldo Bank')
@@ -4323,6 +4815,8 @@ const MainApp: React.FC<MainAppProps> = ({
                             <TransactionForm 
                               onSave={handleSimpanTransaksi as any} isSaving={isSaving} presets={presets} activeStoreId={activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId} adminRules={adminRules}
                               isOwner={activeRole === 'owner'}
+                              walletMode={walletModeEnabled}
+                              walletBalances={todayWalletChannelBalances}
                               lastTx={todayTransactions.find(t => !t.kategori.startsWith('Isi'))}
                               onOpenVoucherJualCepat={() => {
                                 setActiveView('view-stok-voucher');
@@ -4547,12 +5041,14 @@ const MainApp: React.FC<MainAppProps> = ({
                       storeSubtext={storeSubtext}
                       storePhoto={storePhoto}
                       kasirName={account.name}
+                      currentUsername={username}
                       setIsSidePanelOpen={setIsSidePanelOpen}
                       activeStoreId={activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId}
                       openJurnalModal={jurnalModalTrigger}
                       stores={stores}
                       pantauStoreId={pantauStoreId}
                       setPantauStoreId={setPantauStoreId}
+                      financialSettings={financialSettings}
                     />
                   );
                 case 'view-akun':
@@ -4609,6 +5105,15 @@ const MainApp: React.FC<MainAppProps> = ({
                       isiKeterangan={isiKeterangan}
                       setIsiKeterangan={setIsiKeterangan}
                       handleSimpanIsiSaldo={handleSimpanIsiSaldo}
+                      onSimpanPindahSaldo={handleSimpanPindahSaldo}
+                      onSimpanAmbilTunaiOwner={handleSimpanAmbilTunaiOwner}
+                      onSimpanSaldoAwalBatch={handleSimpanSaldoAwalBatch}
+                      googleUid={googleUid}
+                      onToggleWalletMode={handleToggleWalletMode}
+                      isAllStoreSelected={(targetStoreId !== 'all' ? targetStoreId : activeStoreId) === 'all'}
+                      transactions={todayTransactions}
+                      financialSettings={financialSettings}
+                      penjualanVoucherTunai={penjualanVoucherTunai}
                       isSaving={isSaving}
                       showToast={showToast}
                       storeName={storeName}
@@ -4616,6 +5121,9 @@ const MainApp: React.FC<MainAppProps> = ({
                       storePhoto={storePhoto}
                       kasirName={account.name}
                       kasirRole={activeRole}
+                      filterKasir={filterKasir}
+                      setFilterKasir={setFilterKasir}
+                      kasirList={kasirList}
                       activeStoreId={targetStoreId !== 'all' ? targetStoreId : activeStoreId}
                       setIsSidePanelOpen={setIsSidePanelOpen}
                       pendingOperkan={pendingOperkan}
@@ -4874,12 +5382,14 @@ const MainApp: React.FC<MainAppProps> = ({
             storeSubtext={storeSubtext}
             storePhoto={storePhoto}
             kasirName={account.name}
+            currentUsername={username}
             setIsSidePanelOpen={setIsSidePanelOpen}
             activeStoreId={activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId}
             openJurnalModal={jurnalModalTrigger}
             stores={stores}
             pantauStoreId={pantauStoreId}
             setPantauStoreId={setPantauStoreId}
+            financialSettings={financialSettings}
           />
 
           <AkunView 
@@ -4929,6 +5439,15 @@ const MainApp: React.FC<MainAppProps> = ({
             isiKeterangan={isiKeterangan}
             setIsiKeterangan={setIsiKeterangan}
             handleSimpanIsiSaldo={handleSimpanIsiSaldo}
+            onSimpanPindahSaldo={handleSimpanPindahSaldo}
+            onSimpanAmbilTunaiOwner={handleSimpanAmbilTunaiOwner}
+            onSimpanSaldoAwalBatch={handleSimpanSaldoAwalBatch}
+            googleUid={googleUid}
+            onToggleWalletMode={handleToggleWalletMode}
+            isAllStoreSelected={(targetStoreId !== 'all' ? targetStoreId : activeStoreId) === 'all'}
+            transactions={todayTransactions}
+            financialSettings={financialSettings}
+            penjualanVoucherTunai={penjualanVoucherTunai}
             isSaving={isSaving}
             showToast={showToast}
             storeName={storeName}
@@ -4936,6 +5455,9 @@ const MainApp: React.FC<MainAppProps> = ({
             storePhoto={storePhoto}
             kasirName={account.name}
             kasirRole={activeRole}
+            filterKasir={filterKasir}
+            setFilterKasir={setFilterKasir}
+            kasirList={kasirList}
             activeStoreId={targetStoreId !== 'all' ? targetStoreId : activeStoreId}
             setIsSidePanelOpen={setIsSidePanelOpen}
             pendingOperkan={pendingOperkan}
@@ -5011,6 +5533,8 @@ const MainApp: React.FC<MainAppProps> = ({
                   activeStoreId={activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId} 
                   adminRules={adminRules}
                   isOwner={activeRole === 'owner'}
+                  walletMode={walletModeEnabled}
+                  walletBalances={todayWalletChannelBalances}
                   lastTx={todayTransactions.find(t => !t.kategori.startsWith('Isi'))}
                   onOpenVoucherJualCepat={() => {
                     setActiveView('view-stok-voucher');

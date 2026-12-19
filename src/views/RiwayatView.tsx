@@ -10,7 +10,8 @@ import {
   getTransactionSystemId, 
   resolveSystemId,
   isPpobTx,
-  getTransactionFinancials
+  getTransactionFinancials,
+  getTarikCashKeluar
 } from '../lib/categoryHelper'
 
 interface RiwayatViewProps {
@@ -276,7 +277,7 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
   const todayCount = dateFilteredTransactions.length
   const todayTarikTunai = dateFilteredTransactions
     .filter(t => t.kategori === 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + t.nominal, 0)
+    .reduce((s, t) => s + getTarikCashKeluar(t, customLabels), 0)
   const todayUangMasuk = dateFilteredTransactions
     .filter(t => t.kategori !== 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
     .reduce((s, t) => s + getTransactionFinancials(t, customLabels).modalRiil, 0)
@@ -1023,8 +1024,20 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                       
                       let badgeStyle = "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700";
                       if (t.kategori.includes('Bank')) badgeStyle = "bg-blue-50 text-blue-700 border-blue-100 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/30";
+                      else if (t.kategori.includes('Pindah')) badgeStyle = "bg-indigo-50 text-indigo-700 border-indigo-100 dark:bg-indigo-950/30 dark:text-indigo-400 dark:border-indigo-900/30";
+                      else if (t.kategori.includes('Ambil')) badgeStyle = "bg-amber-50 text-amber-700 border-amber-100 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-900/30";
                       else if (t.kategori.includes('Real')) badgeStyle = "bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-900/30";
                       else if (t.kategori.includes('Modal')) badgeStyle = "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100 dark:bg-fuchsia-950/30 dark:text-fuchsia-400 dark:border-fuchsia-900/30";
+
+                      const jenisLabel = t.kategori === 'Isi Pindah Saldo'
+                        ? 'PINDAH SALDO'
+                        : t.kategori.includes('Ambil Tunai')
+                          ? 'AMBIL TUNAI OWNER'
+                          : t.kategori.replace('Isi ', 'TAMBAH ');
+                      const cleanKet = (t.keterangan || '')
+                        .replace(/\[\s*(?:ch|pindah|admin_pindah|ambil_owner|saldo_awal)\s*:?[^\]]*\]/gi, '')
+                        .replace(/\s+/g, ' ')
+                        .trim() || '-';
 
                       return (
                         <tr key={t.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/30 transition-colors">
@@ -1032,10 +1045,10 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                           <td className="py-2 px-3 text-xs text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">{tgl} • {jam}</td>
                           <td className="py-2 px-3">
                             <span className={cn("text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border whitespace-nowrap", badgeStyle)}>
-                              {t.kategori.replace('Isi ', 'TAMBAH ')}
+                              {jenisLabel}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-xs text-slate-600 dark:text-slate-400 font-bold">{t.keterangan || '-'}</td>
+                          <td className="py-2 px-3 text-xs text-slate-600 dark:text-slate-400 font-bold">{cleanKet}</td>
                           <td className="py-2 px-3 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums">{t.nominal.toLocaleString('id-ID')}</td>
                           <td className="py-2 px-3">
                             <div className="flex items-center justify-center gap-1.5">
@@ -1510,7 +1523,7 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
             <div className="w-px h-2.5 bg-slate-200"></div>
             <div className="text-rose-600 font-black text-[9px] whitespace-nowrap uppercase flex items-center gap-1">
               <span className="text-[7px] opacity-70">TARIK:</span>
-              {formatRupiah(filteredTransactions.filter(t => t.kategori === 'Tarik Tunai').reduce((s, t) => s + t.nominal, 0)).replace(',00', '')}
+              {formatRupiah(filteredTransactions.filter(t => t.kategori === 'Tarik Tunai').reduce((s, t) => s + getTarikCashKeluar(t, customLabels), 0)).replace(',00', '')}
             </div>
             <div className="w-px h-2.5 bg-slate-200"></div>
             <div className="text-emerald-600 font-black text-[9px] whitespace-nowrap uppercase flex items-center gap-1">
@@ -1580,14 +1593,23 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                             <div className="flex flex-col gap-0.5">
                                <div className={cn(
                                  "text-[13px] font-black uppercase leading-tight",
-                                 t.kategori.includes('Bank') ? "text-blue-600" : 
+                                 t.kategori.includes('Bank') ? "text-blue-600" :
+                                 t.kategori.includes('Pindah') ? "text-indigo-600" :
+                                 t.kategori.includes('Ambil') ? "text-amber-600" :
                                  t.kategori.includes('Real') ? "text-emerald-600" : "text-fuchsia-600"
                                )}>
-                                 {t.kategori.replace('Isi ', 'TAMBAH ')}
+                                 {t.kategori === 'Isi Pindah Saldo'
+                                   ? 'PINDAH SALDO'
+                                   : t.kategori.includes('Ambil Tunai')
+                                     ? 'AMBIL TUNAI OWNER'
+                                     : t.kategori.replace('Isi ', 'TAMBAH ')}
                                </div>
                                
                                <div className="text-[10px] text-slate-700 font-black italic break-words pr-2">
-                                 {t.keterangan || '-'}
+                                 {(t.keterangan || '')
+                                   .replace(/\[\s*(?:ch|pindah|admin_pindah|ambil_owner|saldo_awal)\s*:?[^\]]*\]/gi, '')
+                                   .replace(/\s+/g, ' ')
+                                   .trim() || '-'}
                                </div>
 
                                <div className="text-[9px] text-slate-400 font-bold mt-1">

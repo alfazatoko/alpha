@@ -1,20 +1,23 @@
 # Rencana Arsitektur: Kelola Aset Per-Aplikasi, Dompet Owner (Non Tunai) & Ambil Tunai Owner
 
 > [!IMPORTANT]
-> Dokumen ini adalah **blueprint & roadmap bertahap** (dikerjakan satu per satu). Belum ada perubahan kode pada proyek sebelum setiap tahap Anda setujui.
+> Dokumen ini adalah **blueprint & roadmap bertahap** (dikerjakan satu per satu). Setiap tahap dikerjakan dan diverifikasi *double-entry check* terlebih dahulu sebelum lanjut ke tahap berikutnya.
 
 ---
 
 ## 1. Ringkasan Tujuan & Keputusan Utama
 
-Sistem pembukuan **Aset Saldo** ditingkatkan dari sebelumnya **1 keranjang gabungan (`Aset Bank`)** menjadi **Sistem Multi-Dompet Harian (*Daily Multi-Wallet Ledger*)** yang mencerminkan kondisi riil aplikasi di HP kasir dan laci fisik konter:
+Sistem pembukuan **Aset Saldo** ditingkatkan dari sebelumnya **1 keranjang gabungan (`Aset Bank`)** menjadi **Sistem Multi-Dompet Harian (*Daily Multi-Wallet Ledger*)** yang mencerminkan kondisi riil aplikasi di HP kasir dan laci fisik konter, dilengkapi **Saklar 2 Fungsi (`OFF / ON`)**:
 
-| Keputusan | Aturan Disepakati |
+| Keputusan | Aturan Disepakati (Final) |
 |---|---|
+| **Saklar 2 Fungsi (`OFF` / `ON`)** | Pengaturan **per toko**, **hanya Owner** yang bisa ubah ON/OFF, **default awal `OFF`** (tampilan & alur semula). Saat `OFF`, semua fitur baru termasuk *Ambil Tunai Owner* disembunyikan; saat `ON`, sistem dompet per-aplikasi aktif realtime ke seluruh HP kasir toko tersebut. |
 | **Dompet Operasional Kasir** | Dipisah per channel aktif: **Bank UOB (`BANK`)**, **DANA (`ewallet`)**, **Flip (`BANK_2`)**, **Order Kuota (`PPOB`)**, dan **Sinergi Pulsa (`PPOB_2`)** jika aktif *(mengikuti Custom Label per toko)*. |
 | **Dompet Owner (Non Tunai / Penampung)** | Kategori dompet baru khusus menampung aliran dana digital dari **Tarik Tunai Nasabah**, **Transaksi Non-Tunai (`[NON_TUNAI]` / QRIS)**, **Admin Potong Dalam (`[ADMIN_DALAM]`)**, dan **Split Non-Tunai** — agar tidak mengacaukan saldo operasional kasir. |
-| **Ambil Tunai oleh Owner** | Fitur pemotongan langsung **Uang Tunai di Laci Kasir** saat Owner mengambil cash yang menumpuk, lengkap dengan **riwayat catatan pengambilan** (waktu, nominal, kasir, catatan). |
-| **Hak Akses Pindah Saldo** | **Kasir** bisa melakukan **Pindah Saldo antar aplikasi** sendiri (contoh: `Bank UOB → Order Kuota Rp 500.000`). |
+| **Ambil Tunai oleh Owner** | Fitur pemotongan langsung **Uang Tunai di Laci Kasir** saat Owner mengambil cash yang menumpuk, lengkap dengan **riwayat catatan pengambilan** (waktu, nominal, kasir, catatan). **Wajib verifikasi PIN Owner** (`owner_security`). |
+| **Hak Akses Pindah Saldo** | **Kasir** bisa melakukan **Pindah Saldo antar aplikasi** sendiri (contoh: `Bank UOB → Order Kuota Rp 500.000`) serta **Setor Tunai Laci → Aplikasi**. Khusus **Pindah Saldo dari Dompet Owner (Non Tunai) → Aplikasi Kasir**, **wajib verifikasi PIN Owner**. |
+| **Peringatan Saldo Kurang di Form Kasir** | Hanya berupa **peringatan lembut** (tidak memblokir kasir menyimpan transaksi). |
+| **Audit Tarik Tunai `[ADMIN_DALAM]`** | Diaudit dan diverifikasi bersama pada **Tahap 4** agar perhitungan cash keluar laci & Dompet Owner 100% cocok fisik. |
 | **Siklus Saldo** | **Harian** *(dimulai dari Operan Saldo Shift / Tambah Saldo hari berjalan, 100% sinkron dengan Audit Shift yang sudah ada)*. |
 
 ### Fitur Tambahan Zero-Error (Sudah Disetujui Masuk Plan)
@@ -30,6 +33,9 @@ Sistem pembukuan **Aset Saldo** ditingkatkan dari sebelumnya **1 keranjang gabun
    - Mutasi saldo dicatat di tabel `transactions` berawalan `Isi ...` (`admin_fee = 0`) sehingga otomatis realtime antar HP, jalan di Offline Queue, dan 100% aman dari perhitungan Omzet/Laba SQL.
 5. **Kompatibel Otomatis dengan Data Operan & Tambah Saldo Lama:**
    - Data lama `Isi Saldo Bank` & `Operan Saldo` yang sudah menyebut nama aplikasi (`BANK`, `UOB`, `DANA`, `FLIP`, `ORDER KUOTA`) otomatis masuk ke dompet masing-masing; data lama tanpa nama aplikasi otomatis masuk ke baris **Saldo Umum** agar Total Aset Bank tetap 100% klop.
+6. **Jaminan Keamanan Ganti Mode `OFF ↔ ON`:**
+   - Pengaturan saklar disimpan per toko di `store_settings.financial_settings` (`walletModeEnabled: 'true' | 'false'`, default `'false'`).
+   - Mutasi yang sudah terlanjur dicatat di hari berjalan (seperti `Isi Ambil Tunai Owner`, `Isi Pindah Saldo`, atau biaya admin pindah) tetap dihitung secara akurat di saldo inti Laci Kasir & Aset Bank sehingga pergantian saklar tidak pernah menciptakan selisih tersembunyi.
 
 ---
 
@@ -129,8 +135,8 @@ $$\text{Saldo Laci Kasir} = (\text{Modal Tunai} + \text{Penjualan Digital Tunai}
    - **Kartu Laci Kasir & Diambil Owner:** menampilkan Sisa Cash di Laci + Total Cash yang sudah diambil Owner hari ini.
 2. **3 Tab Aksi Utama (Bersih & Cepat di HP maupun PC):**
    - **Tab 1 — Tambah Saldo:** Pilih tujuan (`Bank UOB`, `DANA`, `Flip`, `Order Kuota`, atau `Modal Tunai Laci`), isi nominal & catatan → langsung masuk ke dompet pilihan.
-   - **Tab 2 — Pindah Saldo (Kasir & Owner):** Pilih **Dari Aplikasi** (tampil sisa saldonya) → **Ke Aplikasi** (tampil sisa saldonya) + Nominal + kolom opsional **Biaya Admin Pindah** (default `0`). *(Mendukung juga pindah dari `Dompet Owner` → aplikasi kasir jika Owner topup dari saldo penampung).*
-   - **Tab 3 — Ambil Tunai Owner:** Tampil **Sisa Uang Tunai Laci saat ini**, input **Nominal yang Diambil Owner**, catatan (misal *"Setoran Siang"*), preview **Sisa Laci Setelah Diambil**, serta **Daftar Riwayat Pengambilan Tunai Hari Ini** di bawahnya.
+   - **Tab 2 — Pindah Saldo (Kasir & Owner):** Pilih **Dari** (`Bank UOB`, `DANA`, `Flip`, `Order Kuota`, `Laci Kasir (Tunai)`, atau `Dompet Owner (Non Tunai)` — khusus dari Dompet Owner **wajib PIN Owner**) → **Ke Aplikasi** (tampil sisa saldonya) + Nominal + kolom opsional **Biaya Admin Pindah** (default `0`).
+   - **Tab 3 — Ambil Tunai Owner (Wajib PIN Owner):** Tampil **Sisa Uang Tunai Laci saat ini**, input **Nominal yang Diambil Owner**, catatan (misal *"Setoran Siang"*), preview **Sisa Laci Setelah Diambil**, verifikasi **PIN Owner** (`owner_security`), serta **Daftar Riwayat Pengambilan Tunai Hari Ini** di bawahnya.
 
 ### 5.2 **Beranda Utama** (`src/views/BerandaView.tsx`)
 - Kartu **Aset Bank** tetap menampilkan Total Gabungan, dan dapat diklik untuk memunculkan **Popup Ringkas Saldo Per-Aplikasi + Dompet Owner (Non Tunai)** (seperti popup rincian Admin Fee yang sudah ada).
@@ -152,23 +158,16 @@ Kita bagi menjadi **6 tahap terukur** agar setiap tahap bisa langsung diuji dan 
 
 | Tahap | Fokus Pengerjaan | File Utama | Hasil yang Bisa Langsung Diuji |
 |---|---|---|---|
-| **Tahap 1** | **Pondasi Mesin Hitung Multi-Dompet** | `src/lib/categoryHelper.ts` | Helper `calculateWalletBalances(transactions, customLabels)` yang menghitung saldo per aplikasi (`BANK`, `ewallet`, `BANK_2`, `PPOB`, `PPOB_2`, `UMUM`), `Dompet Owner (Non Tunai)`, `Ambil Tunai Owner`, dan `Sisa Laci Kasir` + pembersihan tag teknis baru (`[CH:...]`, `[PINDAH:...]`, `[AMBIL_OWNER]`). |
-| **Tahap 2** | **Upgrade Halaman Kelola Aset (Tambah Saldo per App & Pindah Saldo Antar App)** | `src/views/IsiSaldoView.tsx`, `src/App.tsx` | Kartu saldo live per aplikasi di Kelola Aset, Tab **Tambah Saldo** (wajib pilih aplikasi), dan Tab **Pindah Saldo** antar aplikasi (bisa dipakai kasir sendiri) + pemetaan otomatis saat **Terima Operan Shift**. |
-| **Tahap 3** | **Fitur Ambil Tunai Owner + Riwayat Pengambilan** | `src/views/IsiSaldoView.tsx`, `src/components/KasSummary.tsx`, `src/App.tsx`, `src/views/BerandaView.tsx`, `src/views/LaporanView.tsx`, `src/views/RiwayatView.tsx` | Tab **Ambil Tunai Owner**, pemotongan otomatis **Laci Kasir**, daftar riwayat pengambilan tunai owner, dan baris khusus `Diambil Owner` di Rincian Laci & Tab Mutasi Saldo Riwayat. |
-| **Tahap 4** | **Dompet Owner (Non Tunai / Saldo Penampung)** | `src/views/BerandaView.tsx`, `src/views/LaporanView.tsx`, `src/views/IsiSaldoView.tsx` | Kartu & popup rincian **Dompet Owner (Non Tunai)** (Tarik Tunai, QRIS/Non-Tunai, Admin Dalam, Split), serta opsi pindah saldo dari Dompet Owner ke aplikasi operasional kasir jika diperlukan. |
-| **Tahap 5** | **Closing & Kroscek Selisih Per-Aplikasi** | `src/components/SaldoRealClosingModal.tsx`, `src/views/LaporanView.tsx` | Auto-prepopulate 4 aplikasi aktif, indikator selisih **per aplikasi** (`KLOP` / `KURANG` / `LEBIH`), dan rincian per aplikasi di pesan Closing WhatsApp & PDF. |
-| **Tahap 6** | **Kroscek Cepat & Indikator Live di Form Kasir** | `src/components/TransactionForm.tsx`, `src/views/IsiSaldoView.tsx`, `src/views/BerandaView.tsx` | Popup **Mutasi Khusus per Aplikasi** saat kartu dompet diklik, serta badge **Sisa Saldo Live** (dan peringatan halus bila saldo kurang) saat kasir memilih aplikasi di Form Transaksi. |
+| **Tahap 1** | **Pondasi Mesin Hitung Multi-Dompet & Saklar ON/OFF** | `src/lib/categoryHelper.ts`, `src/views/AkunView.tsx` | Helper `calculateWalletBalances` (saldo per aplikasi, `Dompet Owner`, `Ambil Tunai Owner`, `Laci Kasir`, riwayat mutasi per dompet), helper `isWalletModeEnabled`, pembersihan tag teknis, dan saklar ON/OFF per toko khusus Owner (default `OFF`). |
+| **Tahap 2** | **Upgrade Halaman Kelola Aset (Tambah Saldo per App & Pindah Saldo Antar App + Setor Tunai Laci)** | `src/views/IsiSaldoView.tsx`, `src/App.tsx` | Saat Mode Dompet `ON`: kartu saldo live per aplikasi di Kelola Aset, Tab **Tambah Saldo** (wajib pilih aplikasi), Tab **Pindah Saldo** antar aplikasi & dari `Laci Kasir → Aplikasi` (dengan biaya admin opsional) + pemetaan otomatis saat **Terima Operan Shift**. |
+| **Tahap 3** | **Fitur Ambil Tunai Owner (Wajib PIN Owner) + Riwayat Pengambilan** | `src/views/IsiSaldoView.tsx`, `src/components/KasSummary.tsx`, `src/App.tsx`, `src/views/BerandaView.tsx`, `src/views/LaporanView.tsx`, `src/views/RiwayatView.tsx` | Tab **Ambil Tunai Owner** dengan verifikasi PIN Owner (`owner_security`), pemotongan otomatis **Laci Kasir**, daftar riwayat pengambilan tunai owner, dan baris khusus `Diambil Owner` di Rincian Laci & Tab Mutasi Saldo Riwayat. |
+| **Tahap 4** | **Dompet Owner (Non Tunai / Saldo Penampung) & Audit `[ADMIN_DALAM]`** | `src/views/BerandaView.tsx`, `src/views/LaporanView.tsx`, `src/views/IsiSaldoView.tsx` | Kartu & popup rincian **Dompet Owner (Non Tunai)**, opsi pindah saldo dari Dompet Owner → Aplikasi Kasir (wajib PIN Owner), serta audit akurasi cash keluar untuk Tarik Tunai `[ADMIN_DALAM]`. |
+| **Tahap 5** | **Closing & Kroscek Selisih Per-Aplikasi** | `src/components/SaldoRealClosingModal.tsx`, `src/views/LaporanView.tsx` | Auto-prepopulate aplikasi aktif saat Mode Dompet `ON`, indikator selisih **per aplikasi** (`KLOP` / `KURANG` / `LEBIH`), dan rincian per aplikasi di pesan Closing WhatsApp & PDF. |
+| **Tahap 6** | **Kroscek Cepat & Indikator Live di Form Kasir** | `src/components/TransactionForm.tsx`, `src/views/IsiSaldoView.tsx`, `src/views/BerandaView.tsx` | Popup **Mutasi Khusus per Aplikasi** saat kartu dompet diklik, serta badge **Sisa Saldo Live** (peringatan lembut bila saldo kurang, tidak memblokir simpan) saat kasir memilih aplikasi di Form Transaksi. |
 
 ---
 
-## 7. Usulan Tambahan untuk Pertimbangan Anda (Mohon Konfirmasi Nanti Sebelum Eksekusi)
+## 7. Status Persetujuan Final
 
-Sebelum mulai mengeksekusi **Tahap 1**, tinggal **3 poin kecil** ini untuk dikonfirmasi:
-
-1. **Keamanan Tombol "Ambil Tunai Owner":**
-   - Apakah pencatatan **Ambil Tunai Owner** boleh diinput oleh **Kasir & Owner**, atau **harus memasukkan PIN Owner** dulu (atau khusus akun Owner saja) supaya tidak disalahgunakan?
-2. **Fitur "Setor Tunai Laci → Bank UOB / Aplikasi" (Opsional):**
-   - Apakah di tab **Pindah Saldo** mau kita izinkan juga opsi **`Laci Kasir (Tunai) → Bank UOB / DANA`**? *(Efek: Laci Kasir `-X`, Bank UOB `+X`, total aset likuid tetap!)*
-3. **Cek Detail Tarik Tunai Potong Dalam (`[ADMIN_DALAM]`):**
-   - Pada kode saat ini, saat nasabah Tarik Tunai `[ADMIN_DALAM]` (misal nasabah transfer `Rp 505.000`, admin `Rp 5.000`), `t.nominal` tersimpan `505.000`, dan di Laci Kasir terpotong `505.000` (padahal secara fisik kasir hanya menyerahkan cash `500.000` ke nasabah). Apakah nanti sekalian kita audit/verifikasi bersama saat **Tahap 4**, atau biarkan sesuai kebiasaan input kasir Anda saat ini?
+Seluruh keputusan bisnis & keamanan pada blueprint ini **telah dikonfirmasi final** dan siap dikerjakan bertahap mulai dari **Tahap 1** s/d **Tahap 6**.
 

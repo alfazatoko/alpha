@@ -1,8 +1,17 @@
-import React, { useRef, useState, useEffect } from 'react'
+import React, { useRef, useState, useEffect, useMemo } from 'react'
 import { GlobalHeader } from '../components/GlobalHeader';
-import { formatInputRupiah, cn, formatRupiah } from '../lib/utils'
-import type { OperkanSaldo } from '../types'
+import { OwnerPinModal } from '../components/OwnerPinModal';
+import { formatInputRupiah, cn, formatRupiah, parseNominal, parseLocalISO } from '../lib/utils'
+import type { OperkanSaldo, Transaction } from '../types'
 import { supabase } from '../lib/supabase'
+import {
+  isWalletModeEnabled,
+  calculateWalletBalances,
+  getStoredCustomLabels,
+  type TransferSystemId,
+  type WalletEndpointId,
+  type WalletChannelKey
+} from '../lib/categoryHelper'
 
 interface IsiSaldoViewProps {
   active: boolean
@@ -14,7 +23,52 @@ interface IsiSaldoViewProps {
   setIsiNominal: (v: string) => void
   isiKeterangan: string
   setIsiKeterangan: (v: string) => void
-  handleSimpanIsiSaldo: () => void
+  handleSimpanIsiSaldo: (
+    bypassDuplicateCheck?: any,
+    override?: {
+      jenis: 'Saldo Bank' | 'Modal Tunai Kasir'
+      channelId?: TransferSystemId
+      nominal: number
+      keterangan: string
+      targetKasirId?: string
+      isLegacyFlow?: boolean
+      isSaldoAwal?: boolean
+      onSuccess?: () => void
+    }
+  ) => void
+  onSimpanPindahSaldo?: (payload: {
+    fromId: WalletEndpointId
+    toId: WalletChannelKey
+    nominal: number
+    adminPindah: number
+    keterangan: string
+    targetKasirId?: string
+    onSuccess?: () => void
+  }) => void
+  onSimpanAmbilTunaiOwner?: (payload: {
+    nominal: number
+    keterangan: string
+    targetKasirId?: string
+    onSuccess?: () => void
+  }) => void
+  onSimpanSaldoAwalBatch?: (payload: {
+    items: Array<
+      | { kind: 'channel'; channelId: TransferSystemId; nominal: number }
+      | { kind: 'laci'; nominal: number }
+    >
+    keterangan: string
+    targetKasirId?: string
+    onSuccess?: () => void
+  }) => void
+  googleUid?: string
+  onToggleWalletMode?: (nextVal: boolean) => void
+  isAllStoreSelected?: boolean
+  filterKasir?: string
+  setFilterKasir?: (v: string) => void
+  kasirList?: Record<string, any>
+  transactions?: Transaction[]
+  financialSettings?: Record<string, any> | null
+  penjualanVoucherTunai?: number
   isSaving?: boolean
   showToast: (m: string) => void
   storeName?: string
@@ -33,6 +87,7 @@ interface IsiSaldoViewProps {
 const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   const nominalRef = useRef<HTMLInputElement>(null)
   const keteranganRef = useRef<HTMLTextAreaElement>(null)
+  const handleSubmitLegacyRef = useRef<(() => void) | null>(null)
 
   const [currentTime, setCurrentTime] = useState(new Date())
   const [showOperkanModal, setShowOperkanModal] = useState(false)
@@ -217,7 +272,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
     if (e.key === 'Enter') {
       e.preventDefault()
       if (isLast) {
-        props.handleSimpanIsiSaldo()
+        handleSubmitLegacyRef.current?.()
       } else {
         nextRef?.current?.focus()
       }
@@ -638,15 +693,1920 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
     );
   };
 
+  // ============================================================================
+  // MODE DOMPET DIGITAL PER-APLIKASI (TAHAP 2: KARTU SALDO, TAMBAH & PINDAH)
+  // ============================================================================
+  const walletMode = isWalletModeEnabled(props.financialSettings);
+
+  const [customLabels, setCustomLabels] = useState<Record<string, any>>(() =>
+    getStoredCustomLabels(props.activeStoreId)
+  );
+
+  useEffect(() => {
+    setCustomLabels(getStoredCustomLabels(props.activeStoreId));
+    const handleLabelsUpdated = () => {
+      setCustomLabels(getStoredCustomLabels(props.activeStoreId));
+    };
+    window.addEventListener('alphaCustomLabelsUpdated', handleLabelsUpdated);
+    return () => window.removeEventListener('alphaCustomLabelsUpdated', handleLabelsUpdated);
+  }, [props.activeStoreId]);
+
+  const walletBalances = useMemo(
+    () =>
+      calculateWalletBalances(props.transactions || [], customLabels, {
+        voucherTunai: props.penjualanVoucherTunai || 0
+      }),
+    [props.transactions, customLabels, props.penjualanVoucherTunai]
+  );
+
+  const activeChannelIds = useMemo<TransferSystemId[]>(() => {
+    const visible = (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[]).filter(
+      id => !walletBalances.channels[id].hidden
+    );
+    return visible.length > 0 ? visible : ['BANK'];
+  }, [walletBalances]);
+
+  const [selectedInspectWallet, setSelectedInspectWallet] = useState<WalletChannelKey | 'LACI' | 'OWNER_NON_TUNAI'>('BANK');
+  const [showInspectDrawer, setShowInspectDrawer] = useState<boolean>(true);
+  const [actionPopup, setActionPopup] = useState<
+    null | { kind: 'channel'; channelId: TransferSystemId } | { kind: 'laci' } | { kind: 'owner' }
+  >(null);
+  const [channelPopupTab, setChannelPopupTab] = useState<'tambah' | 'pindah'>('tambah');
+  const [laciPopupTab, setLaciPopupTab] = useState<'modal' | 'setor' | 'ambil'>('modal');
+  const [showSaldoAwalPopup, setShowSaldoAwalPopup] = useState(false);
+  const [saldoAwalInputs, setSaldoAwalInputs] = useState<Record<string, string>>({});
+  const [saldoAwalNote, setSaldoAwalNote] = useState('');
+
+  // State Tab Tambah Saldo
+  const [topupTarget, setTopupTarget] = useState<TransferSystemId | 'MODAL_TUNAI'>('BANK');
+  const [topupNominal, setTopupNominal] = useState('');
+  const [topupNote, setTopupNote] = useState('');
+
+  // State Tab Pindah Saldo
+  const [fromEndpoint, setFromEndpoint] = useState<WalletEndpointId>('BANK');
+  const [toEndpoint, setToEndpoint] = useState<WalletChannelKey>('PPOB');
+  const [pindahNominal, setPindahNominal] = useState('');
+  const [pindahAdmin, setPindahAdmin] = useState('');
+  const [pindahNote, setPindahNote] = useState('');
+
+  // State Tab Ambil Tunai Owner & Pindah Dompet Owner (Wajib PIN Owner)
+  const [ambilNominal, setAmbilNominal] = useState('');
+  const [ambilNote, setAmbilNote] = useState('');
+  const [pinModalMode, setPinModalMode] = useState<null | 'ambil' | 'pindah_owner'>(null);
+
+  // Jaga agar default channel & source !== destination selalu valid ketika channel hidden berubah
+  useEffect(() => {
+    if (topupTarget !== 'MODAL_TUNAI' && !activeChannelIds.includes(topupTarget)) {
+      setTopupTarget(activeChannelIds[0]);
+    }
+    if (fromEndpoint !== 'LACI' && fromEndpoint !== 'UMUM' && fromEndpoint !== 'OWNER_NON_TUNAI') {
+      if (!activeChannelIds.includes(fromEndpoint)) {
+        setFromEndpoint(activeChannelIds[0]);
+      }
+    }
+    if (!activeChannelIds.includes(toEndpoint as TransferSystemId) || toEndpoint === fromEndpoint) {
+      const alt = activeChannelIds.find(id => id !== fromEndpoint) || activeChannelIds[0];
+      setToEndpoint(alt);
+    }
+  }, [activeChannelIds, fromEndpoint, toEndpoint, topupTarget]);
+
+  const CHANNEL_STYLES: Record<
+    WalletChannelKey | 'LACI',
+    { bg: string; badge: string; ring: string; iconBg: string }
+  > = {
+    BANK: {
+      bg: 'from-blue-600 to-indigo-700',
+      badge: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800',
+      ring: 'ring-2 ring-blue-500 border-blue-400',
+      iconBg: 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400'
+    },
+    ewallet: {
+      bg: 'from-sky-500 to-cyan-600',
+      badge: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
+      ring: 'ring-2 ring-sky-500 border-sky-400',
+      iconBg: 'bg-sky-100 text-sky-600 dark:bg-sky-900/40 dark:text-sky-400'
+    },
+    BANK_2: {
+      bg: 'from-violet-600 to-purple-700',
+      badge: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800',
+      ring: 'ring-2 ring-violet-500 border-violet-400',
+      iconBg: 'bg-violet-100 text-violet-600 dark:bg-violet-900/40 dark:text-violet-400'
+    },
+    PPOB: {
+      bg: 'from-amber-500 to-orange-600',
+      badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+      ring: 'ring-2 ring-amber-500 border-amber-400',
+      iconBg: 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400'
+    },
+    PPOB_2: {
+      bg: 'from-emerald-500 to-teal-600',
+      badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
+      ring: 'ring-2 ring-emerald-500 border-emerald-400',
+      iconBg: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400'
+    },
+    UMUM: {
+      bg: 'from-slate-600 to-slate-700',
+      badge: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+      ring: 'ring-2 ring-slate-500 border-slate-400',
+      iconBg: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+    },
+    LACI: {
+      bg: 'from-emerald-600 to-green-700',
+      badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
+      ring: 'ring-2 ring-emerald-500 border-emerald-400',
+      iconBg: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400'
+    }
+  };
+
+  const getEndpointMeta = (ep: WalletEndpointId): { label: string; balance: number; icon: string } => {
+    if (ep === 'LACI') {
+      return {
+        label: 'Laci Kasir (Tunai)',
+        balance: walletBalances.laciKasir.saldoAkhir,
+        icon: 'fa-cash-register'
+      };
+    }
+    if (ep === 'OWNER_NON_TUNAI') {
+      return {
+        label: 'Dompet Owner (Non Tunai)',
+        balance: walletBalances.dompetOwner.saldoAkhir,
+        icon: 'fa-vault'
+      };
+    }
+    if (ep === 'UMUM') {
+      return {
+        label: walletBalances.umum.label,
+        balance: walletBalances.umum.saldoAkhir,
+        icon: walletBalances.umum.icon
+      };
+    }
+    const ch = walletBalances.channels[ep];
+    return {
+      label: ch.label,
+      balance: ch.saldoAkhir,
+      icon: ch.icon
+    };
+  };
+
+  const topupNominalNum = parseNominal(topupNominal);
+  const pindahNominalNum = parseNominal(pindahNominal);
+  const pindahAdminNum = parseNominal(pindahAdmin);
+  const ambilNominalNum = parseNominal(ambilNominal);
+
+  const openChannelPopup = (channelId: TransferSystemId) => {
+    setTopupTarget(channelId);
+    setFromEndpoint(channelId);
+    const alt = activeChannelIds.find(id => id !== channelId) || activeChannelIds[0];
+    setToEndpoint(alt);
+    setChannelPopupTab('tambah');
+    setActionPopup({ kind: 'channel', channelId });
+  };
+
+  const openLaciPopup = (tab: 'modal' | 'setor' | 'ambil' = 'modal') => {
+    setTopupTarget('MODAL_TUNAI');
+    setFromEndpoint('LACI');
+    setToEndpoint(activeChannelIds[0]);
+    setLaciPopupTab(tab);
+    setActionPopup({ kind: 'laci' });
+  };
+
+  const openSaldoAwalPopup = () => {
+    setSaldoAwalInputs({});
+    setSaldoAwalNote('');
+    setShowSaldoAwalPopup(true);
+  };
+
+  const handleSubmitSaldoAwalBatch = () => {
+    if (props.isSaving) return;
+    if (!props.onSimpanSaldoAwalBatch) {
+      return props.showToast('Fitur Input Saldo Awal belum terhubung!');
+    }
+    if (props.kasirRole === 'owner' && !resolvedOwnerTargetKasir) {
+      return props.showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.');
+    }
+    const items: Array<
+      | { kind: 'channel'; channelId: TransferSystemId; nominal: number }
+      | { kind: 'laci'; nominal: number }
+    > = [];
+    activeChannelIds.forEach(id => {
+      const val = parseNominal(saldoAwalInputs[id] || '');
+      if (val > 0) items.push({ kind: 'channel', channelId: id, nominal: val });
+    });
+    const laciVal = parseNominal(saldoAwalInputs.LACI || '');
+    if (laciVal > 0) {
+      items.push({ kind: 'laci', nominal: laciVal });
+    }
+    if (items.length === 0) {
+      return props.showToast('Isi minimal satu nominal Saldo Awal!');
+    }
+    props.onSimpanSaldoAwalBatch({
+      items,
+      keterangan: saldoAwalNote,
+      targetKasirId: props.kasirRole === 'owner' ? resolvedOwnerTargetKasir : undefined,
+      onSuccess: () => {
+        setSaldoAwalInputs({});
+        setSaldoAwalNote('');
+        setShowSaldoAwalPopup(false);
+      }
+    });
+  };
+
+  const openOwnerPopup = () => {
+    setFromEndpoint('OWNER_NON_TUNAI');
+    setToEndpoint(activeChannelIds[0]);
+    setActionPopup({ kind: 'owner' });
+  };
+
+  const handleRequestAmbilTunai = () => {
+    if (props.isSaving) return;
+    if (!props.onSimpanAmbilTunaiOwner) {
+      return props.showToast('Fitur ambil tunai belum terhubung!');
+    }
+    if (ambilNominalNum <= 0) {
+      return props.showToast('Nominal ambil tunai harus lebih dari 0!');
+    }
+    if (props.kasirRole === 'owner' && !resolvedOwnerTargetKasir) {
+      return props.showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.');
+    }
+    setPinModalMode('ambil');
+  };
+
+  const executePindahSaldo = () => {
+    props.onSimpanPindahSaldo?.({
+      fromId: fromEndpoint,
+      toId: toEndpoint,
+      nominal: pindahNominalNum,
+      adminPindah: pindahAdminNum,
+      keterangan: pindahNote,
+      targetKasirId: props.kasirRole === 'owner' ? resolvedOwnerTargetKasir : undefined,
+      onSuccess: () => {
+        setPindahNominal('');
+        setPindahAdmin('');
+        setPindahNote('');
+        setActionPopup(null);
+      }
+    });
+  };
+
+  const handleConfirmedPinAction = () => {
+    const mode = pinModalMode;
+    setPinModalMode(null);
+    if (mode === 'ambil') {
+      props.onSimpanAmbilTunaiOwner?.({
+        nominal: ambilNominalNum,
+        keterangan: ambilNote,
+        targetKasirId: props.kasirRole === 'owner' ? resolvedOwnerTargetKasir : undefined,
+        onSuccess: () => {
+          setAmbilNominal('');
+          setAmbilNote('');
+          setActionPopup(null);
+        }
+      });
+    } else if (mode === 'pindah_owner') {
+      executePindahSaldo();
+    }
+  };
+
+  const srcMeta = getEndpointMeta(fromEndpoint);
+  const dstMeta = getEndpointMeta(toEndpoint);
+  const totalOutFromSource = pindahNominalNum + pindahAdminNum;
+  const isSourceInsufficient = pindahNominalNum > 0 && totalOutFromSource > srcMeta.balance;
+  const canSwapEndpoints =
+    fromEndpoint !== 'LACI' &&
+    fromEndpoint !== 'OWNER_NON_TUNAI' &&
+    fromEndpoint !== 'UMUM' &&
+    toEndpoint !== 'UMUM';
+
+  // Daftar akun kasir (kecuali Owner, karena Owner tidak membuat transaksi)
+  const kasirOptions = useMemo(() => {
+    const list = props.kasirList || {};
+    return Object.entries(list)
+      .filter(([uname, acct]: [string, any]) => uname !== 'owner' && acct?.role !== 'owner')
+      .map(([uname, acct]: [string, any]) => ({
+        username: uname,
+        name: acct?.name || uname
+      }));
+  }, [props.kasirList]);
+
+  const [ownerTargetKasir, setOwnerTargetKasir] = useState<string>('');
+
+  useEffect(() => {
+    if (props.kasirRole !== 'owner') return;
+    if (props.filterKasir && props.filterKasir !== 'Semua' && props.filterKasir !== 'owner') {
+      setOwnerTargetKasir(props.filterKasir);
+    } else if (ownerTargetKasir && !kasirOptions.some(k => k.username === ownerTargetKasir)) {
+      setOwnerTargetKasir('');
+    }
+  }, [props.kasirRole, props.filterKasir, kasirOptions, ownerTargetKasir]);
+
+  const resolvedOwnerTargetKasir =
+    props.kasirRole !== 'owner'
+      ? ''
+      : (props.filterKasir && props.filterKasir !== 'Semua' && props.filterKasir !== 'owner'
+          ? props.filterKasir
+          : ownerTargetKasir);
+
+  const needsKasirSelection = props.kasirRole === 'owner' && !resolvedOwnerTargetKasir;
+
+  const getKasirDisplayLabel = (uname: string) =>
+    kasirOptions.find(k => k.username === uname)?.name || uname;
+
+  const renderKasirFilterBar = (compact = false) => {
+    if (props.kasirRole !== 'owner' || !props.setFilterKasir) return null;
+    const isAllKasir = !props.filterKasir || props.filterKasir === 'Semua';
+
+    return (
+      <div
+        className={cn(
+          "rounded-2xl border bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2.5",
+          compact ? "px-3 py-1.5" : "p-3 shadow-sm"
+        )}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 text-xs">
+            <i className="fa-solid fa-user-check"></i>
+          </div>
+          <div className="min-w-0">
+            <span className="text-[10px] font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider block leading-tight">
+              Filter Kasir
+            </span>
+            {!compact && (
+              <span className="text-[8px] font-bold text-slate-400 block truncate">
+                {isAllKasir ? 'Menampilkan gabungan seluruh kasir' : `Saldo milik ${getKasirDisplayLabel(props.filterKasir || '')}`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <select
+          value={props.filterKasir || 'Semua'}
+          onChange={e => props.setFilterKasir?.(e.target.value)}
+          className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-[10px] font-black text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 cursor-pointer max-w-[180px]"
+        >
+          <option value="Semua">Semua Kasir</option>
+          {kasirOptions.map(k => (
+            <option key={k.username} value={k.username}>
+              {k.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  };
+
+  const renderTargetKasirSelectorBox = () => {
+    if (props.kasirRole !== 'owner') return null;
+
+    const filterIsSpecific =
+      props.filterKasir && props.filterKasir !== 'Semua' && props.filterKasir !== 'owner';
+
+    if (filterIsSpecific) {
+      return (
+        <div className="p-2.5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-2 text-[10px]">
+          <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold">
+            <i className="fa-solid fa-user-tag shrink-0"></i>
+            <span>Dicatat atas nama kasir:</span>
+          </div>
+          <span className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-black uppercase tracking-wider">
+            {getKasirDisplayLabel(resolvedOwnerTargetKasir)}
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={cn(
+          "p-3 rounded-xl border space-y-2",
+          resolvedOwnerTargetKasir
+            ? "bg-blue-50/80 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800"
+            : "bg-amber-50/90 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700"
+        )}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[9px] font-black uppercase tracking-widest text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+            <i className={cn("fa-solid", resolvedOwnerTargetKasir ? "fa-user-check text-blue-600" : "fa-triangle-exclamation text-amber-600")}></i>
+            PILIH NAMA KASIR TUJUAN (WAJIB)
+          </label>
+          <span className="text-[8px] font-bold text-slate-500 dark:text-slate-400">
+            Owner tidak membuat transaksi
+          </span>
+        </div>
+
+        {kasirOptions.length === 0 ? (
+          <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+            Belum ada akun kasir terdaftar di toko ini. Tambahkan kasir terlebih dahulu di menu Akun.
+          </p>
+        ) : (
+          <select
+            value={ownerTargetKasir}
+            onChange={e => setOwnerTargetKasir(e.target.value)}
+            className="form-input-modern w-full text-xs font-black"
+          >
+            <option value="">-- Pilih Nama Kasir Penerima --</option>
+            {kasirOptions.map(k => (
+              <option key={k.username} value={k.username}>
+                {k.name} (@{k.username})
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    );
+  };
+
+  const handleSubmitLegacyIsiSaldo = () => {
+    if (props.isSaving) return;
+    if (props.kasirRole === 'owner') {
+      if (!props.isiJenis) {
+        return props.showToast('Pilih jenis saldo!');
+      }
+      if (parseNominal(props.isiNominal) <= 0) {
+        return props.showToast('Nominal tidak valid!');
+      }
+      if (!resolvedOwnerTargetKasir) {
+        return props.showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.');
+      }
+      props.handleSimpanIsiSaldo(false, {
+        jenis: props.isiJenis as 'Saldo Bank' | 'Modal Tunai Kasir',
+        nominal: parseNominal(props.isiNominal),
+        keterangan: props.isiKeterangan,
+        targetKasirId: resolvedOwnerTargetKasir,
+        isLegacyFlow: true
+      });
+      return;
+    }
+    props.handleSimpanIsiSaldo();
+  };
+  handleSubmitLegacyRef.current = handleSubmitLegacyIsiSaldo;
+
+  const handleSubmitWalletTopup = () => {
+    if (props.isSaving) return;
+    if (topupNominalNum <= 0) {
+      return props.showToast('Nominal tambah saldo harus lebih dari 0!');
+    }
+    if (props.kasirRole === 'owner' && !resolvedOwnerTargetKasir) {
+      return props.showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.');
+    }
+    props.handleSimpanIsiSaldo(false, {
+      jenis: topupTarget === 'MODAL_TUNAI' ? 'Modal Tunai Kasir' : 'Saldo Bank',
+      channelId: topupTarget === 'MODAL_TUNAI' ? undefined : topupTarget,
+      nominal: topupNominalNum,
+      keterangan: topupNote,
+      targetKasirId: props.kasirRole === 'owner' ? resolvedOwnerTargetKasir : undefined,
+      isSaldoAwal: false,
+      onSuccess: () => {
+        setTopupNominal('');
+        setTopupNote('');
+        setActionPopup(null);
+      }
+    });
+  };
+
+  const handleSubmitPindahSaldo = () => {
+    if (props.isSaving) return;
+    if (!props.onSimpanPindahSaldo) {
+      return props.showToast('Fitur pindah saldo belum terhubung!');
+    }
+    if (fromEndpoint === toEndpoint) {
+      return props.showToast('Dompet asal dan tujuan tidak boleh sama!');
+    }
+    if (pindahNominalNum <= 0) {
+      return props.showToast('Nominal pindah harus lebih dari 0!');
+    }
+    if (props.kasirRole === 'owner' && !resolvedOwnerTargetKasir) {
+      return props.showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.');
+    }
+    if (fromEndpoint === 'OWNER_NON_TUNAI') {
+      setPinModalMode('pindah_owner');
+      return;
+    }
+    executePindahSaldo();
+  };
+
+  const hasAnySaldoAwalToday = useMemo(() => {
+    return (
+      activeChannelIds.some(id => (walletBalances.channels[id]?.saldoAwal || 0) > 0) ||
+      walletBalances.laciKasir.modalTunaiMasuk > 0
+    );
+  }, [activeChannelIds, walletBalances]);
+
+  const renderWalletCards = () => {
+    const showUmumCard =
+      walletBalances.umum.saldoAkhir !== 0 || walletBalances.umum.mutations.length > 0;
+    const formatNoRp = (val: number) => formatRupiah(val).replace(/^Rp\s*/i, '');
+
+    return (
+      <div className="space-y-1.5 sm:space-y-2">
+        {/* Posisi A: Tombol Cepat Input Saldo Awal (1 klik untuk semua aplikasi & laci) */}
+        <button
+          type="button"
+          onClick={openSaldoAwalPopup}
+          className="w-full rounded-2xl border border-indigo-200 dark:border-indigo-800/70 bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 dark:from-indigo-950/50 dark:via-blue-950/40 dark:to-indigo-950/50 px-3 py-2.5 flex items-center justify-between gap-2.5 text-left shadow-xs hover:border-indigo-400 transition-all active:scale-[0.99] cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 text-xs shadow-xs">
+              <i className="fa-solid fa-sun"></i>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[13px] sm:text-sm font-black uppercase tracking-wide text-indigo-950 dark:text-indigo-100 leading-none">
+                  Input Saldo Awal
+                </span>
+                {hasAnySaldoAwalToday ? (
+                  <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                    ✓ Sudah Ada
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase bg-indigo-100 text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-300">
+                    Awal Shift
+                  </span>
+                )}
+              </div>
+              <p className="text-[9px] font-bold text-slate-600 dark:text-slate-300 truncate mt-1">
+                Isi saldo awal semua aplikasi & laci sekaligus
+              </p>
+            </div>
+          </div>
+          <span className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider shrink-0 flex items-center gap-1.5 shadow-sm">
+            <i className="fa-solid fa-plus text-[10px]"></i> Isi
+          </span>
+        </button>
+
+        {/* Ringkasan Gabungan: Total Aset Bank & Laci Kasir */}
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+          <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 sm:p-3 text-white shadow-md shadow-blue-600/15 relative overflow-hidden">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <span className="text-[9px] font-black uppercase tracking-wider text-blue-100 truncate">
+                Aset Bank
+              </span>
+              <i className="fa-solid fa-building-columns text-xs text-white/70 shrink-0"></i>
+            </div>
+            <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
+              {formatRupiah(walletBalances.totalAsetBank)}
+            </p>
+            <p className="text-[8.5px] font-bold text-blue-100/85 mt-1 truncate">
+              Semua aplikasi
+            </p>
+          </div>
+
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setSelectedInspectWallet('LACI');
+              setShowInspectDrawer(true);
+            }}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setSelectedInspectWallet('LACI');
+                setShowInspectDrawer(true);
+              }
+            }}
+            className={cn(
+              "rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-2.5 sm:p-3 text-white shadow-md shadow-emerald-600/15 text-left transition-all relative overflow-hidden cursor-pointer",
+              selectedInspectWallet === 'LACI' && "ring-2 ring-emerald-300"
+            )}
+          >
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <span className="text-[9px] font-black uppercase tracking-wider text-emerald-100 truncate">
+                Laci Kasir
+              </span>
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  openLaciPopup('modal');
+                }}
+                title="Kelola Modal Laci / Setor ke Aplikasi / Ambil Tunai Owner"
+                className="w-7 h-7 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+              >
+                <i className="fa-solid fa-pen text-[10px]"></i>
+              </button>
+            </div>
+            <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
+              {formatRupiah(walletBalances.laciKasir.saldoAkhir)}
+            </p>
+            <p className="text-[8.5px] font-bold text-emerald-100/90 mt-1 truncate">
+              {walletBalances.laciKasir.ambilTunaiOwner > 0
+                ? `Diambil: ${formatRupiah(walletBalances.laciKasir.ambilTunaiOwner)}`
+                : 'Pensil: kelola laci'}
+            </p>
+          </div>
+        </div>
+
+        {/* Kartu Dompet Owner (Saldo Non Tunai: Tarik Tunai, QRIS & Admin Dalam) */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setSelectedInspectWallet('OWNER_NON_TUNAI');
+            setShowInspectDrawer(true);
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setSelectedInspectWallet('OWNER_NON_TUNAI');
+              setShowInspectDrawer(true);
+            }
+          }}
+          className={cn(
+            "w-full rounded-2xl bg-gradient-to-r from-slate-800 via-slate-900 to-zinc-900 border border-slate-700/80 p-2.5 sm:p-3 text-white shadow-md shadow-slate-900/20 text-left transition-all relative overflow-hidden cursor-pointer",
+            selectedInspectWallet === 'OWNER_NON_TUNAI' && "ring-2 ring-amber-400"
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  Dompet Owner (Saldo Non Tunai)
+                </span>
+              </div>
+              <p className="text-base sm:text-lg font-black tabular-nums leading-tight mt-1 text-white">
+                {formatRupiah(walletBalances.dompetOwner.saldoAkhir)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                openOwnerPopup();
+              }}
+              title="Pindah saldo dari Dompet Owner ke Aplikasi Kasir (Wajib PIN Owner)"
+              className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+            >
+              <i className="fa-solid fa-pen text-xs"></i>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2 border-t border-slate-700/80 text-[9px] font-bold">
+            <div className="truncate">
+              <span className="text-slate-300 block">Tarik</span>
+              <span className="font-black text-emerald-300 tabular-nums">+{formatRupiah(walletBalances.dompetOwner.tarikTunaiMasuk).replace('Rp ', '')}</span>
+            </div>
+            <div className="truncate">
+              <span className="text-slate-300 block">Non-Tunai</span>
+              <span className="font-black text-emerald-300 tabular-nums">+{formatRupiah(walletBalances.dompetOwner.nonTunaiMasuk).replace('Rp ', '')}</span>
+            </div>
+            <div className="truncate text-right">
+              <span className="text-slate-300 block">Adm Dalam</span>
+              <span className="font-black text-emerald-300 tabular-nums">+{formatRupiah(walletBalances.dompetOwner.adminDalamMasuk).replace('Rp ', '')}</span>
+            </div>
+          </div>
+          {(walletBalances.dompetOwner.pindahKeluar + walletBalances.dompetOwner.biayaAdminPindah) > 0 && (
+            <div className="mt-1.5 text-[9px] font-black text-amber-300 flex items-center justify-between">
+              <span>Dipindah ke App:</span>
+              <span className="tabular-nums">-{formatRupiah(walletBalances.dompetOwner.pindahKeluar + walletBalances.dompetOwner.biayaAdminPindah)}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Kartu Saldo Per Aplikasi (1 Baris Penuh + 4 Kolom Rincian Rapat + Tombol Pensil) */}
+        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-2.5 sm:p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="min-w-0">
+              <h3 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5 truncate">
+                <i className="fa-solid fa-wallet text-blue-600 shrink-0"></i> Saldo Per Aplikasi
+              </h3>
+              <p className="text-[8.5px] font-bold text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                Ketuk kartu: mutasi • Pensil: isi / pindah
+              </p>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800 shrink-0">
+              Dompet ON
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            {activeChannelIds.map(id => {
+              const ch = walletBalances.channels[id];
+              const style = CHANNEL_STYLES[id];
+              const isSelected = selectedInspectWallet === id;
+              const isMinus = ch.saldoAkhir < 0;
+              const totalMasuk = ch.topupMasuk + ch.pindahMasuk;
+              const totalKeluar = ch.transaksiKeluar + ch.pindahKeluar + ch.biayaAdminPindah;
+
+              return (
+                <div
+                  key={id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setSelectedInspectWallet(id);
+                    setShowInspectDrawer(true);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedInspectWallet(id);
+                      setShowInspectDrawer(true);
+                    }
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-xl sm:rounded-2xl border text-left transition-all bg-slate-50/70 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-900 cursor-pointer",
+                    isSelected ? style.ring : "border-slate-200 dark:border-slate-700"
+                  )}
+                >
+                  {/* Baris Atas: Nama Aplikasi, Saldo Besar, Tombol Pensil */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={cn("w-7 h-7 rounded-xl flex items-center justify-center shrink-0 text-[11px]", style.iconBg)}>
+                        <i className={cn("fa-solid", ch.icon)}></i>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[11px] sm:text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight block truncate leading-tight">
+                          {ch.label}
+                        </span>
+                        <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 block leading-tight">
+                          {ch.mutations.length} mutasi
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="text-right">
+                        <p
+                          className={cn(
+                            "text-sm sm:text-base font-black tabular-nums leading-none",
+                            isMinus ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white"
+                          )}
+                        >
+                          {formatRupiah(ch.saldoAkhir)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          openChannelPopup(id);
+                        }}
+                        title={`Tambah / Pindah Saldo ${ch.label}`}
+                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-400 dark:hover:bg-blue-600 dark:hover:text-white border border-blue-200/80 dark:border-blue-800 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                      >
+                        <i className="fa-solid fa-pen text-[10px]"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4 Rincian 1 Baris (Opsi 1): Awal | Masuk | Keluar | Akhir tanpa Rp */}
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60 grid grid-cols-4 gap-1 text-center">
+                    <div className="px-1 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/70 min-w-0">
+                      <span className="text-[8px] font-bold text-slate-500 dark:text-slate-400 block leading-tight">Awal</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black text-slate-700 dark:text-slate-200 tabular-nums block truncate leading-tight mt-0.5">
+                        {formatNoRp(ch.saldoAwal)}
+                      </span>
+                    </div>
+                    <div className="px-1 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/70 min-w-0">
+                      <span className="text-[8px] font-bold text-slate-500 dark:text-slate-400 block leading-tight">Masuk</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black text-emerald-600 dark:text-emerald-400 tabular-nums block truncate leading-tight mt-0.5">
+                        {totalMasuk > 0 ? `+${formatNoRp(totalMasuk)}` : '0'}
+                      </span>
+                    </div>
+                    <div className="px-1 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/70 min-w-0">
+                      <span className="text-[8px] font-bold text-slate-500 dark:text-slate-400 block leading-tight">Keluar</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black text-rose-600 dark:text-rose-400 tabular-nums block truncate leading-tight mt-0.5">
+                        {totalKeluar > 0 ? `-${formatNoRp(totalKeluar)}` : '0'}
+                      </span>
+                    </div>
+                    <div className="px-1 py-0.5 rounded-lg bg-blue-50/80 dark:bg-blue-950/35 min-w-0">
+                      <span className="text-[8px] font-black text-slate-700 dark:text-slate-200 block leading-tight">Akhir</span>
+                      <span className={cn("text-[9.5px] sm:text-[10.5px] font-black tabular-nums block truncate leading-tight mt-0.5", isMinus ? "text-rose-600 dark:text-rose-400" : "text-blue-700 dark:text-blue-300")}>
+                        {formatNoRp(ch.saldoAkhir)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {showUmumCard && (() => {
+              const u = walletBalances.umum;
+              const totalMasuk = u.topupMasuk + u.pindahMasuk;
+              const totalKeluar = u.transaksiKeluar + u.pindahKeluar + u.biayaAdminPindah;
+              return (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setSelectedInspectWallet('UMUM');
+                    setShowInspectDrawer(true);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedInspectWallet('UMUM');
+                      setShowInspectDrawer(true);
+                    }
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-xl sm:rounded-2xl border text-left transition-all bg-slate-50/70 dark:bg-slate-900/50 cursor-pointer",
+                    selectedInspectWallet === 'UMUM' ? CHANNEL_STYLES.UMUM.ring : "border-slate-200 dark:border-slate-700"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={cn("w-7 h-7 rounded-xl flex items-center justify-center shrink-0 text-[11px]", CHANNEL_STYLES.UMUM.iconBg)}>
+                        <i className="fa-solid fa-piggy-bank"></i>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[11px] sm:text-xs font-black text-slate-800 dark:text-slate-100 uppercase block truncate leading-tight">
+                          Saldo Umum
+                        </span>
+                        <span className="text-[8px] font-bold text-slate-400 block truncate leading-tight">
+                          Tanpa label aplikasi
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-sm font-black tabular-nums text-slate-900 dark:text-white shrink-0">
+                      {formatRupiah(u.saldoAkhir)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60 grid grid-cols-4 gap-1 text-center">
+                    <div className="px-1 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/70 min-w-0">
+                      <span className="text-[8px] font-bold text-slate-500 block leading-tight">Awal</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black tabular-nums text-slate-700 dark:text-slate-200 block truncate leading-tight mt-0.5">
+                        {formatNoRp(u.saldoAwal)}
+                      </span>
+                    </div>
+                    <div className="px-1 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/70 min-w-0">
+                      <span className="text-[8px] font-bold text-slate-500 block leading-tight">Masuk</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black tabular-nums text-emerald-600 block truncate leading-tight mt-0.5">
+                        {totalMasuk > 0 ? `+${formatNoRp(totalMasuk)}` : '0'}
+                      </span>
+                    </div>
+                    <div className="px-1 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/70 min-w-0">
+                      <span className="text-[8px] font-bold text-slate-500 block leading-tight">Keluar</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black tabular-nums text-rose-600 block truncate leading-tight mt-0.5">
+                        {totalKeluar > 0 ? `-${formatNoRp(totalKeluar)}` : '0'}
+                      </span>
+                    </div>
+                    <div className="px-1 py-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-700/60 min-w-0">
+                      <span className="text-[8px] font-black text-slate-700 dark:text-slate-200 block leading-tight">Akhir</span>
+                      <span className="text-[9.5px] sm:text-[10.5px] font-black tabular-nums text-slate-900 dark:text-white block truncate leading-tight mt-0.5">
+                        {formatNoRp(u.saldoAkhir)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderActionPopupModal = () => {
+    if (!actionPopup) return null;
+    const quickAmounts = [100000, 500000, 1000000, 2000000];
+
+    const renderPindahFormSection = (fixedSource?: 'LACI' | 'OWNER_NON_TUNAI') => (
+      <div className="space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-end">
+          <div className="sm:col-span-5">
+            <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+              DARI DOMPET ASAL
+            </label>
+            {fixedSource ? (
+              <div className="form-input-modern w-full text-xs font-black bg-slate-100 dark:bg-slate-900 flex items-center justify-between">
+                <span className="truncate">{srcMeta.label}</span>
+                <span className="text-[10px] text-slate-500 ml-1 shrink-0">{formatRupiah(srcMeta.balance)}</span>
+              </div>
+            ) : (
+              <select
+                value={fromEndpoint}
+                onChange={e => {
+                  const nextFrom = e.target.value as WalletEndpointId;
+                  setFromEndpoint(nextFrom);
+                  if (nextFrom === toEndpoint) {
+                    const alt = activeChannelIds.find(id => id !== nextFrom) || activeChannelIds[0];
+                    setToEndpoint(alt);
+                  }
+                }}
+                className="form-input-modern w-full text-xs font-black"
+              >
+                {activeChannelIds.map(id => (
+                  <option key={id} value={id}>
+                    {walletBalances.channels[id].label} ({formatRupiah(walletBalances.channels[id].saldoAkhir)})
+                  </option>
+                ))}
+                <option value="LACI">
+                  Laci Kasir / Tunai ({formatRupiah(walletBalances.laciKasir.saldoAkhir)})
+                </option>
+                <option value="OWNER_NON_TUNAI">
+                  Dompet Owner / Non Tunai ({formatRupiah(walletBalances.dompetOwner.saldoAkhir)}) — PIN
+                </option>
+                {(walletBalances.umum.saldoAkhir !== 0 || fromEndpoint === 'UMUM') && (
+                  <option value="UMUM">
+                    Saldo Umum ({formatRupiah(walletBalances.umum.saldoAkhir)})
+                  </option>
+                )}
+              </select>
+            )}
+          </div>
+
+          {!fixedSource && (
+            <div className="sm:col-span-1 flex justify-center">
+              <button
+                type="button"
+                disabled={!canSwapEndpoints}
+                onClick={() => {
+                  if (!canSwapEndpoints) return;
+                  const oldFrom = fromEndpoint as TransferSystemId;
+                  const oldTo = toEndpoint as TransferSystemId;
+                  setFromEndpoint(oldTo);
+                  setToEndpoint(oldFrom);
+                }}
+                title={canSwapEndpoints ? 'Tukar posisi asal & tujuan' : 'Setor Tunai / Dompet Owner hanya bisa ke Aplikasi'}
+                className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-600 flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer"
+              >
+                <i className="fa-solid fa-right-left text-[11px]"></i>
+              </button>
+            </div>
+          )}
+
+          <div className={fixedSource ? "sm:col-span-6" : "sm:col-span-5"}>
+            <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+              KE DOMPET TUJUAN
+            </label>
+            <select
+              value={toEndpoint}
+              onChange={e => setToEndpoint(e.target.value as WalletChannelKey)}
+              className="form-input-modern w-full text-xs font-black"
+            >
+              {activeChannelIds
+                .filter(id => id !== fromEndpoint)
+                .map(id => (
+                  <option key={id} value={id}>
+                    {walletBalances.channels[id].label} ({formatRupiah(walletBalances.channels[id].saldoAkhir)})
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+
+        {fromEndpoint === 'LACI' && (
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-[10px] font-bold text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
+            <i className="fa-solid fa-money-bill-transfer mt-0.5 shrink-0"></i>
+            <span>
+              <strong>Setor Tunai Laci → Aplikasi:</strong> Laci Kasir berkurang &amp; {dstMeta.label} bertambah.
+            </span>
+          </div>
+        )}
+
+        {fromEndpoint === 'OWNER_NON_TUNAI' && (
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[10px] font-bold text-amber-800 dark:text-amber-200 flex items-start gap-2">
+            <i className="fa-solid fa-shield-halved mt-0.5 shrink-0 text-amber-600"></i>
+            <span>
+              <strong>Wajib PIN Owner:</strong> Memindahkan dana penampung Owner ke {dstMeta.label}.
+            </span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+              NOMINAL PINDAH (RP)
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="0"
+              value={pindahNominal}
+              onChange={e => setPindahNominal(formatInputRupiah(e.target.value))}
+              className="form-input-modern w-full text-base font-black text-indigo-700 dark:text-indigo-300 tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+              BIAYA ADMIN (OPSIONAL)
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="0"
+              value={pindahAdmin}
+              onChange={e => setPindahAdmin(formatInputRupiah(e.target.value))}
+              className="form-input-modern w-full text-base font-black text-slate-700 dark:text-slate-200 tabular-nums"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {quickAmounts.map(amt => (
+            <button
+              key={amt}
+              type="button"
+              onClick={() => setPindahNominal(formatInputRupiah(String(amt)))}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 dark:bg-slate-900 dark:text-slate-300 text-[9px] font-black border border-slate-200 dark:border-slate-700 cursor-pointer"
+            >
+              {amt >= 1000000 ? `${amt / 1000000} Jt` : `${amt / 1000} Rb`}
+            </button>
+          ))}
+          {pindahNominal && (
+            <button
+              type="button"
+              onClick={() => {
+                setPindahNominal('');
+                setPindahAdmin('');
+              }}
+              className="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 text-[9px] font-black cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+            CATATAN (OPSIONAL)
+          </label>
+          <input
+            type="text"
+            placeholder="Contoh: Isi stok Order Kuota"
+            value={pindahNote}
+            onChange={e => setPindahNote(e.target.value)}
+            className="form-input-modern w-full text-xs"
+          />
+        </div>
+
+        {isSourceInsufficient && (
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-[10px] font-bold text-amber-800 dark:text-amber-200 flex items-start gap-2">
+            <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+            <span>
+              Saldo <strong>{srcMeta.label}</strong> ({formatRupiah(srcMeta.balance)}) lebih kecil dari total keluar ({formatRupiah(totalOutFromSource)}).
+            </span>
+          </div>
+        )}
+
+        {pindahNominalNum > 0 && (
+          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 space-y-1 text-[11px]">
+            <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+              <span>Simulasi Double-Entry</span>
+              <span>Laba/Omzet: Tetap</span>
+            </div>
+            <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+              <span className="truncate pr-2">Keluar {srcMeta.label}:</span>
+              <span className="text-rose-600 dark:text-rose-400 font-black">
+                {formatRupiah(srcMeta.balance)} → {formatRupiah(srcMeta.balance - totalOutFromSource)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+              <span className="truncate pr-2">Masuk {dstMeta.label}:</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-black">
+                {formatRupiah(dstMeta.balance)} → {formatRupiah(dstMeta.balance + pindahNominalNum)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {renderTargetKasirSelectorBox()}
+
+        <button
+          type="button"
+          onClick={handleSubmitPindahSaldo}
+          disabled={props.isSaving || pindahNominalNum <= 0 || fromEndpoint === toEndpoint || needsKasirSelection}
+          className={cn(
+            "w-full text-white text-xs font-black py-3.5 rounded-xl shadow-md transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
+            fromEndpoint === 'OWNER_NON_TUNAI'
+              ? "bg-amber-600 hover:bg-amber-700 shadow-amber-600/20"
+              : "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/20"
+          )}
+        >
+          {props.isSaving ? (
+            <i className="fa-solid fa-circle-notch fa-spin"></i>
+          ) : (
+            <i className={cn("fa-solid", fromEndpoint === 'OWNER_NON_TUNAI' ? "fa-shield-halved" : "fa-right-left")}></i>
+          )}
+          {props.isSaving
+            ? 'MEMPROSES...'
+            : fromEndpoint === 'OWNER_NON_TUNAI'
+              ? 'VERIFIKASI PIN & PINDAH DARI OWNER'
+              : 'PROSES PINDAH SALDO'}
+        </button>
+      </div>
+    );
+
+    const renderTopupFormSection = (isLaciModalOnly: boolean) => {
+      const targetBal = isLaciModalOnly
+        ? walletBalances.laciKasir.saldoAkhir
+        : walletBalances.channels[topupTarget === 'MODAL_TUNAI' ? activeChannelIds[0] : topupTarget]?.saldoAkhir || 0;
+      const targetLbl = isLaciModalOnly
+        ? 'Laci Kasir (Modal Tunai)'
+        : walletBalances.channels[topupTarget === 'MODAL_TUNAI' ? activeChannelIds[0] : topupTarget]?.label || '';
+
+      return (
+        <div className="space-y-3.5">
+          <div>
+            <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+              {isLaciModalOnly ? 'NOMINAL MODAL TUNAI (RP)' : 'NOMINAL TAMBAH SALDO (RP)'}
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="0"
+              value={topupNominal}
+              onChange={e => setTopupNominal(formatInputRupiah(e.target.value))}
+              className="form-input-modern w-full text-lg font-black text-blue-700 dark:text-blue-300 tabular-nums"
+            />
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {quickAmounts.map(amt => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setTopupNominal(formatInputRupiah(String(amt)))}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-900 dark:text-slate-300 text-[9px] font-black border border-slate-200 dark:border-slate-700 cursor-pointer"
+                >
+                  {amt >= 1000000 ? `${amt / 1000000} Jt` : `${amt / 1000} Rb`}
+                </button>
+              ))}
+              {topupNominal && (
+                <button
+                  type="button"
+                  onClick={() => setTopupNominal('')}
+                  className="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 text-[9px] font-black cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+              CATATAN (OPSIONAL)
+            </label>
+            <input
+              type="text"
+              placeholder={isLaciModalOnly ? 'Contoh: Tambah uang kembalian' : 'Contoh: Deposit dari Owner'}
+              value={topupNote}
+              onChange={e => setTopupNote(e.target.value)}
+              className="form-input-modern w-full text-xs"
+            />
+          </div>
+
+          {topupNominalNum > 0 && (
+            <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 space-y-1">
+              <div className="text-[9px] font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                Simulasi Setelah Simpan ({targetLbl})
+              </div>
+              <div className="flex items-center justify-between text-xs font-black text-slate-800 dark:text-slate-100 tabular-nums">
+                <span>{formatRupiah(targetBal)}</span>
+                <i className="fa-solid fa-arrow-right text-[10px] text-blue-500"></i>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  {formatRupiah(targetBal + topupNominalNum)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {renderTargetKasirSelectorBox()}
+
+          <button
+            type="button"
+            onClick={handleSubmitWalletTopup}
+            disabled={props.isSaving || topupNominalNum <= 0 || needsKasirSelection}
+            className={cn(
+              "w-full text-white text-xs font-black py-3.5 rounded-xl shadow-md transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
+              isLaciModalOnly
+                ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20"
+                : "bg-blue-600 hover:bg-blue-700 shadow-blue-600/20"
+            )}
+          >
+            {props.isSaving ? (
+              <i className="fa-solid fa-circle-notch fa-spin"></i>
+            ) : (
+              <i className="fa-solid fa-cloud-arrow-up"></i>
+            )}
+            {props.isSaving ? 'MEMPROSES...' : isLaciModalOnly ? 'SIMPAN MODAL TUNAI LACI' : 'SIMPAN SALDO'}
+          </button>
+        </div>
+      );
+    };
+
+    const renderAmbilOwnerSection = () => (
+      <div className="space-y-3.5">
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60">
+            <div className="text-[9px] font-black text-emerald-700 dark:text-emerald-300 uppercase">Sisa Laci Kasir</div>
+            <div className="text-sm font-black text-emerald-900 dark:text-white tabular-nums mt-0.5">
+              {formatRupiah(walletBalances.laciKasir.saldoAkhir)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
+            <div className="text-[9px] font-black text-amber-700 dark:text-amber-300 uppercase">Diambil Hari Ini</div>
+            <div className="text-sm font-black text-amber-900 dark:text-white tabular-nums mt-0.5">
+              {formatRupiah(walletBalances.laciKasir.ambilTunaiOwner)}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 text-[10px] font-bold text-amber-800 dark:text-amber-200 flex items-start gap-2">
+          <i className="fa-solid fa-shield-halved mt-0.5 shrink-0 text-amber-600"></i>
+          <span>Memerlukan verifikasi <strong>PIN Owner</strong>. Memotong uang fisik Laci tanpa ubah omzet/laba.</span>
+        </div>
+
+        <div>
+          <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+            NOMINAL TUNAI DIAMBIL OWNER (RP)
+          </label>
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="0"
+            value={ambilNominal}
+            onChange={e => setAmbilNominal(formatInputRupiah(e.target.value))}
+            className="form-input-modern w-full text-lg font-black text-amber-700 dark:text-amber-300 tabular-nums"
+          />
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {quickAmounts.map(amt => (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => setAmbilNominal(formatInputRupiah(String(amt)))}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-700 dark:bg-slate-900 dark:text-slate-300 text-[9px] font-black border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                {amt >= 1000000 ? `${amt / 1000000} Jt` : `${amt / 1000} Rb`}
+              </button>
+            ))}
+            {walletBalances.laciKasir.saldoAkhir > 0 && (
+              <button
+                type="button"
+                onClick={() => setAmbilNominal(formatInputRupiah(String(walletBalances.laciKasir.saldoAkhir)))}
+                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[9px] font-black border border-emerald-200 dark:border-emerald-800 cursor-pointer"
+              >
+                Semua Laci
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+            CATATAN (OPSIONAL)
+          </label>
+          <input
+            type="text"
+            placeholder="Contoh: Setoran tunai siang oleh Owner"
+            value={ambilNote}
+            onChange={e => setAmbilNote(e.target.value)}
+            className="form-input-modern w-full text-xs"
+          />
+        </div>
+
+        {ambilNominalNum > walletBalances.laciKasir.saldoAkhir && (
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-[10px] font-bold text-amber-800 dark:text-amber-200 flex items-start gap-2">
+            <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+            <span>Nominal melebihi sisa Laci Kasir saat ini ({formatRupiah(walletBalances.laciKasir.saldoAkhir)}).</span>
+          </div>
+        )}
+
+        {renderTargetKasirSelectorBox()}
+
+        <button
+          type="button"
+          onClick={handleRequestAmbilTunai}
+          disabled={props.isSaving || ambilNominalNum <= 0 || needsKasirSelection}
+          className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-black py-3.5 rounded-xl shadow-md shadow-amber-600/20 transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        >
+          {props.isSaving ? (
+            <i className="fa-solid fa-circle-notch fa-spin"></i>
+          ) : (
+            <i className="fa-solid fa-shield-halved"></i>
+          )}
+          {props.isSaving ? 'MEMPROSES...' : 'VERIFIKASI PIN & AMBIL TUNAI'}
+        </button>
+
+        {walletBalances.laciKasir.ambilOwnerMutations.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-1.5 max-h-32 overflow-y-auto">
+            <div className="text-[9px] font-black uppercase text-slate-500">Riwayat Ambil Hari Ini</div>
+            {[...walletBalances.laciKasir.ambilOwnerMutations]
+              .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+              .map((m, idx) => (
+                <div key={`${m.id}-${idx}`} className="flex items-center justify-between text-[10px] p-2 rounded-lg bg-amber-50/50 dark:bg-amber-950/20">
+                  <span className="font-bold text-slate-700 dark:text-slate-200 truncate pr-2">{m.label}</span>
+                  <span className="font-black text-rose-600 tabular-nums shrink-0">{formatRupiah(m.amount)}</span>
+                </div>
+              ))}
+          </div>
+        )}
+      </div>
+    );
+
+    const popupHeaderTitle =
+      actionPopup.kind === 'channel'
+        ? walletBalances.channels[actionPopup.channelId]?.label
+        : actionPopup.kind === 'laci'
+          ? 'Kelola Laci Kasir (Tunai)'
+          : 'Pindah dari Dompet Owner';
+
+    const popupHeaderBalance =
+      actionPopup.kind === 'channel'
+        ? walletBalances.channels[actionPopup.channelId]?.saldoAkhir || 0
+        : actionPopup.kind === 'laci'
+          ? walletBalances.laciKasir.saldoAkhir
+          : walletBalances.dompetOwner.saldoAkhir;
+
+    const popupHeaderBg =
+      actionPopup.kind === 'owner'
+        ? 'from-slate-800 to-slate-900'
+        : actionPopup.kind === 'laci'
+          ? 'from-emerald-600 to-teal-700'
+          : 'from-blue-600 to-indigo-700';
+
+    return (
+      <div className="fixed inset-0 z-[240] flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[90vh] flex flex-col">
+          <div className={cn("bg-gradient-to-r px-5 py-4 flex items-center justify-between text-white shrink-0", popupHeaderBg)}>
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider truncate">{popupHeaderTitle}</h3>
+              <p className="text-[11px] font-black text-white/90 tabular-nums mt-0.5">
+                Saldo Saat Ini: {formatRupiah(popupHeaderBalance)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionPopup(null)}
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <i className="fa-solid fa-xmark text-sm"></i>
+            </button>
+          </div>
+
+          {actionPopup.kind === 'channel' && (
+            <div className="p-2 bg-slate-100 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setChannelPopupTab('tambah')}
+                className={cn(
+                  "py-2 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer",
+                  channelPopupTab === 'tambah' ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 dark:text-slate-400"
+                )}
+              >
+                <i className="fa-solid fa-plus-circle"></i> Tambah Saldo
+              </button>
+              <button
+                type="button"
+                onClick={() => setChannelPopupTab('pindah')}
+                className={cn(
+                  "py-2 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer",
+                  channelPopupTab === 'pindah' ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 dark:text-slate-400"
+                )}
+              >
+                <i className="fa-solid fa-right-left"></i> Pindah Saldo
+              </button>
+            </div>
+          )}
+
+          {actionPopup.kind === 'laci' && (
+            <div className="p-2 bg-slate-100 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-700 grid grid-cols-3 gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setLaciPopupTab('modal');
+                  setTopupTarget('MODAL_TUNAI');
+                }}
+                className={cn(
+                  "py-2 px-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer",
+                  laciPopupTab === 'modal' ? "bg-emerald-600 text-white shadow-xs" : "text-slate-600 dark:text-slate-400"
+                )}
+              >
+                <i className="fa-solid fa-plus-circle"></i> Modal Tunai
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLaciPopupTab('setor');
+                  setFromEndpoint('LACI');
+                }}
+                className={cn(
+                  "py-2 px-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer",
+                  laciPopupTab === 'setor' ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 dark:text-slate-400"
+                )}
+              >
+                <i className="fa-solid fa-right-left"></i> Setor ke App
+              </button>
+              <button
+                type="button"
+                onClick={() => setLaciPopupTab('ambil')}
+                className={cn(
+                  "py-2 px-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer",
+                  laciPopupTab === 'ambil' ? "bg-amber-600 text-white shadow-xs" : "text-slate-600 dark:text-slate-400"
+                )}
+              >
+                <i className="fa-solid fa-hand-holding-dollar"></i> Ambil Owner
+              </button>
+            </div>
+          )}
+
+          <div className="p-4 overflow-y-auto">
+            {actionPopup.kind === 'channel' &&
+              (channelPopupTab === 'tambah' ? renderTopupFormSection(false) : renderPindahFormSection())}
+            {actionPopup.kind === 'laci' &&
+              (laciPopupTab === 'modal'
+                ? renderTopupFormSection(true)
+                : laciPopupTab === 'setor'
+                  ? renderPindahFormSection('LACI')
+                  : renderAmbilOwnerSection())}
+            {actionPopup.kind === 'owner' && renderPindahFormSection('OWNER_NON_TUNAI')}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSaldoAwalPopup = () => {
+    if (!showSaldoAwalPopup) return null;
+
+    const batchItemsCount =
+      activeChannelIds.filter(id => parseNominal(saldoAwalInputs[id] || '') > 0).length +
+      (parseNominal(saldoAwalInputs.LACI || '') > 0 ? 1 : 0);
+
+    const batchTotalNominal =
+      activeChannelIds.reduce((sum, id) => sum + parseNominal(saldoAwalInputs[id] || ''), 0) +
+      parseNominal(saldoAwalInputs.LACI || '');
+
+    const laciAwalTercatat = walletBalances.laciKasir.modalTunaiMasuk || 0;
+
+    return (
+      <div className="fixed inset-0 z-[240] flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[92vh] flex flex-col">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-indigo-600 to-blue-700 px-4 sm:px-5 py-3.5 flex items-center justify-between text-white shrink-0">
+            <div className="min-w-0 pr-2">
+              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider truncate flex items-center gap-1.5">
+                <i className="fa-solid fa-sun text-amber-300"></i> Input Saldo Awal
+              </h3>
+              <p className="text-[10px] font-bold text-indigo-100 truncate mt-0.5">
+                Isi yang ada saldo awalnya saja (kosongkan jika Rp 0)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSaldoAwalPopup(false)}
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <i className="fa-solid fa-xmark text-sm"></i>
+            </button>
+          </div>
+
+          {/* Body Scrollable */}
+          <div className="p-3.5 sm:p-4 overflow-y-auto space-y-3">
+            {hasAnySaldoAwalToday && (
+              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2 text-[10px] text-amber-800 dark:text-amber-200 font-bold leading-snug">
+                <i className="fa-solid fa-triangle-exclamation text-amber-600 dark:text-amber-400 mt-0.5 shrink-0"></i>
+                <span>
+                  Hari ini sudah ada Saldo Awal / Operan Shift tercatat. Isi hanya dompet yang masih Rp 0 agar tidak dobel.
+                </span>
+              </div>
+            )}
+
+            {/* Daftar Dompet Aplikasi + Laci Kasir */}
+            <div className="space-y-2">
+              {activeChannelIds.map(id => {
+                const ch = walletBalances.channels[id];
+                const style = CHANNEL_STYLES[id];
+                const awalTercatat = ch?.saldoAwal || 0;
+                const valStr = saldoAwalInputs[id] || '';
+                const valNum = parseNominal(valStr);
+
+                return (
+                  <div
+                    key={id}
+                    className={cn(
+                      "p-2.5 rounded-2xl border flex items-center justify-between gap-2 transition-all",
+                      valNum > 0
+                        ? "bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700"
+                        : "bg-slate-50/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700"
+                    )}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className={cn("w-7 h-7 rounded-xl flex items-center justify-center shrink-0 text-[11px]", style.iconBg)}>
+                        <i className={cn("fa-solid", ch.icon)}></i>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase block truncate leading-tight">
+                          {ch.label}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-[9px] font-bold block truncate mt-0.5 tabular-nums",
+                            awalTercatat > 0 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"
+                          )}
+                        >
+                          Awal: {formatRupiah(awalTercatat)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative w-[132px] sm:w-[150px] shrink-0">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 pointer-events-none">
+                        Rp
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={valStr}
+                        onChange={e =>
+                          setSaldoAwalInputs(prev => ({
+                            ...prev,
+                            [id]: formatInputRupiah(e.target.value)
+                          }))
+                        }
+                        className="w-full pl-7 pr-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Baris Laci Kasir (Tunai) */}
+              <div
+                className={cn(
+                  "p-2.5 rounded-2xl border flex items-center justify-between gap-2 transition-all",
+                  parseNominal(saldoAwalInputs.LACI || '') > 0
+                    ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700"
+                    : "bg-slate-50/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700"
+                )}
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="w-7 h-7 rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300 flex items-center justify-center shrink-0 text-[11px]">
+                    <i className="fa-solid fa-cash-register"></i>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase block truncate leading-tight">
+                      Laci Kasir
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[9px] font-bold block truncate mt-0.5 tabular-nums",
+                        laciAwalTercatat > 0 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"
+                      )}
+                    >
+                      Awal: {formatRupiah(laciAwalTercatat)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="relative w-[132px] sm:w-[150px] shrink-0">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 pointer-events-none">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={saldoAwalInputs.LACI || ''}
+                    onChange={e =>
+                      setSaldoAwalInputs(prev => ({
+                        ...prev,
+                        LACI: formatInputRupiah(e.target.value)
+                      }))
+                    }
+                    className="w-full pl-7 pr-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[9px] font-black text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-widest">
+                CATATAN (OPSIONAL)
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: Saldo awal shift pagi"
+                value={saldoAwalNote}
+                onChange={e => setSaldoAwalNote(e.target.value)}
+                className="form-input-modern w-full text-xs"
+              />
+            </div>
+
+            {renderTargetKasirSelectorBox()}
+          </div>
+
+          {/* Footer Ringkasan & Simpan */}
+          <div className="px-3.5 sm:px-4 py-3 bg-slate-50 dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-700 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-black">
+              <span className="text-slate-500 dark:text-slate-400">
+                {batchItemsCount} dompet diisi
+              </span>
+              <span className="text-indigo-700 dark:text-indigo-300 tabular-nums">
+                Total: {formatRupiah(batchTotalNominal)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleSubmitSaldoAwalBatch}
+              disabled={props.isSaving || batchItemsCount === 0 || needsKasirSelection}
+              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black py-3 rounded-xl shadow-md shadow-indigo-600/20 transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {props.isSaving ? (
+                <i className="fa-solid fa-circle-notch fa-spin"></i>
+              ) : (
+                <i className="fa-solid fa-cloud-arrow-up"></i>
+              )}
+              {props.isSaving ? 'MEMPROSES...' : 'SIMPAN SALDO AWAL'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderWalletMutationsCard = () => {
+    const isLaciSelected = selectedInspectWallet === 'LACI';
+    const isOwnerSelected = selectedInspectWallet === 'OWNER_NON_TUNAI';
+    const inspectedChannel = !isLaciSelected && !isOwnerSelected
+      ? (selectedInspectWallet === 'UMUM' ? walletBalances.umum : walletBalances.channels[selectedInspectWallet])
+      : null;
+
+    const rawMutations = isOwnerSelected
+      ? walletBalances.dompetOwner.mutations
+      : (inspectedChannel?.mutations || []);
+
+    const sortedMutations = [...rawMutations]
+      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+      .slice(0, 12);
+
+    return (
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3.5 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setShowInspectDrawer(v => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <div className="min-w-0">
+            <h4 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5 truncate">
+              <i className={cn("fa-solid", isOwnerSelected ? "fa-vault text-amber-600" : "fa-clock-rotate-left text-indigo-600")}></i>
+              {isLaciSelected
+                ? 'Rincian Arus Laci Kasir'
+                : isOwnerSelected
+                  ? 'Mutasi Dompet Owner (Saldo Non Tunai)'
+                  : `Mutasi ${inspectedChannel?.label || ''}`}
+            </h4>
+            <p className="text-[9px] font-bold text-slate-400">
+              {isLaciSelected
+                ? 'Ringkasan uang fisik masuk & keluar hari ini'
+                : `${rawMutations.length} mutasi tercatat hari ini`}
+            </p>
+          </div>
+          <i className={cn("fa-solid fa-chevron-down text-xs text-slate-400 transition-transform", showInspectDrawer && "rotate-180")}></i>
+        </button>
+
+        {showInspectDrawer && (
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/70">
+            {isLaciSelected ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 text-[10px]">
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60">
+                    <div className="text-slate-400 font-bold">Modal Awal Tunai</div>
+                    <div className="font-black text-slate-800 dark:text-white tabular-nums">+{formatRupiah(walletBalances.laciKasir.modalTunaiMasuk)}</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60">
+                    <div className="text-slate-400 font-bold">Penjualan + Admin + Voucher</div>
+                    <div className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      +{formatRupiah(
+                        walletBalances.laciKasir.penjualanDigitalTunai +
+                          walletBalances.laciKasir.penjualanAksesorisTunai +
+                          walletBalances.laciKasir.adminTunai +
+                          walletBalances.laciKasir.voucherTunai
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60">
+                    <div className="text-slate-400 font-bold">Tarik Tunai &amp; Setor App</div>
+                    <div className="font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                      -{formatRupiah(
+                        walletBalances.laciKasir.tarikTunaiKeluar +
+                          walletBalances.laciKasir.setorKeAplikasi +
+                          walletBalances.laciKasir.biayaAdminSetor
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40">
+                    <div className="text-amber-700 dark:text-amber-300 font-bold">Diambil Owner (Tunai)</div>
+                    <div className="font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                      -{formatRupiah(walletBalances.laciKasir.ambilTunaiOwner)}
+                    </div>
+                  </div>
+                </div>
+                {walletBalances.laciKasir.ambilOwnerMutations.length > 0 && (
+                  <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                    {[...walletBalances.laciKasir.ambilOwnerMutations]
+                      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+                      .map((m, idx) => {
+                        const jam = m.timestamp ? parseLocalISO(m.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+                        return (
+                          <div key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 p-2 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 text-[10px]">
+                            <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{jam} • {m.label}</span>
+                            <span className="font-black text-rose-600 dark:text-rose-400 tabular-nums shrink-0">{formatRupiah(m.amount)}</span>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            ) : sortedMutations.length === 0 ? (
+              <p className="text-center py-4 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Belum ada mutasi di dompet ini hari ini
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                {sortedMutations.map((m, idx) => {
+                  const jam = m.timestamp ? parseLocalISO(m.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+                  const isPos = m.amount >= 0;
+                  return (
+                    <div
+                      key={`${m.id}-${idx}`}
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/50 text-[10px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-black text-slate-700 dark:text-slate-200 truncate">
+                          {m.label}
+                        </div>
+                        <div className="text-[8px] font-bold text-slate-400 flex items-center gap-1.5">
+                          <span>{jam}</span>
+                          <span>•</span>
+                          <span>{m.type.replace('_', ' ')}</span>
+                          {m.adminPindah ? <span>• Adm {formatRupiah(m.adminPindah)}</span> : null}
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "font-black tabular-nums whitespace-nowrap",
+                          isPos ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                        )}
+                      >
+                        {isPos ? '+' : ''}{formatRupiah(m.amount)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderWalletModeSwitchCard = (compact = false) => {
+    if (props.kasirRole !== 'owner' || !props.onToggleWalletMode) return null;
+    const isAll = Boolean(props.isAllStoreSelected) || props.activeStoreId === 'all' || !props.activeStoreId;
+
+    return (
+      <div
+        className={cn(
+          "rounded-2xl border transition-all flex items-center justify-between gap-3",
+          walletMode
+            ? "bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70"
+            : "bg-slate-100/90 dark:bg-slate-800 border-slate-200 dark:border-slate-700",
+          compact ? "px-3.5 py-2" : "p-3.5 shadow-sm"
+        )}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className={cn(
+              "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-xs",
+              walletMode
+                ? "bg-emerald-600 text-white"
+                : "bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-300 border border-slate-200 dark:border-slate-600"
+            )}
+          >
+            <i className="fa-solid fa-wallet"></i>
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight">
+                Mode Dompet Per-Aplikasi
+              </span>
+              <span
+                className={cn(
+                  "text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider",
+                  walletMode
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-300/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                )}
+              >
+                {walletMode ? 'ON' : 'OFF'}
+              </span>
+            </div>
+            {!compact && (
+              <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                {isAll
+                  ? 'Pilih toko spesifik terlebih dahulu (bukan Semua Cabang) untuk mengubah ON/OFF.'
+                  : walletMode
+                    ? 'Aktif per toko — pisah saldo Bank UOB, DANA, Flip, Order Kuota & pindah saldo'
+                    : 'Aktifkan untuk pisahkan saldo per aplikasi & fitur pindah saldo'}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={isAll}
+          onClick={() => props.onToggleWalletMode?.(!walletMode)}
+          title={isAll ? 'Pilih toko spesifik terlebih dahulu' : walletMode ? 'Matikan Mode Dompet (OFF)' : 'Aktifkan Mode Dompet (ON)'}
+          className={cn(
+            "w-12 h-6 rounded-full p-0.5 transition-all duration-300 relative shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+            walletMode ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-600"
+          )}
+        >
+          <div
+            className={cn(
+              "w-5 h-5 bg-white rounded-full shadow-sm transition-all duration-300",
+              walletMode ? "translate-x-6" : "translate-x-0"
+            )}
+          ></div>
+        </button>
+      </div>
+    );
+  };
+
   if (props.isPc) {
+    if (walletMode) {
+      return (
+        <div className={cn("flex-grow h-full flex flex-col bg-slate-50 dark:bg-slate-900 overflow-hidden", props.active ? "flex" : "hidden")}>
+          {renderOperkanModal()}
+          <OwnerPinModal
+            open={pinModalMode !== null}
+            title="Verifikasi PIN Owner"
+            subtitle={
+              pinModalMode === 'pindah_owner'
+                ? `Pindah Dompet Owner → ${dstMeta.label}`
+                : 'Ambil Uang Tunai Laci Kasir'
+            }
+            amountPreview={pinModalMode === 'pindah_owner' ? pindahNominalNum : ambilNominalNum}
+            targetKasirLabel={props.kasirRole === 'owner' ? getKasirDisplayLabel(resolvedOwnerTargetKasir) : props.kasirName}
+            googleUid={props.googleUid}
+            kasirList={props.kasirList}
+            onClose={() => setPinModalMode(null)}
+            onVerified={handleConfirmedPinAction}
+          />
+          <div className="flex items-center justify-between gap-4 px-8 py-5 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 shadow-sm flex-shrink-0">
+            <div>
+              <h1 className="text-base font-black text-slate-800 dark:text-slate-100 tracking-wide uppercase flex items-center gap-2">
+                Kelola Aset & Dompet Aplikasi
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
+                  DOMPET AKTIF
+                </span>
+              </h1>
+              <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase mt-0.5">
+                Pantau saldo real per aplikasi, top-up dompet spesifik, dan pindah saldo antar aplikasi / laci kasir
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 flex-wrap justify-end shrink-0">
+              {renderKasirFilterBar(true)}
+              {renderWalletModeSwitchCard(true)}
+              <button
+                type="button"
+                onClick={() => props.setActiveView('view-beranda')}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <i className="fa-solid fa-arrow-left"></i> Kembali ke Beranda
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-grow p-6 lg:p-8 overflow-y-auto scrollbar-thin">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-6xl mx-auto items-start">
+              <div className="lg:col-span-7 space-y-4">
+                {hasOperkan && (
+                  <div className="rounded-3xl overflow-hidden shadow-sm">
+                    {renderOperkanBanner()}
+                  </div>
+                )}
+                {renderWalletCards()}
+              </div>
+              <div className="lg:col-span-5">
+                {renderWalletMutationsCard()}
+              </div>
+            </div>
+          </div>
+          {renderActionPopupModal()}
+          {renderSaldoAwalPopup()}
+          {renderManageOptionsModal()}
+        </div>
+      );
+    }
+
     return (
       <div className={cn("flex-grow h-full flex flex-col bg-slate-50 dark:bg-slate-900 overflow-hidden", props.active ? "flex" : "hidden")}>
         {renderOperkanModal()}
         {/* Header Breadcrumb */}
-        <div className="flex items-center justify-between px-8 py-6 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 shadow-sm flex-shrink-0">
+        <div className="flex items-center justify-between gap-4 px-8 py-6 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 shadow-sm flex-shrink-0">
           <div>
             <h1 className="text-base font-black text-slate-800 dark:text-slate-100 tracking-wide uppercase">Pengaturan Saldo & Modal</h1>
             <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase mt-0.5">Top-up saldo plafon bank, saldo aplikasi HP, atau setoran modal kasir</p>
+          </div>
+          <div className="flex items-center gap-2.5 flex-wrap justify-end shrink-0">
+            {renderKasirFilterBar(true)}
+            {renderWalletModeSwitchCard(true)}
           </div>
         </div>
 
@@ -780,10 +2740,12 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                   ></textarea>
                 </div>
 
+                {renderTargetKasirSelectorBox()}
+
                 <button 
-                  onClick={props.handleSimpanIsiSaldo} 
-                  disabled={props.isSaving}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black py-4 rounded-xl shadow-md transition-all active:scale-95 uppercase tracking-widest mt-2 flex items-center justify-center gap-2 disabled:opacity-70 disabled:scale-100"
+                  onClick={handleSubmitLegacyIsiSaldo} 
+                  disabled={props.isSaving || needsKasirSelection}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black py-4 rounded-xl shadow-md transition-all active:scale-95 uppercase tracking-widest mt-2 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100"
                   style={{ color: '#ffffff' }}
                 >
                   {props.isSaving ? (
@@ -805,6 +2767,21 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   return (
     <div className={cn("page-view hide-scrollbar bg-gray-50/50", props.active && "active")}>
       {renderOperkanModal()}
+      <OwnerPinModal
+        open={pinModalMode !== null}
+        title="Verifikasi PIN Owner"
+        subtitle={
+          pinModalMode === 'pindah_owner'
+            ? `Pindah Dompet Owner → ${dstMeta.label}`
+            : 'Ambil Uang Tunai Laci Kasir'
+        }
+        amountPreview={pinModalMode === 'pindah_owner' ? pindahNominalNum : ambilNominalNum}
+        targetKasirLabel={props.kasirRole === 'owner' ? getKasirDisplayLabel(resolvedOwnerTargetKasir) : props.kasirName}
+        googleUid={props.googleUid}
+        kasirList={props.kasirList}
+        onClose={() => setPinModalMode(null)}
+        onVerified={handleConfirmedPinAction}
+      />
       {/* HEADER TOKO IDENTIK BERANDA */}
       <GlobalHeader 
         storePhoto={props.storePhoto}
@@ -820,21 +2797,28 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
         extraBgPadding={false}
       />
 
-      <div className="mx-1.5 mb-5 mt-[-1.5rem] relative z-[40]">
+      <div className="mx-1.5 mb-2.5 mt-[-1.5rem] relative z-[40]">
         <div className="bg-gradient-to-r from-[#004A8B] to-[#0069BA] rounded-t-[1.5rem] rounded-b-[2rem] shadow-lg border-[2px] border-white p-3.5 overflow-hidden relative">
           <div className="flex items-center gap-3">
              <div className="w-10 h-10 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
                <i className="fa-solid fa-vault text-lg text-white"></i>
              </div>
              <div className="flex-1 min-w-0">
-               <p className="text-[10px] font-bold text-white mb-0.5 truncate">Atur modal & rekap harian</p>
-               <h2 className="text-base font-black text-white leading-none truncate">Pengaturan Saldo</h2>
+               <p className="text-[10px] font-bold text-white mb-0.5 truncate">
+                 {walletMode ? 'Dompet aktif • kelola per aplikasi' : 'Atur modal & rekap harian'}
+               </p>
+               <h2 className="text-base font-black text-white leading-none truncate">
+                 {walletMode ? 'Kelola Aset & Dompet' : 'Pengaturan Saldo'}
+               </h2>
              </div>
           </div>
         </div>
       </div>
 
-      <div className="px-1.5 pb-[120px] space-y-5">
+      <div className="px-1.5 pb-[110px] space-y-2">
+        {renderWalletModeSwitchCard()}
+        {renderKasirFilterBar()}
+
         {/* Banner Operan Saldo (Mobile) */}
         {hasOperkan && (
           <div className="mx-0.5">
@@ -842,6 +2826,12 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
           </div>
         )}
 
+        {walletMode ? (
+          <div className="space-y-2">
+            {renderWalletCards()}
+            {renderWalletMutationsCard()}
+          </div>
+        ) : (
         <div className="p-4 shadow-sm border border-gray-200 rounded-xl bg-white space-y-3">
 
           <h3 className="font-black text-black text-[11px] mb-3 flex items-center gap-2 uppercase tracking-tighter">
@@ -938,10 +2928,12 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
             ></textarea>
           </div>
 
+          {renderTargetKasirSelectorBox()}
+
           <button 
-            onClick={props.handleSimpanIsiSaldo} 
-            disabled={props.isSaving}
-            className="w-full bg-blue-700 text-white text-[10px] font-black py-3 rounded-lg hover:bg-blue-800 shadow-md transition-all active:scale-95 uppercase tracking-widest mt-2 flex items-center justify-center gap-2 disabled:opacity-70 disabled:scale-100"
+            onClick={handleSubmitLegacyIsiSaldo} 
+            disabled={props.isSaving || needsKasirSelection}
+            className="w-full bg-blue-700 text-white text-[10px] font-black py-3 rounded-lg hover:bg-blue-800 shadow-md transition-all active:scale-95 uppercase tracking-widest mt-2 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100"
           >
             {props.isSaving ? (
               <i className="fa-solid fa-circle-notch fa-spin"></i>
@@ -951,8 +2943,11 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
             {props.isSaving ? 'MEMPROSES...' : 'SIMPAN SALDO'}
           </button>
         </div>
+        )}
       </div>
       {/* MODAL KELOLA PILIHAN CEPAT (KHUSUS OWNER) */}
+      {renderActionPopupModal()}
+      {renderSaldoAwalPopup()}
       {renderManageOptionsModal()}
     </div>
   )

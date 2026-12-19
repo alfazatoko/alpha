@@ -123,7 +123,7 @@ export const getStoredCustomLabels = (storeId?: string): Record<string, any> => 
       }
       return { ...DEFAULT_CUSTOM_BUTTON_LABELS, ...parsed };
     }
-  } catch (e) {}
+  } catch (e) { }
   return { ...DEFAULT_CUSTOM_BUTTON_LABELS };
 };
 
@@ -195,6 +195,7 @@ export const getTransactionSystemId = (
   // Harus di-return 'OTHER' SEBELUM logika apapun di bawah ini berjalan.
   const lowerKatGuard = kat.toLowerCase();
   if (
+    lowerKatGuard.startsWith('isi ') ||
     lowerKatGuard.startsWith('isi saldo') ||
     lowerKatGuard.startsWith('isi modal') ||
     lowerKatGuard === 'modal awal' ||
@@ -388,6 +389,11 @@ export const parseTransactionDetails = (
     .replace(/\[\s*khusus\s*\]/gi, '')
     .replace(/\[\s*fee_app:\d+\s*\]/gi, '')
     .replace(/\[\s*fee_net\s*\]/gi, '')
+    .replace(/\[\s*ch:[^\]]+\]/gi, '')
+    .replace(/\[\s*pindah:[^\]]+\]/gi, '')
+    .replace(/\[\s*admin_pindah:\d+\s*\]/gi, '')
+    .replace(/\[\s*ambil_owner\s*\]/gi, '')
+    .replace(/\[\s*saldo_awal\s*\]/gi, '')
     .replace(/\[\s*sys:[^\]]+\]/gi, '')
     .replace(/\[\s*split:[^\]]+\]/gi, '')
     .trim();
@@ -642,4 +648,644 @@ export const getTransactionFinancials = (
     adminKotor,
     totalBayar
   };
+};
+
+/**
+ * Menghitung uang tunai riil yang keluar dari Laci Kasir untuk transaksi Tarik Tunai.
+ * Khusus Tarik Tunai Potong Dalam (`[ADMIN_DALAM]`): nominal (misal 505.000) sudah
+ * mencakup admin dalam (5.000), sehingga kasir hanya menyerahkan `nominal - admin` (500.000)
+ * kepada nasabah (sesuai label `(Kasih Tunai: Rp ...)` di TransactionForm).
+ */
+export const getTarikCashKeluar = (
+  tx: {
+    kategori?: string;
+    nominal?: number;
+    adminFee?: number;
+    admin_fee?: number;
+    keterangan?: string;
+  },
+  customLabels?: Record<string, any>
+): number => {
+  const nominal = Number(tx?.nominal || 0) || 0;
+  const upperKet = (tx?.keterangan || '').toUpperCase();
+  if (upperKet.includes('[ADMIN_DALAM]')) {
+    const fin = getTransactionFinancials(tx, customLabels);
+    return Math.max(0, nominal - fin.adminBersih);
+  }
+  return nominal;
+};
+
+export type WalletChannelKey = TransferSystemId | 'UMUM';
+export type WalletEndpointId = WalletChannelKey | 'LACI' | 'OWNER_NON_TUNAI';
+
+export interface WalletMutationItem {
+  id: string;
+  timestamp: string;
+  type: 'TOPUP' | 'PINDAH_MASUK' | 'PINDAH_KELUAR' | 'TRANSAKSI_JUAL' | 'TARIK_TUNAI' | 'NON_TUNAI_MASUK' | 'ADMIN_DALAM_MASUK' | 'AMBIL_OWNER';
+  label: string;
+  amount: number; // positif = menambah saldo dompet ini, negatif = mengurangi
+  adminPindah?: number;
+  kasirId?: string;
+  rawKategori?: string;
+  rawKeterangan?: string;
+}
+
+export interface WalletChannelBalance {
+  id: WalletChannelKey;
+  label: string;
+  icon: string;
+  hidden: boolean;
+  saldoAwal: number;
+  topupMasuk: number;
+  saldoAwalMasuk: number;
+  pindahMasuk: number;
+  pindahKeluar: number;
+  biayaAdminPindah: number;
+  transaksiKeluar: number;
+  saldoAkhir: number;
+  mutations: WalletMutationItem[];
+}
+
+export interface WalletBalancesResult {
+  channels: Record<TransferSystemId, WalletChannelBalance>;
+  umum: WalletChannelBalance;
+  totalAsetBank: number;
+  dompetOwner: {
+    tarikTunaiMasuk: number;
+    nonTunaiMasuk: number;
+    adminDalamMasuk: number;
+    pindahKeluar: number;
+    biayaAdminPindah: number;
+    saldoAkhir: number;
+    mutations: WalletMutationItem[];
+  };
+  laciKasir: {
+    modalTunaiMasuk: number;
+    penjualanDigitalTunai: number;
+    penjualanAksesorisTunai: number;
+    adminTunai: number;
+    voucherTunai: number;
+    tarikTunaiKeluar: number;
+    setorKeAplikasi: number;
+    biayaAdminSetor: number;
+    ambilTunaiOwner: number;
+    saldoAkhir: number;
+    ambilOwnerMutations: WalletMutationItem[];
+  };
+}
+
+/**
+ * Mengecek apakah Mode Dompet Digital Per-Aplikasi (Kelola Aset) aktif untuk toko ini.
+ * Default awal selalu OFF (false) agar alur lama tidak berubah sebelum diaktifkan Owner.
+ */
+export const isWalletModeEnabled = (
+  financialSettings?: Record<string, any> | null
+): boolean => {
+  if (!financialSettings) return false;
+  return String(financialSettings.walletModeEnabled) === 'true';
+};
+
+/**
+ * Helper internal: memetakan token nama/ID channel (dari tag [CH:...], [PINDAH:...],
+ * atau teks keterangan lama Isi Saldo Bank / Operan Saldo) ke WalletEndpointId.
+ */
+export const resolveWalletEndpoint = (
+  rawToken: string | undefined | null,
+  customLabels?: Record<string, any>
+): WalletEndpointId => {
+  const token = (rawToken || '').trim();
+  if (!token) return 'UMUM';
+  const upper = token.toUpperCase();
+
+  if (upper === 'BANK') return 'BANK';
+  if (upper === 'EWALLET') return 'ewallet';
+  if (upper === 'PPOB') return 'PPOB';
+  if (upper === 'BANK_2') return 'BANK_2';
+  if (upper === 'PPOB_2') return 'PPOB_2';
+  if (upper === 'UMUM') return 'UMUM';
+  if (upper === 'LACI' || upper === 'LACI KASIR' || upper === 'TUNAI LACI') return 'LACI';
+  if (upper === 'OWNER_NON_TUNAI' || upper === 'DOMPET OWNER') return 'OWNER_NON_TUNAI';
+
+  const labels = customLabels || getStoredCustomLabels();
+  const labelMap: { id: TransferSystemId; words: string[] }[] = [
+    {
+      id: 'BANK',
+      words: [
+        getChannelDisplayLabel('BANK', labels).toLowerCase(),
+        'bank uob',
+        'uob',
+        'transfer bank',
+        'bri',
+        'bca',
+        'bni',
+        'mandiri'
+      ]
+    },
+    {
+      id: 'ewallet',
+      words: [
+        getChannelDisplayLabel('ewallet', labels).toLowerCase(),
+        'dana',
+        'gopay',
+        'ovo',
+        'shopeepay',
+        'ewallet',
+        'e-wallet'
+      ]
+    },
+    {
+      id: 'BANK_2',
+      words: [
+        getChannelDisplayLabel('BANK_2', labels).toLowerCase(),
+        'flip'
+      ]
+    },
+    {
+      id: 'PPOB',
+      words: [
+        getChannelDisplayLabel('PPOB', labels).toLowerCase(),
+        'order kuota',
+        'orderkuota',
+        'ppob'
+      ]
+    },
+    {
+      id: 'PPOB_2',
+      words: [
+        getChannelDisplayLabel('PPOB_2', labels).toLowerCase(),
+        'sinergi pulsa',
+        'sinergi'
+      ]
+    }
+  ];
+
+  const lower = token.toLowerCase();
+  // Jangan anggap 'TAMBAH SALDOBANK' / 'SETORAN SALDO' / 'TOPUP MODAL BY OWNER' sebagai BANK spesifik
+  const cleanedLower = lower
+    .replace(/tambah\s*saldobank/gi, '')
+    .replace(/tambah\s*saldo\s*bank/gi, '')
+    .replace(/setoran\s*saldo/gi, '')
+    .replace(/topup\s*modal\s*by\s*owner/gi, '')
+    .trim();
+
+  if (!cleanedLower) return 'UMUM';
+
+  // Jika cocok tepat 1 channel secara tidak ambigu, arahkan ke channel tsb; jika >1 (misal multi-chip lama), masuk UMUM
+  const matchedIds = new Set<TransferSystemId>();
+  for (const entry of labelMap) {
+    for (const w of entry.words) {
+      const cleanWord = (w || '').trim();
+      if (!cleanWord) continue;
+      if (cleanedLower === cleanWord) {
+        return entry.id;
+      }
+      // Match whole word / boundary agar tidak salah tangkap substring
+      const escaped = cleanWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, 'i');
+      if (regex.test(cleanedLower)) {
+        matchedIds.add(entry.id);
+      }
+    }
+  }
+
+  if (matchedIds.size === 1) {
+    return Array.from(matchedIds)[0];
+  }
+
+  return 'UMUM';
+};
+
+/**
+ * Mesin Hitung Multi-Dompet Harian (Single Source of Truth untuk Kelola Aset Per-Aplikasi).
+ * Menghitung saldo real-time:
+ * - Setiap dompet aplikasi operasional (BANK, ewallet, BANK_2, PPOB, PPOB_2, + UMUM untuk data lama)
+ * - Dompet Owner (Non Tunai / Penampung: Tarik Tunai, [NON_TUNAI], [ADMIN_DALAM])
+ * - Laci Kasir (Tunai Fisik dikurangi Tarik Tunai, Setor ke Aplikasi, dan Ambil Tunai Owner)
+ *
+ * Dijamin Double-Entry Balance:
+ * - Pindah saldo antar aplikasi: Total Aset Bank tetap (selisih = 0, kecuali biaya admin pindah jika diisi > 0)
+ * - Setor Tunai Laci -> Aplikasi: Laci - (X + adm), Aplikasi +X
+ * - Ambil Tunai Owner: Laci - X, tidak mengubah Laba/Omzet maupun Aset Bank
+ */
+export const calculateWalletBalances = (
+  transactions: Array<{
+    id?: string;
+    kategori?: string;
+    nominal?: number;
+    adminFee?: number;
+    admin_fee?: number;
+    keterangan?: string;
+    timestamp?: string;
+    kasir_id?: string;
+  }> = [],
+  customLabels?: Record<string, any>,
+  options?: { voucherTunai?: number }
+): WalletBalancesResult => {
+  const labels = customLabels || getStoredCustomLabels();
+  const voucherTunai = Number(options?.voucherTunai || 0) || 0;
+
+  const createChannel = (id: WalletChannelKey, label: string, icon: string, hidden: boolean): WalletChannelBalance => ({
+    id,
+    label,
+    icon,
+    hidden,
+    saldoAwal: 0,
+    topupMasuk: 0,
+    saldoAwalMasuk: 0,
+    pindahMasuk: 0,
+    pindahKeluar: 0,
+    biayaAdminPindah: 0,
+    transaksiKeluar: 0,
+    saldoAkhir: 0,
+    mutations: []
+  });
+
+  const channels: Record<TransferSystemId, WalletChannelBalance> = {
+    BANK: createChannel('BANK', getChannelDisplayLabel('BANK', labels), 'fa-building-columns', isChannelHidden('BANK', labels)),
+    ewallet: createChannel('ewallet', getChannelDisplayLabel('ewallet', labels), 'fa-wallet', isChannelHidden('ewallet', labels)),
+    BANK_2: createChannel('BANK_2', getChannelDisplayLabel('BANK_2', labels), 'fa-arrow-right-arrow-left', isChannelHidden('BANK_2', labels)),
+    PPOB: createChannel('PPOB', getChannelDisplayLabel('PPOB', labels), 'fa-bolt', isChannelHidden('PPOB', labels)),
+    PPOB_2: createChannel('PPOB_2', getChannelDisplayLabel('PPOB_2', labels), 'fa-tower-cell', isChannelHidden('PPOB_2', labels))
+  };
+
+  const umum = createChannel('UMUM', 'Saldo Umum', 'fa-piggy-bank', false);
+
+  const getTargetWallet = (id: WalletChannelKey): WalletChannelBalance => {
+    if (id === 'UMUM') return umum;
+    return channels[id] || umum;
+  };
+
+  const dompetOwner = {
+    tarikTunaiMasuk: 0,
+    nonTunaiMasuk: 0,
+    adminDalamMasuk: 0,
+    pindahKeluar: 0,
+    biayaAdminPindah: 0,
+    saldoAkhir: 0,
+    mutations: [] as WalletMutationItem[]
+  };
+
+  const laciKasir = {
+    modalTunaiMasuk: 0,
+    penjualanDigitalTunai: 0,
+    penjualanAksesorisTunai: 0,
+    adminTunai: 0,
+    voucherTunai,
+    tarikTunaiKeluar: 0,
+    setorKeAplikasi: 0,
+    biayaAdminSetor: 0,
+    ambilTunaiOwner: 0,
+    saldoAkhir: 0,
+    ambilOwnerMutations: [] as WalletMutationItem[]
+  };
+
+  const getEndpointDisplayName = (ep: WalletEndpointId): string => {
+    if (ep === 'LACI') return 'Laci Kasir (Tunai)';
+    if (ep === 'OWNER_NON_TUNAI') return 'Dompet Owner (Non Tunai)';
+    if (ep === 'UMUM') return 'Saldo Umum';
+    return channels[ep]?.label || ep;
+  };
+
+  for (const tx of transactions) {
+    if (!tx) continue;
+    const kat = (tx.kategori || '').trim();
+    const lowerKat = kat.toLowerCase();
+    const ket = (tx.keterangan || '').trim();
+    const upperKet = ket.toUpperCase();
+    const nominal = Number(tx.nominal || 0) || 0;
+    const txId = tx.id || '';
+    const txTime = tx.timestamp || '';
+
+    // 1. Tambah Saldo Bank / Operan Shift
+    if (lowerKat === 'isi saldo bank') {
+      const chMatch = ket.match(/\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|UMUM)\s*\]/i);
+      const targetId: WalletChannelKey = chMatch
+        ? (resolveWalletEndpoint(chMatch[1], labels) as WalletChannelKey)
+        : (resolveWalletEndpoint(ket, labels) as WalletChannelKey);
+      const target = getTargetWallet(targetId === 'UMUM' ? 'UMUM' : targetId);
+      const isSaldoAwalEntry =
+        upperKet.includes('[SALDO_AWAL]') ||
+        /operan\s*saldo/i.test(ket) ||
+        /diambil\s*kembali\s*\(batal\s*operan/i.test(ket) ||
+        /saldo\s*awal/i.test(ket);
+      if (isSaldoAwalEntry) {
+        target.saldoAwal += nominal;
+      } else {
+        target.topupMasuk += nominal;
+      }
+      target.saldoAwalMasuk += nominal;
+      const cleanLabel = ket
+        .replace(/\[\s*ch:[^\]]+\]/gi, '')
+        .replace(/\[\s*saldo_awal\s*\]/gi, '')
+        .trim() || (isSaldoAwalEntry ? 'Saldo Awal' : 'Tambah Saldo');
+      target.mutations.push({
+        id: txId,
+        timestamp: txTime,
+        type: 'TOPUP',
+        label: cleanLabel,
+        amount: nominal,
+        kasirId: tx.kasir_id,
+        rawKategori: kat,
+        rawKeterangan: ket
+      });
+      continue;
+    }
+
+    // 2. Tambah Modal Tunai Laci
+    if (lowerKat === 'isi modal tunai kasir') {
+      laciKasir.modalTunaiMasuk += nominal;
+      continue;
+    }
+
+    // 3. Ambil Tunai oleh Owner (Potong Laci Kasir)
+    if (lowerKat === 'isi ambil tunai owner' || upperKet.includes('[AMBIL_OWNER]')) {
+      laciKasir.ambilTunaiOwner += nominal;
+      const cleanLabel = ket.replace(/\[\s*ambil_owner\s*\]/gi, '').trim() || 'Diambil Owner';
+      laciKasir.ambilOwnerMutations.push({
+        id: txId,
+        timestamp: txTime,
+        type: 'AMBIL_OWNER',
+        label: cleanLabel,
+        amount: -nominal,
+        kasirId: tx.kasir_id,
+        rawKategori: kat,
+        rawKeterangan: ket
+      });
+      continue;
+    }
+
+    // 4. Pindah Saldo Antar Aplikasi / Setor Laci -> Aplikasi / Dompet Owner -> Aplikasi
+    if (lowerKat === 'isi pindah saldo' || /\[\s*PINDAH:/i.test(ket)) {
+      const pindahMatch = ket.match(/\[\s*PINDAH:([A-Z0-9_]+)->([A-Z0-9_]+)\s*\]/i);
+      const adminPindahMatch = ket.match(/\[\s*ADMIN_PINDAH:(\d+)\s*\]/i);
+      const adminPindah = adminPindahMatch ? (parseInt(adminPindahMatch[1], 10) || 0) : 0;
+
+      if (pindahMatch) {
+        const srcId = resolveWalletEndpoint(pindahMatch[1], labels);
+        const dstId = resolveWalletEndpoint(pindahMatch[2], labels);
+        const srcName = getEndpointDisplayName(srcId);
+        const dstName = getEndpointDisplayName(dstId);
+
+        // Keluar dari sumber
+        if (srcId === 'LACI') {
+          laciKasir.setorKeAplikasi += nominal;
+          laciKasir.biayaAdminSetor += adminPindah;
+        } else if (srcId === 'OWNER_NON_TUNAI') {
+          dompetOwner.pindahKeluar += nominal;
+          dompetOwner.biayaAdminPindah += adminPindah;
+          dompetOwner.mutations.push({
+            id: txId,
+            timestamp: txTime,
+            type: 'PINDAH_KELUAR',
+            label: `Pindah ke ${dstName}`,
+            amount: -(nominal + adminPindah),
+            adminPindah,
+            kasirId: tx.kasir_id,
+            rawKategori: kat,
+            rawKeterangan: ket
+          });
+        } else {
+          const srcWallet = getTargetWallet(srcId);
+          srcWallet.pindahKeluar += nominal;
+          srcWallet.biayaAdminPindah += adminPindah;
+          srcWallet.mutations.push({
+            id: txId,
+            timestamp: txTime,
+            type: 'PINDAH_KELUAR',
+            label: `Pindah ke ${dstName}`,
+            amount: -(nominal + adminPindah),
+            adminPindah,
+            kasirId: tx.kasir_id,
+            rawKategori: kat,
+            rawKeterangan: ket
+          });
+        }
+
+        // Masuk ke tujuan
+        if (dstId !== 'LACI' && dstId !== 'OWNER_NON_TUNAI') {
+          const dstWallet = getTargetWallet(dstId);
+          dstWallet.pindahMasuk += nominal;
+          dstWallet.mutations.push({
+            id: txId,
+            timestamp: txTime,
+            type: 'PINDAH_MASUK',
+            label: `Terima dari ${srcName}`,
+            amount: nominal,
+            kasirId: tx.kasir_id,
+            rawKategori: kat,
+            rawKeterangan: ket
+          });
+        }
+      }
+      continue;
+    }
+
+    // 5. Abaikan kategori Isi lainnya (misal Isi Saldo Real Aplikasi, Isi Total Penjualan)
+    if (lowerKat.startsWith('isi')) {
+      continue;
+    }
+
+    // 6. Transaksi Penjualan / Layanan Konsumen
+    const isKhusus = upperKet.includes('[KHUSUS]');
+    const isNonTunai = upperKet.includes('[NON_TUNAI]');
+    const isAdminDalam = upperKet.includes('[ADMIN_DALAM]');
+    const fin = getTransactionFinancials(tx, labels);
+    const sysId = getTransactionSystemId(tx, labels);
+
+    const isDigital = isDigitalTransferTx(tx, labels);
+    const isTarik = kat === 'Tarik Tunai' || sysId === 'TARIK';
+
+    if (isDigital) {
+      const chKey: WalletChannelKey = (['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].includes(sysId))
+        ? (sysId as TransferSystemId)
+        : 'UMUM';
+      const wallet = getTargetWallet(chKey);
+      wallet.transaksiKeluar += fin.modalRiil;
+
+      const parsed = parseTransactionDetails(tx, labels);
+      wallet.mutations.push({
+        id: txId,
+        timestamp: txTime,
+        type: 'TRANSAKSI_JUAL',
+        label: parsed.baris2Sub ? `${parsed.baris2Sub}${parsed.baris3Catatan ? ` • ${parsed.baris3Catatan}` : ''}` : (parsed.baris1Judul || kat),
+        amount: -fin.modalRiil,
+        kasirId: tx.kasir_id,
+        rawKategori: kat,
+        rawKeterangan: ket
+      });
+
+      if (!isKhusus && !isNonTunai) {
+        laciKasir.penjualanDigitalTunai += fin.modalRiil;
+      }
+    } else if (kat === 'Aksesoris' || sysId === 'AKSESORIS') {
+      if (!isKhusus && !isNonTunai) {
+        laciKasir.penjualanAksesorisTunai += nominal;
+      }
+    } else if (isTarik) {
+      if (!isKhusus && !isNonTunai) {
+        const cashKeluar = getTarikCashKeluar(tx, labels);
+        laciKasir.tarikTunaiKeluar += cashKeluar;
+        // Jika TARIK + [ADMIN_DALAM], nominal (505.000) = pokok cash keluar (500.000) + admin dalam (5.000)
+        // sehingga Dompet Owner menerima pokok 500.000 + adminDalamMasuk 5.000 = 505.000, dan Laci keluar 500.000
+        dompetOwner.tarikTunaiMasuk += cashKeluar;
+        const parsed = parseTransactionDetails(tx, labels);
+        dompetOwner.mutations.push({
+          id: txId,
+          timestamp: txTime,
+          type: 'TARIK_TUNAI',
+          label: `Tarik Tunai (${parsed.layananProduk || 'Transfer'})`,
+          amount: cashKeluar,
+          kasirId: tx.kasir_id,
+          rawKategori: kat,
+          rawKeterangan: ket
+        });
+      }
+    }
+
+    // Aliran Admin Fee & Non-Tunai
+    if (!isKhusus) {
+      if (isNonTunai) {
+        const totalNonTunai = (isDigital ? fin.modalRiil : nominal) + fin.adminBersih;
+        dompetOwner.nonTunaiMasuk += totalNonTunai;
+        dompetOwner.mutations.push({
+          id: txId,
+          timestamp: txTime,
+          type: 'NON_TUNAI_MASUK',
+          label: `${kat} (Non Tunai)`,
+          amount: totalNonTunai,
+          kasirId: tx.kasir_id,
+          rawKategori: kat,
+          rawKeterangan: ket
+        });
+      } else if (isAdminDalam) {
+        dompetOwner.adminDalamMasuk += fin.adminBersih;
+        if (fin.adminBersih > 0) {
+          dompetOwner.mutations.push({
+            id: txId,
+            timestamp: txTime,
+            type: 'ADMIN_DALAM_MASUK',
+            label: `${kat} (Admin Dalam)`,
+            amount: fin.adminBersih,
+            kasirId: tx.kasir_id,
+            rawKategori: kat,
+            rawKeterangan: ket
+          });
+        }
+      } else {
+        laciKasir.adminTunai += fin.adminBersih;
+      }
+    }
+  }
+
+  // Finalisasi saldo akhir setiap dompet
+  let totalAsetBank = 0;
+  (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[]).forEach(id => {
+    const c = channels[id];
+    c.saldoAkhir = c.saldoAwalMasuk + c.pindahMasuk - c.pindahKeluar - c.biayaAdminPindah - c.transaksiKeluar;
+    totalAsetBank += c.saldoAkhir;
+  });
+  umum.saldoAkhir = umum.saldoAwalMasuk + umum.pindahMasuk - umum.pindahKeluar - umum.biayaAdminPindah - umum.transaksiKeluar;
+  totalAsetBank += umum.saldoAkhir;
+
+  dompetOwner.saldoAkhir =
+    dompetOwner.tarikTunaiMasuk +
+    dompetOwner.nonTunaiMasuk +
+    dompetOwner.adminDalamMasuk -
+    dompetOwner.pindahKeluar -
+    dompetOwner.biayaAdminPindah;
+
+  laciKasir.saldoAkhir =
+    laciKasir.modalTunaiMasuk +
+    laciKasir.penjualanDigitalTunai +
+    laciKasir.penjualanAksesorisTunai +
+    laciKasir.adminTunai +
+    laciKasir.voucherTunai -
+    laciKasir.tarikTunaiKeluar -
+    laciKasir.setorKeAplikasi -
+    laciKasir.biayaAdminSetor -
+    laciKasir.ambilTunaiOwner;
+
+  return {
+    channels,
+    umum,
+    totalAsetBank,
+    dompetOwner,
+    laciKasir
+  };
+};
+
+/**
+ * Menghitung delta bersih terhadap Total Aset Bank dan Uang Keluar Laci Kasir
+ * dari mutasi dompet (`Isi Pindah Saldo` & `Isi Ambil Tunai Owner`) untuk satu atau sekumpulan transaksi.
+ * Dipakai agar `App.tsx`, `BerandaView.tsx`, dan `LaporanView.tsx` selalu sinkron tanpa duplikasi logika.
+ */
+export const sumWalletCashAndBankDeltas = (
+  transactions: Array<{
+    kategori?: string;
+    nominal?: number;
+    keterangan?: string;
+  }> = [],
+  customLabels?: Record<string, any>
+): { bankDelta: number; laciOutDelta: number } => {
+  let bankDelta = 0;
+  let laciOutDelta = 0;
+
+  for (const tx of transactions) {
+    if (!tx) continue;
+    const kat = (tx.kategori || '').trim().toLowerCase();
+    const ket = (tx.keterangan || '').trim();
+    const upperKet = ket.toUpperCase();
+    const nominal = Number(tx.nominal || 0) || 0;
+
+    if (kat === 'isi ambil tunai owner' || upperKet.includes('[AMBIL_OWNER]')) {
+      laciOutDelta += nominal;
+      continue;
+    }
+
+    if (kat === 'isi pindah saldo' || /\[\s*PINDAH:/i.test(ket)) {
+      const pindahMatch = ket.match(/\[\s*PINDAH:([A-Z0-9_]+)->([A-Z0-9_]+)\s*\]/i);
+      if (!pindahMatch) continue;
+      const adminMatch = ket.match(/\[\s*ADMIN_PINDAH:(\d+)\s*\]/i);
+      const adminPindah = adminMatch ? (parseInt(adminMatch[1], 10) || 0) : 0;
+
+      const srcId = resolveWalletEndpoint(pindahMatch[1], customLabels);
+      const dstId = resolveWalletEndpoint(pindahMatch[2], customLabels);
+      const dstIsApp = dstId !== 'LACI' && dstId !== 'OWNER_NON_TUNAI';
+
+      if (srcId === 'LACI') {
+        laciOutDelta += nominal + adminPindah;
+        if (dstIsApp) bankDelta += nominal;
+      } else if (srcId === 'OWNER_NON_TUNAI') {
+        if (dstIsApp) bankDelta += nominal;
+      } else {
+        if (dstIsApp) bankDelta -= adminPindah;
+        else bankDelta -= (nominal + adminPindah);
+      }
+    }
+  }
+
+  return { bankDelta, laciOutDelta };
+};
+
+/**
+ * Mencocokkan handover voucher terhadap target kasir (username / c_<username> / nama tampilan).
+ * Jika targetKasir kosong atau 'Semua', seluruh handover di toko akan ikut terhitung.
+ */
+export const matchVoucherHandoverKasir = (
+  handover: { cashierFromId?: string; cashierFromName?: string } | null | undefined,
+  targetKasir: string | null | undefined,
+  kasirList?: Record<string, { name?: string }>,
+  fallbackName?: string
+): boolean => {
+  if (!handover) return false;
+  if (!targetKasir || targetKasir === 'Semua') return true;
+  const targetLower = targetKasir.trim().toLowerCase();
+  const displayName = (kasirList?.[targetKasir]?.name || fallbackName || '').trim().toLowerCase();
+  const hId = (handover.cashierFromId || '').trim().toLowerCase();
+  const hName = (handover.cashierFromName || '').trim().toLowerCase();
+
+  return (
+    (hId !== '' && (hId === `c_${targetLower}` || hId === targetLower)) ||
+    (hName !== '' && (hName === targetLower || (displayName !== '' && hName === displayName)))
+  );
 };

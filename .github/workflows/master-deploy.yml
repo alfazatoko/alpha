@@ -102,19 +102,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success()
         with:
-          tag_name: v1.7.4
-          name: "ALFAZA ALPHA POS v1.7.4"
+          tag_name: v1.7.5
+          name: "ALFAZA ALPHA POS v1.7.5"
           body: |
-            ### Pembaruan Aplikasi v1.7.4
-            - **Desain Baru Alur Absen Kasir (Multi-Shift):**
-              - Dropdown shift otomatis terbuka saat ada lebih dari 1 shift aktif sehingga kasir bisa langsung memilih shift dalam 1 klik.
-              - Panel pilihan shift otomatis menyusut ramping setelah dipilih (`Pilihan Shift: [Nama Shift] [Ganti Shift ▾]`).
-              - Kartu shift yang dipilih tampil kontras berwarna penuh dengan centang aktif dan outline biru.
-              - Kartu shift yang tidak dipilih bergaris biru tegas langsung (tanpa perlu sentuh/hover kursor), optimal untuk layar HP.
-              - Keterangan terlambat lebih rapi dan minimalis, tersembunyi di balik tombol toggle `+ Tulis Keterangan Terlambat` beserta badge durasi menit keterlambatan.
-            - **Penyempurnaan Tanggal & Jam Live di Header:**
-              - Format tanggal singkat lengkap dengan tahun: `Jum, 27 Nov 2026`.
-              - Jam digital dilengkapi detik berjalan dinamis (real-time live clock: `09.21.45`).
+            ### Pembaruan Aplikasi v1.7.5
+            - **Sistem Kelola Aset Multi-Dompet Per-Aplikasi (Saklar `OFF / ON` per Toko):**
+              - Pemisahan saldo harian per aplikasi aktif (Bank, DANA, Flip, Order Kuota, Sinergi), Input Saldo Awal serentak, serta fitur Pindah Saldo antar aplikasi & Setor Tunai Laci.
+              - **Dompet Owner (Saldo Non Tunai):** menampung otomatis aliran Tarik Tunai, Non-Tunai/QRIS, & Admin Potong Dalam agar saldo aplikasi operasional kasir tetap murni.
+              - **Ambil Tunai Owner (Wajib PIN Owner):** pemotongan langsung kas tunai laci lengkap dengan riwayat pengambilan & rincian KasSummary.
+              - **Audit Tarik Tunai `[ADMIN_DALAM]`** dan **Kroscek Closing Per-Aplikasi** (deteksi selisih per dompet + laporan WA & PDF).
+              - **Indikator Sisa Saldo Live** & peringatan lembut non-blocking di Form Transaksi kasir.
+            - **Logo Baru HD & Icon APK Transparan:**
+              - Pembaruan ikon aplikasi resolusi tinggi dengan latar luar lingkaran merah transparan untuk PWA & APK Android.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

@@ -9,7 +9,9 @@ export interface KasSummaryProps {
   penjualanVoucherTunai?: number;
   
   tarikTunaiNasabah: number;
-  
+  setorKeAplikasi?: number;
+  ambilTunaiOwner?: number;
+
   adminDalamNonTunai?: number;
   transaksiNonTunai: number;
   transaksiKhusus: number;
@@ -24,6 +26,8 @@ export const KasSummary: React.FC<KasSummaryProps> = ({
   totalAdminFee,
   penjualanVoucherTunai = 0,
   tarikTunaiNasabah,
+  setorKeAplikasi = 0,
+  ambilTunaiOwner = 0,
   adminDalamNonTunai = 0,
   transaksiNonTunai,
   transaksiKhusus,
@@ -31,7 +35,7 @@ export const KasSummary: React.FC<KasSummaryProps> = ({
 }) => {
   const totalKasMasuk = kasModal + penjualanDigital + penjualanAksesoris + totalAdminFee + penjualanVoucherTunai;
   const totalKasLainnya = adminDalamNonTunai + transaksiNonTunai + transaksiKhusus;
-  const totalSaldoLaci = totalKasMasuk - tarikTunaiNasabah;
+  const totalSaldoLaci = totalKasMasuk - tarikTunaiNasabah - setorKeAplikasi - ambilTunaiOwner;
 
   return (
     <div className="space-y-4">
@@ -114,12 +118,34 @@ export const KasSummary: React.FC<KasSummaryProps> = ({
           </div>
         </div>
 
-        <div className="flex justify-between items-center p-2 rounded-xl bg-red-50/30 border border-red-100">
-          <div>
-            <p className="text-[10px] font-black text-gray-800 uppercase tracking-tight leading-none">Tarik Tunai Nasabah</p>
-            <p className="text-[8px] text-gray-400 font-bold uppercase tracking-tighter mt-0.5">Penarikan Tunai</p>
+        <div className="space-y-1.5">
+          <div className="flex justify-between items-center p-2 rounded-xl bg-red-50/30 border border-red-100">
+            <div>
+              <p className="text-[10px] font-black text-gray-800 uppercase tracking-tight leading-none">Tarik Tunai Nasabah</p>
+              <p className="text-[8px] text-gray-400 font-bold uppercase tracking-tighter mt-0.5">Penarikan Tunai</p>
+            </div>
+            <span className="text-[11px] font-black text-red-600 tabular-nums">-{formatRupiah(tarikTunaiNasabah)}</span>
           </div>
-          <span className="text-[11px] font-black text-red-600 tabular-nums">-{formatRupiah(tarikTunaiNasabah)}</span>
+
+          {setorKeAplikasi > 0 && (
+            <div className="flex justify-between items-center p-2 rounded-xl bg-indigo-50/40 border border-indigo-100">
+              <div>
+                <p className="text-[10px] font-black text-gray-800 uppercase tracking-tight leading-none">Setor Tunai Laci → Aplikasi</p>
+                <p className="text-[8px] text-gray-400 font-bold uppercase tracking-tighter mt-0.5">Dipindah ke Saldo Aplikasi</p>
+              </div>
+              <span className="text-[11px] font-black text-indigo-600 tabular-nums">-{formatRupiah(setorKeAplikasi)}</span>
+            </div>
+          )}
+
+          {ambilTunaiOwner > 0 && (
+            <div className="flex justify-between items-center p-2 rounded-xl bg-amber-50/60 border border-amber-200/80">
+              <div>
+                <p className="text-[10px] font-black text-amber-900 uppercase tracking-tight leading-none">Diambil Owner (Setor Tunai)</p>
+                <p className="text-[8px] text-amber-700/80 font-bold uppercase tracking-tighter mt-0.5">Uang Laci Disetor ke Owner</p>
+              </div>
+              <span className="text-[11px] font-black text-amber-700 tabular-nums">-{formatRupiah(ambilTunaiOwner)}</span>
+            </div>
+          )}
         </div>
       </div>
       )}

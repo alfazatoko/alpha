@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { formatInputRupiah, cn } from '../lib/utils'
+import { formatInputRupiah, formatRupiah, cn } from '../lib/utils'
 import { supabase } from '../lib/supabase'
 import { 
   TRANSFER_CHANNELS, 
@@ -86,10 +86,12 @@ interface TransactionFormProps {
   onOpenRiwayatDetail?: (tx: any) => void
   isOwner?: boolean
   onOpenTeksOtomatis?: () => void
+  walletMode?: boolean
+  walletBalances?: Record<string, number>
 }
 
 const TransactionForm: React.FC<TransactionFormProps> = ({
-  onSave, isSaving, presets = [], onOpenVoucherJualCepat, activeStoreId, adminRules, initialMode, onModeChange, hideModeTabs, hideHeader, lastTx, onOpenRiwayatDetail, isOwner, onOpenTeksOtomatis
+  onSave, isSaving, presets = [], onOpenVoucherJualCepat, activeStoreId, adminRules, initialMode, onModeChange, hideModeTabs, hideHeader, lastTx, onOpenRiwayatDetail, isOwner, onOpenTeksOtomatis, walletMode = false, walletBalances
 }) => {
   const userRole = isOwner !== undefined 
     ? (isOwner ? 'owner' : 'kasir') 
@@ -1052,7 +1054,75 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       return null;
     }
 
-    if (m <= 0 || a <= 0) return null;
+    const activeChannelSysId: TransferSystemId | null = (() => {
+      if (activeMode !== 'DIGITAL') return null;
+      const raw = (sumberAplikasi || '').trim();
+      if (raw === 'BANK' || raw === 'ewallet' || raw === 'BANK_2' || raw === 'PPOB' || raw === 'PPOB_2') {
+        return raw;
+      }
+      const upper = raw.toUpperCase();
+      if (upper === 'DANA') return 'ewallet';
+      if (upper === 'FLIP') return 'BANK_2';
+      if (upper === 'ORDER KUOTA') return 'PPOB';
+      if (upper === 'SINERGI PULSA') return 'PPOB_2';
+      return null;
+    })();
+
+    const renderWalletLiveBadge = () => {
+      if (!walletMode || activeMode !== 'DIGITAL' || !activeChannelSysId || !walletBalances) return null;
+      const sisaSaldo = walletBalances[activeChannelSysId] ?? 0;
+      const appLabel = getChannelDisplayLabel(activeChannelSysId, customLabels);
+      const modalKeluar = m > 0 ? m + (selectedTujuanFee || 0) : 0;
+      const sisaSetelah = sisaSaldo - modalKeluar;
+      const isKurang = m > 0 && modalKeluar > sisaSaldo;
+
+      if (isKurang) {
+        return (
+          <div className="bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 shadow-xs">
+            <div className="min-w-0 flex items-center gap-1.5">
+              <i className="fa-solid fa-triangle-exclamation text-amber-600 text-[11px] shrink-0"></i>
+              <span className="text-[9.5px] font-black text-amber-900 truncate">
+                Saldo {appLabel}: {formatRupiah(sisaSaldo)}
+              </span>
+            </div>
+            <span className="text-[9px] font-black text-amber-700 whitespace-nowrap shrink-0">
+              Kurang {formatRupiah(modalKeluar - sisaSaldo)} (Bisa Simpan)
+            </span>
+          </div>
+        );
+      }
+
+      if (m > 0) {
+        return (
+          <div className="bg-slate-50 border border-slate-200 px-3 py-1 rounded-xl flex items-center justify-between gap-2">
+            <span className="text-[9.5px] font-bold text-slate-600 truncate">
+              Saldo {appLabel}: <b className="text-slate-800">{formatRupiah(sisaSaldo)}</b>
+            </span>
+            <span className="text-[9px] font-black text-blue-700 whitespace-nowrap shrink-0 tabular-nums">
+              Sisa Nanti: {formatRupiah(sisaSetelah)}
+            </span>
+          </div>
+        );
+      }
+
+      return (
+        <div className="bg-blue-50/70 border border-blue-200/80 px-3 py-1 rounded-xl flex items-center justify-between gap-2">
+          <span className="text-[9.5px] font-black text-blue-800 uppercase tracking-wide truncate">
+            Sisa Saldo {appLabel}
+          </span>
+          <span className={cn("text-[10px] font-black tabular-nums shrink-0", sisaSaldo < 0 ? "text-rose-600" : "text-blue-700")}>
+            {formatRupiah(sisaSaldo)}
+          </span>
+        </div>
+      );
+    };
+
+    const walletLiveNode = renderWalletLiveBadge();
+
+    if (m <= 0 || a <= 0) {
+      if (!walletLiveNode) return null;
+      return <div className={containerClassName}>{walletLiveNode}</div>;
+    }
 
     let totalJual = 0;
     let labaBersih = 0;
@@ -1079,49 +1149,42 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
     const labelTotal = activeMode === 'TARIK' ? 'Total Transaksi' : 'Total Jual';
 
+    let profitCard: React.ReactNode;
     if (labaBersih <= 0) {
-      return (
-        <div className={containerClassName}>
-          <div className="bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl flex items-center justify-between shadow-xs">
-            <span className="text-[10px] font-black text-red-800 uppercase tracking-wide">
+      profitCard = (
+        <div className="bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl flex items-center justify-between shadow-xs">
+          <span className="text-[10px] font-black text-red-800 uppercase tracking-wide">
+            {labelTotal}: Rp {totalJual.toLocaleString('id-ID')}
+          </span>
+          <span className="text-[10px] font-black text-red-600 uppercase tracking-wide">
+            {labaBersih < 0 ? `Rugi: Rp ${Math.abs(labaBersih).toLocaleString('id-ID')} ⚠️` : `Laba: Rp 0 ⚠️`}
+          </span>
+        </div>
+      );
+    } else if (isAdminNonTunai) {
+      profitCard = (
+        <div className="bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl flex items-center justify-between shadow-xs">
+          {isTarikAdminDalam ? (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="text-[9px] sm:text-[10px] font-black text-purple-800 uppercase tracking-tight truncate">
+                TOTAL: Rp {totalJual.toLocaleString('id-ID')}
+              </span>
+              <span className="text-[7.5px] sm:text-[8px] font-bold text-purple-600/90 whitespace-nowrap">
+                (Kasih Tunai: Rp {Math.max(0, m - a).toLocaleString('id-ID')})
+              </span>
+            </div>
+          ) : (
+            <span className="text-[10px] font-black text-purple-800 uppercase tracking-wide">
               {labelTotal}: Rp {totalJual.toLocaleString('id-ID')}
             </span>
-            <span className="text-[10px] font-black text-red-600 uppercase tracking-wide">
-              {labaBersih < 0 ? `Rugi: Rp ${Math.abs(labaBersih).toLocaleString('id-ID')} ⚠️` : `Laba: Rp 0 ⚠️`}
-            </span>
-          </div>
+          )}
+          <span className="text-[9px] sm:text-[10px] font-black text-purple-600 uppercase tracking-tight shrink-0 ml-1">
+            LABA: Rp {labaBersih.toLocaleString('id-ID')} ✓
+          </span>
         </div>
       );
-    }
-
-    if (isAdminNonTunai) {
-      return (
-        <div className={containerClassName}>
-          <div className="bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl flex items-center justify-between shadow-xs">
-            {isTarikAdminDalam ? (
-              <div className="flex items-center gap-1 min-w-0">
-                <span className="text-[9px] sm:text-[10px] font-black text-purple-800 uppercase tracking-tight truncate">
-                  TOTAL: Rp {totalJual.toLocaleString('id-ID')}
-                </span>
-                <span className="text-[7.5px] sm:text-[8px] font-bold text-purple-600/90 whitespace-nowrap">
-                  (Kasih Tunai: Rp {Math.max(0, m - a).toLocaleString('id-ID')})
-                </span>
-              </div>
-            ) : (
-              <span className="text-[10px] font-black text-purple-800 uppercase tracking-wide">
-                {labelTotal}: Rp {totalJual.toLocaleString('id-ID')}
-              </span>
-            )}
-            <span className="text-[9px] sm:text-[10px] font-black text-purple-600 uppercase tracking-tight shrink-0 ml-1">
-              LABA: Rp {labaBersih.toLocaleString('id-ID')} ✓
-            </span>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className={containerClassName}>
+    } else {
+      profitCard = (
         <div className="bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center justify-between shadow-xs">
           <span className="text-[10px] font-black text-emerald-800 uppercase tracking-wide">
             {labelTotal}: Rp {totalJual.toLocaleString('id-ID')}
@@ -1130,6 +1193,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             Laba: Rp {labaBersih.toLocaleString('id-ID')} ✓
           </span>
         </div>
+      );
+    }
+
+    return (
+      <div className={cn(containerClassName, "space-y-1.5")}>
+        {profitCard}
+        {walletLiveNode}
       </div>
     );
   };
