@@ -102,18 +102,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success()
         with:
-          tag_name: v1.7.5
-          name: "ALFAZA ALPHA POS v1.7.5"
+          tag_name: v1.7.6
+          name: "ALFAZA ALPHA POS v1.7.6"
           body: |
-            ### Pembaruan Aplikasi v1.7.5
-            - **Sistem Kelola Aset Multi-Dompet Per-Aplikasi (Saklar `OFF / ON` per Toko):**
-              - Pemisahan saldo harian per aplikasi aktif (Bank, DANA, Flip, Order Kuota, Sinergi), Input Saldo Awal serentak, serta fitur Pindah Saldo antar aplikasi & Setor Tunai Laci.
-              - **Dompet Owner (Saldo Non Tunai):** menampung otomatis aliran Tarik Tunai, Non-Tunai/QRIS, & Admin Potong Dalam agar saldo aplikasi operasional kasir tetap murni.
-              - **Ambil Tunai Owner (Wajib PIN Owner):** pemotongan langsung kas tunai laci lengkap dengan riwayat pengambilan & rincian KasSummary.
-              - **Audit Tarik Tunai `[ADMIN_DALAM]`** dan **Kroscek Closing Per-Aplikasi** (deteksi selisih per dompet + laporan WA & PDF).
-              - **Indikator Sisa Saldo Live** & peringatan lembut non-blocking di Form Transaksi kasir.
-            - **Logo Baru HD & Icon APK Transparan:**
-              - Pembaruan ikon aplikasi resolusi tinggi dengan latar luar lingkaran merah transparan untuk PWA & APK Android.
+            ### Pembaruan Aplikasi v1.7.6
+            - **Tata Letak & Kejelasan Menu Pengaturan Akun:**
+              - Pengelompokan kategori rapi untuk Owner (*Toko & Karyawan*, *Keamanan & Sistem Kasir*, *Tampilan & Notifikasi*, *Perangkat & Data Cloud*) dan Kasir, serta tombol **Simpan** & notifikasi konfirmasi tersimpan pada setiap perubahan pengaturan.
+              - Pemisahan menu **Biaya Admin Otomatis** tepat di bawah **Teks & Keterangan Otomatis** untuk langsung membuka pengaturan tarif admin bertingkat.
+              - Penegasan batas garis kartu serta warna highlight lembut pada setiap kolom accordion yang dibuka (`>`).
+            - **Penyempurnaan Ringkasan Saldo Beranda & Akurasi Mode Dompet:**
+              - Penggantian *Total Aset Masuk* menjadi **Total Modal Disetor** (*Modal Awal + Tambah Saldo hari ini*), lengkap dengan sub-teks fungsi di bawah ke-4 nominal pada Beranda HP.
+              - Penyelarasan **Total Aset Likuid**: ikut menjumlahkan Dompet Owner saat Mode Dompet `ON`, dan tetap `Aset Bank + Laci Kasir` saat Mode Dompet `OFF`.
+              - Sinkronisasi penuh perhitungan **Laci Kasir** di Beranda dengan `penjualanVoucherTunai` serta mutasi `Pindah Saldo` & `Ambil Tunai Owner`.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

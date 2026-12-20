@@ -5973,8 +5973,12 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
         .filter(t => (t.keterangan || '').includes('[ADMIN_DALAM]'))
         .reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0)
 
-  const ownerWalletDeltas = sumWalletCashAndBankDeltas(ownerTodayTxs, ownerCustomLabels)
-  const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai - ownerTotalTarik - ownerWalletDeltas.laciOutDelta
+  const ownerTodayAllTxs = useMemo(
+    () => ownerDisplayTxs.filter(t => t.timestamp.startsWith(todayISO)),
+    [ownerDisplayTxs, todayISO]
+  )
+  const ownerWalletDeltas = sumWalletCashAndBankDeltas(ownerTodayAllTxs, ownerCustomLabels)
+  const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai + (props.penjualanVoucherTunai || 0) - ownerTotalTarik - ownerWalletDeltas.laciOutDelta
   
   // ownerSaldoBank calculation (Contribution to bank balance/plafon)
   const ownerTotalBankOut = ownerTodayTxs.filter(t => 
@@ -5985,9 +5989,12 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   const ownerSaldoBank = ownerIsiBank - ownerTotalBankOut + ownerWalletDeltas.bankDelta
   const berandaWalletMode = isWalletModeEnabled(props.financialSettings || financialSettings)
   const berandaWalletBalances = useMemo(
-    () => calculateWalletBalances(props.transactions || [], ownerCustomLabels, { voucherTunai: props.penjualanVoucherTunai || 0 }),
-    [props.transactions, ownerCustomLabels, props.penjualanVoucherTunai]
+    () => calculateWalletBalances(ownerTodayAllTxs, ownerCustomLabels, { voucherTunai: props.penjualanVoucherTunai || 0 }),
+    [ownerTodayAllTxs, ownerCustomLabels, props.penjualanVoucherTunai]
   )
+  const ownerDompetNonTunai = berandaWalletMode ? berandaWalletBalances.dompetOwner.saldoAkhir : 0
+  const ownerTotalAsetLikuid = props.saldoBank + ownerTotalLaci + ownerDompetNonTunai
+  const ownerTotalModalDisetor = ownerIsiBank + ownerKasModal
   const kasirLaciBreakdown = berandaWalletBalances.laciKasir
 
   const renderWalletBreakdownModal = () => {
@@ -6366,8 +6373,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
               <span className="text-[9px] bg-white/20 px-2 py-0.5 rounded-full font-bold">TOTAL</span>
             </div>
             <div className="my-4 z-10">
-              <p className="text-2xl font-black tracking-tight drop-shadow-sm">{formatRupiah(props.saldoBank + ownerTotalLaci)}</p>
-              <p className="text-[9px] text-purple-100/90 font-medium mt-1">Total uang kasir (Bank + Tunai Laci)</p>
+              <p className="text-2xl font-black tracking-tight drop-shadow-sm">{formatRupiah(ownerTotalAsetLikuid)}</p>
+              <p className="text-[9px] text-purple-100/90 font-medium mt-1">
+                {berandaWalletMode ? 'Total uang konter (Bank + Tunai Laci + Dompet Owner)' : 'Total uang kasir (Bank + Tunai Laci)'}
+              </p>
             </div>
             <div className="pt-2 border-t border-white/20 flex justify-between items-center text-[9px] font-bold text-purple-100 z-10">
               <span>Keamanan Saldo</span>
@@ -6904,10 +6913,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
           <div id="blue-carousel" onScroll={(e) => { const el = e.currentTarget; setBlueCardIndex(Math.round(el.scrollLeft / el.clientWidth)); }} className="flex overflow-x-auto snap-x snap-mandatory hide-scrollbar w-full h-full pb-4 pt-6 px-4 gap-4" style={{ scrollBehavior: 'smooth' }}>
             {/* Slide 1: Aset Bank & Laci Kasir */}
-            <div className="snap-center min-w-full flex justify-between gap-3">
+            <div className="snap-center min-w-full flex justify-between items-center gap-3">
               <div
                 onClick={() => berandaWalletMode && setShowWalletBreakdownModal(true)}
-                className={cn("flex-1 flex flex-col justify-center gap-1.5", berandaWalletMode && "cursor-pointer active:opacity-80")}
+                className={cn("flex-1 min-w-0 flex flex-col justify-center gap-1", berandaWalletMode && "cursor-pointer active:opacity-80")}
               >
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
@@ -6917,43 +6926,51 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                     Aset Bank {berandaWalletMode && <span className="text-[8px] opacity-80">▾</span>}
                   </p>
                 </div>
-                <p className="text-lg font-black text-white leading-none truncate">{formatRupiah(props.saldoBank)}</p>
+                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(props.saldoBank)}</p>
+                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">
+                  {berandaWalletMode ? 'Sisa saldo aplikasi (klik rincian)' : 'Sisa saldo di aplikasi & rekening'}
+                </p>
               </div>
               
-              <div className="w-[1px] h-12 bg-white/20 shrink-0 rounded-full"></div>
+              <div className="w-[1px] h-14 bg-white/20 shrink-0 rounded-full"></div>
               
-              <div className="flex-1 flex flex-col justify-center gap-1.5 pl-2">
+              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 pl-2">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
                     <i className="fa-solid fa-cash-register text-[12px] text-white"></i>
                   </div>
                   <p className="text-[11px] font-bold text-white truncate">Laci Kasir</p>
                 </div>
-                <p className="text-lg font-black text-white leading-none truncate">{formatRupiah(ownerTotalLaci)}</p>
+                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalLaci)}</p>
+                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">Uang tunai fisik di laci kasir</p>
               </div>
             </div>
-            {/* Slide 2: Total Aset Likuid & Total Aset Masuk */}
-            <div className="snap-center min-w-full flex justify-between gap-3">
-              <div className="flex-1 flex flex-col justify-center gap-1.5">
+            {/* Slide 2: Total Aset Likuid & Total Modal Disetor */}
+            <div className="snap-center min-w-full flex justify-between items-center gap-3">
+              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
                     <i className="fa-solid fa-vault text-[12px] text-white"></i>
                   </div>
                   <p className="text-[11px] font-bold text-white truncate">Total Aset Likuid</p>
                 </div>
-                <p className="text-lg font-black text-white leading-none truncate">{formatRupiah(props.saldoBank + ownerTotalLaci)}</p>
+                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalAsetLikuid)}</p>
+                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">
+                  {berandaWalletMode ? 'Bank + tunai laci + dompet owner' : 'Gabungan saldo bank + tunai laci'}
+                </p>
               </div>
               
-              <div className="w-[1px] h-12 bg-white/20 shrink-0 rounded-full"></div>
+              <div className="w-[1px] h-14 bg-white/20 shrink-0 rounded-full"></div>
               
-              <div className="flex-1 flex flex-col justify-center gap-1.5 pl-2">
+              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 pl-2">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
                     <i className="fa-solid fa-hand-holding-dollar text-[12px] text-white"></i>
                   </div>
-                  <p className="text-[11px] font-bold text-white truncate">Total Aset Masuk</p>
+                  <p className="text-[11px] font-bold text-white truncate">Total Modal Disetor</p>
                 </div>
-                <p className="text-lg font-black text-white leading-none truncate">{formatRupiah(ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdmin)}</p>
+                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalModalDisetor)}</p>
+                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">Modal awal + tambah saldo hari ini</p>
               </div>
             </div>
           </div>

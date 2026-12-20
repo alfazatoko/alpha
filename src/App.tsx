@@ -4832,6 +4832,8 @@ const MainApp: React.FC<MainAppProps> = ({
                               }}
                               onOpenTeksOtomatis={() => {
                                 sessionStorage.setItem('alphaPro_otomatis_return_view', activeView || 'view-input-transaksi');
+                                sessionStorage.setItem('alphaPro_otomatis_tab', 'teks');
+                                window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'teks' }));
                                 setActiveView('view-otomatis');
                               }}
                             />
@@ -5550,6 +5552,8 @@ const MainApp: React.FC<MainAppProps> = ({
                   }}
                   onOpenTeksOtomatis={() => {
                     sessionStorage.setItem('alphaPro_otomatis_return_view', activeView || 'view-input-transaksi');
+                    sessionStorage.setItem('alphaPro_otomatis_tab', 'teks');
+                    window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'teks' }));
                     setActiveView('view-otomatis');
                   }}
                 />

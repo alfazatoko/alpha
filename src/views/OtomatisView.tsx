@@ -37,7 +37,30 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({})
 
-  const [activeOtoTab, setActiveOtoTab] = useState<'teks' | 'admin'>('teks')
+  const [activeOtoTab, setActiveOtoTab] = useState<'teks' | 'admin'>(() => {
+    const saved = sessionStorage.getItem('alphaPro_otomatis_tab')
+    return saved === 'admin' ? 'admin' : 'teks'
+  })
+
+  useEffect(() => {
+    const syncTabFromSession = () => {
+      const targetTab = sessionStorage.getItem('alphaPro_otomatis_tab')
+      if (targetTab === 'admin' || targetTab === 'teks') {
+        setActiveOtoTab(targetTab)
+        sessionStorage.removeItem('alphaPro_otomatis_tab')
+      }
+    }
+    syncTabFromSession()
+    const handleOpenTabEvent = (e: Event) => {
+      const detail = (e as CustomEvent<'teks' | 'admin'>).detail
+      if (detail === 'admin' || detail === 'teks') {
+        setActiveOtoTab(detail)
+        sessionStorage.removeItem('alphaPro_otomatis_tab')
+      }
+    }
+    window.addEventListener('open-otomatis-tab', handleOpenTabEvent)
+    return () => window.removeEventListener('open-otomatis-tab', handleOpenTabEvent)
+  }, [props.active])
   const [adminRules, setLocalAdminRules] = useState<Record<string, AdminRule[]>>(
     props.adminRules || {
       'Transfer Bank': [],
@@ -624,8 +647,12 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
                <i className="fa-solid fa-wand-magic-sparkles text-lg text-white"></i>
              </div>
              <div className="flex-1 min-w-0">
-               <p className="text-[10px] font-bold text-white mb-0.5 truncate">Setting keterangan otomatis</p>
-               <h2 className="text-base font-black text-white leading-none truncate">Teks Otomatis</h2>
+               <p className="text-[10px] font-bold text-white mb-0.5 truncate">
+                 {activeOtoTab === 'admin' ? 'Atur tarif admin bertingkat per nominal' : 'Setting keterangan otomatis'}
+               </p>
+               <h2 className="text-base font-black text-white leading-none truncate">
+                 {activeOtoTab === 'admin' ? 'Biaya Admin Otomatis' : 'Teks Otomatis'}
+               </h2>
              </div>
              <button onClick={() => {
                 const returnView = sessionStorage.getItem('alphaPro_otomatis_return_view');
