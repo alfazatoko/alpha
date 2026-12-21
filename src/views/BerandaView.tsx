@@ -6913,36 +6913,60 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
           <div id="blue-carousel" onScroll={(e) => { const el = e.currentTarget; setBlueCardIndex(Math.round(el.scrollLeft / el.clientWidth)); }} className="flex overflow-x-auto snap-x snap-mandatory hide-scrollbar w-full h-full pb-4 pt-6 px-4 gap-4" style={{ scrollBehavior: 'smooth' }}>
             {/* Slide 1: Aset Bank & Laci Kasir */}
-            <div className="snap-center min-w-full flex justify-between items-center gap-3">
+            <div className="snap-center min-w-full flex justify-between items-start gap-2.5">
               <div
                 onClick={() => berandaWalletMode && setShowWalletBreakdownModal(true)}
-                className={cn("flex-1 min-w-0 flex flex-col justify-center gap-1", berandaWalletMode && "cursor-pointer active:opacity-80")}
+                className={cn("flex-1 min-w-0 flex items-start gap-2", berandaWalletMode && "cursor-pointer active:opacity-80")}
               >
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
+                <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
+                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center">
                     <i className="fa-solid fa-building-columns text-[12px] text-white"></i>
                   </div>
-                  <p className="text-[11px] font-bold text-white truncate">
-                    Aset Bank {berandaWalletMode && <span className="text-[8px] opacity-80">▾</span>}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      props.setActiveView('view-isi-saldo');
+                    }}
+                    title="Buka Kelola Aset"
+                    className="w-7 h-5 rounded-md bg-white/20 hover:bg-white/30 border border-white/35 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shadow-2xs"
+                  >
+                    <i className="fa-solid fa-arrow-right text-[9px]"></i>
+                  </button>
+                </div>
+                <div className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
+                  <p className="text-[11px] font-bold text-white truncate min-h-[28px] flex items-center gap-1">
+                    <span className="truncate">Aset Bank</span>
+                    {berandaWalletMode && <span className="text-[8px] opacity-80 shrink-0">▾</span>}
+                  </p>
+                  <p className="text-base sm:text-lg font-black text-white leading-tight truncate">{formatRupiah(props.saldoBank)}</p>
+                  <p className="text-[8.5px] font-medium text-blue-100/85 leading-tight truncate mt-0.5">
+                    {berandaWalletMode ? 'Sisa saldo aplikasi (klik rincian)' : 'Sisa saldo di aplikasi & rekening'}
                   </p>
                 </div>
-                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(props.saldoBank)}</p>
-                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">
-                  {berandaWalletMode ? 'Sisa saldo aplikasi (klik rincian)' : 'Sisa saldo di aplikasi & rekening'}
-                </p>
               </div>
               
-              <div className="w-[1px] h-14 bg-white/20 shrink-0 rounded-full"></div>
+              <div className="w-[1px] h-14 bg-white/20 shrink-0 rounded-full mt-1"></div>
               
-              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 pl-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
+              <div className="flex-1 min-w-0 flex items-start gap-2 pl-1">
+                <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
+                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center">
                     <i className="fa-solid fa-cash-register text-[12px] text-white"></i>
                   </div>
-                  <p className="text-[11px] font-bold text-white truncate">Laci Kasir</p>
+                  <button
+                    type="button"
+                    onClick={() => setShowRincian(true)}
+                    title="Buka Rincian Laci"
+                    className="w-7 h-5 rounded-md bg-white/20 hover:bg-white/30 border border-white/35 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shadow-2xs"
+                  >
+                    <i className="fa-solid fa-arrow-right text-[9px]"></i>
+                  </button>
                 </div>
-                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalLaci)}</p>
-                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">Uang tunai fisik di laci kasir</p>
+                <div className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
+                  <p className="text-[11px] font-bold text-white truncate min-h-[28px] flex items-center">Laci Kasir</p>
+                  <p className="text-base sm:text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalLaci)}</p>
+                  <p className="text-[8.5px] font-medium text-blue-100/85 leading-tight truncate mt-0.5">Uang tunai fisik di laci kasir</p>
+                </div>
               </div>
             </div>
             {/* Slide 2: Total Aset Likuid & Total Modal Disetor */}
@@ -7053,20 +7077,61 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             </div>
           </div>
           
-          <div className="px-4 pb-4 flex flex-col gap-3 relative z-10">
-             <div className="flex gap-3">
-               <button onClick={() => props.setActiveView('view-isi-saldo')} className="flex-1 border border-white/30 bg-white/10 text-white rounded-xl py-2 px-3 flex items-center justify-between gap-1.5 font-bold text-[10px] shadow-sm active:scale-95 transition">
-                 <div className="flex items-center gap-2"><i className="fa-solid fa-coins text-[11px] text-white/80"></i> Kelola Aset</div>
-                 <i className="fa-solid fa-arrow-right text-[9px] text-white/80"></i>
-               </button>
-               <button onClick={() => setShowRincian(true)} className="flex-1 border border-white/30 bg-white/10 text-white rounded-xl py-2 px-3 flex items-center justify-between gap-1.5 font-bold text-[10px] shadow-sm active:scale-95 transition">
-                 <div className="flex items-center gap-2"><i className="fa-solid fa-box-archive text-[11px] text-white/80"></i> Rincian Laci</div>
-                 <i className="fa-solid fa-arrow-right text-[9px] text-white/80"></i>
-               </button>
-             </div>
+          {props.kasirRole === 'owner' && (
+            <div className="px-3 pb-2.5 relative z-10">
+              <div className="bg-white/95 rounded-xl p-1.5 shadow-sm border border-white/80">
+                <div className="flex items-center justify-between px-1 mb-1">
+                  <div className="flex items-center gap-1">
+                    <i className="fa-solid fa-repeat text-blue-600 text-[9px]"></i>
+                    <span className="text-[9px] font-black text-slate-800 tracking-tight leading-none">Pengaturan Switch</span>
+                  </div>
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[7.5px] font-black leading-none">
+                    <i className="fa-solid fa-circle-check text-[7.5px]"></i> Aktif
+                  </span>
+                </div>
 
+                <div className="flex items-center gap-1">
+                  {/* Pill Kiri: Nama Toko */}
+                  <div className="flex-1 min-w-0 bg-blue-50/90 hover:bg-blue-100/70 border border-blue-200/70 rounded-lg px-2 py-1 flex items-center gap-1.5 relative transition-colors">
+                    <i className="fa-solid fa-store text-blue-600 text-xs shrink-0"></i>
+                    <select
+                      value={props.pantauStoreId || 'all'}
+                      onChange={(e) => props.setPantauStoreId && props.setPantauStoreId(e.target.value)}
+                      className="flex-1 min-w-0 bg-transparent text-slate-900 text-xs font-black outline-none border-none cursor-pointer appearance-none pr-4 truncate leading-tight font-sans py-0.5"
+                    >
+                      <option value="all" className="text-slate-900 text-sm font-bold">Semua Toko</option>
+                      {(props.stores || []).map((store) => (
+                        <option key={store.id} value={store.id} className="text-slate-900 text-sm font-bold">{store.name}</option>
+                      ))}
+                    </select>
+                    <i className="fa-solid fa-chevron-down absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-blue-600 pointer-events-none"></i>
+                  </div>
 
-          </div>
+                  <div className="w-[1px] h-5 bg-slate-200 shrink-0"></div>
+
+                  {/* Pill Kanan: Nama Kasir */}
+                  <div className="flex-1 min-w-0 bg-purple-50/90 hover:bg-purple-100/70 border border-purple-200/70 rounded-lg px-2 py-1 flex items-center gap-1.5 relative transition-colors">
+                    <i className="fa-solid fa-user-tie text-purple-600 text-xs shrink-0"></i>
+                    <select
+                      value={props.filterKasir || 'Semua'}
+                      onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
+                      disabled={props.pantauStoreId === 'all'}
+                      className={cn(
+                        "flex-1 min-w-0 bg-transparent text-xs font-black outline-none border-none appearance-none pr-4 truncate leading-tight font-sans py-0.5",
+                        props.pantauStoreId === 'all' ? "text-slate-400 cursor-not-allowed" : "text-slate-900 cursor-pointer"
+                      )}
+                    >
+                      <option value="Semua" className="text-slate-900 text-sm font-bold">Semua Kasir</option>
+                      {props.kasirList && Object.entries(props.kasirList).filter(([id, acc]) => id.toLowerCase() !== 'owner' && (acc.role || '').toLowerCase() !== 'owner').map(([id, acc]) => (
+                        <option key={id} value={id} className="text-slate-900 text-sm font-bold">{acc.name}</option>
+                      ))}
+                    </select>
+                    <i className={cn("fa-solid fa-chevron-down absolute right-2 top-1/2 -translate-y-1/2 text-[9px] pointer-events-none", props.pantauStoreId === 'all' ? "text-purple-300" : "text-purple-600")}></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
         
         {/* WHITE CAROUSEL HAS BEEN MOVED INTO BLUE CARD */}
@@ -7512,61 +7577,19 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
       {/* MENU KATEGORI LAYANAN */}
       <div className="mx-1.5 mb-6 rounded-[24px] overflow-hidden shadow-sm border border-gray-100 bg-white">
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#0047A5] to-[#00A1FF] px-2.5 py-1.5 flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="bg-gradient-to-r from-[#0047A5] to-[#00A1FF] px-3.5 py-2 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center shrink-0 shadow-inner">
               <i className="fa-solid fa-wand-magic-sparkles text-white text-[11px]"></i>
             </div>
             <div className="flex flex-col">
-              <p className="text-white/90 text-[7px] font-bold tracking-widest uppercase leading-none mb-0.5">Kategori Layanan</p>
-              <h3 className="text-white font-black text-[9px] leading-none relative pb-1">
+              <p className="text-white/90 text-[7.5px] font-bold tracking-widest uppercase leading-none mb-0.5">Kategori Layanan</p>
+              <h3 className="text-white font-black text-[10px] leading-none relative pb-1">
                 Mudah, Cepat & Ringkas
                 <div className="absolute bottom-0 left-0 w-6 h-[1.5px] bg-green-400 rounded-full"></div>
               </h3>
             </div>
           </div>
-
-          {props.kasirRole === 'owner' && (
-            <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-              {/* Owner Selectors (Clearer & Larger) */}
-              <div className="flex items-center bg-white/10 hover:bg-white/15 border border-white/20 rounded-lg px-2 py-1 shadow-sm gap-2 w-full max-w-[220px] transition-colors">
-                
-                <div className="flex-1 min-w-0 relative">
-                  <select
-                    value={props.pantauStoreId || 'all'}
-                    onChange={(e) => props.setPantauStoreId && props.setPantauStoreId(e.target.value)}
-                    className="w-full bg-transparent text-white text-[9px] sm:text-[10px] font-black outline-none border-none cursor-pointer appearance-none pr-4 truncate font-sans py-0.5"
-                  >
-                    <option value="all" className="text-slate-800">SEMUA TOKO</option>
-                    {(props.stores || []).map((store) => (
-                      <option key={store.id} value={store.id} className="text-slate-800">{store.name}</option>
-                    ))}
-                  </select>
-                  <i className="fa-solid fa-chevron-down absolute right-0 top-1/2 -translate-y-1/2 text-[8px] text-white/70 pointer-events-none"></i>
-                </div>
-
-                <div className="w-[1px] h-4 bg-white/30 shrink-0"></div>
-
-                <div className="flex-1 min-w-0 relative">
-                  <select
-                    value={props.filterKasir || 'Semua'}
-                    onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
-                    disabled={props.pantauStoreId === 'all'}
-                    className={cn(
-                      "w-full bg-transparent text-[9px] sm:text-[10px] font-black outline-none border-none cursor-pointer appearance-none pr-4 truncate font-sans py-0.5",
-                      props.pantauStoreId === 'all' ? "text-white/50 cursor-not-allowed" : "text-white"
-                    )}
-                  >
-                    <option value="Semua" className="text-slate-800">SEMUA KASIR</option>
-                    {props.kasirList && Object.entries(props.kasirList).filter(([id, acc]) => id.toLowerCase() !== 'owner' && (acc.role || '').toLowerCase() !== 'owner').map(([id, acc]) => (
-                      <option key={id} value={id} className="text-slate-800">{acc.name}</option>
-                    ))}
-                  </select>
-                  <i className="fa-solid fa-chevron-down absolute right-0 top-1/2 -translate-y-1/2 text-[8px] text-white/70 pointer-events-none"></i>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
         
         {/* Grid Menu */}

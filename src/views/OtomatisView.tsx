@@ -1,6 +1,18 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { GlobalHeader } from '../components/GlobalHeader';
 import { cn, formatInputRupiah, parseNominal } from '../lib/utils'
+import { supabase } from '../lib/supabase'
+import {
+  DEFAULT_CUSTOM_BUTTON_LABELS,
+  DEFAULT_POPUP_LISTS,
+  mergePopupListWithDefaults,
+  getStoredCustomLabels,
+  getChannelDisplayLabel,
+  isChannelHidden,
+  syncCustomLabelAliases,
+  type PopupListItem,
+  type TransferSystemId
+} from '../lib/categoryHelper'
 import type { PresetOtomatis } from '../types'
 import generatedPresets from '../generated_presets.json'
 
@@ -37,30 +49,315 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({})
 
-  const [activeOtoTab, setActiveOtoTab] = useState<'teks' | 'admin'>(() => {
+  type OtoTab = 'teks' | 'admin' | 'fee' | 'tombol'
+  const isOwner = props.kasirRole === 'owner'
+  const normalizeOtoTab = useCallback((raw: string | null): OtoTab => {
+    if (raw === 'admin' || raw === 'fee' || raw === 'teks') return raw
+    if (raw === 'tombol') return isOwner ? 'tombol' : 'teks'
+    return 'teks'
+  }, [isOwner])
+
+  const [activeOtoTab, setActiveOtoTab] = useState<OtoTab>(() => {
     const saved = sessionStorage.getItem('alphaPro_otomatis_tab')
-    return saved === 'admin' ? 'admin' : 'teks'
+    if (saved === 'admin' || saved === 'fee' || saved === 'teks') return saved
+    if (saved === 'tombol' && props.kasirRole === 'owner') return 'tombol'
+    return 'teks'
   })
+
+  useEffect(() => {
+    if (!isOwner && activeOtoTab === 'tombol') {
+      setActiveOtoTab('teks')
+    }
+  }, [isOwner, activeOtoTab])
 
   useEffect(() => {
     const syncTabFromSession = () => {
       const targetTab = sessionStorage.getItem('alphaPro_otomatis_tab')
-      if (targetTab === 'admin' || targetTab === 'teks') {
-        setActiveOtoTab(targetTab)
+      if (targetTab) {
+        setActiveOtoTab(normalizeOtoTab(targetTab))
         sessionStorage.removeItem('alphaPro_otomatis_tab')
       }
     }
     syncTabFromSession()
     const handleOpenTabEvent = (e: Event) => {
-      const detail = (e as CustomEvent<'teks' | 'admin'>).detail
-      if (detail === 'admin' || detail === 'teks') {
-        setActiveOtoTab(detail)
+      const detail = (e as CustomEvent<string>).detail
+      if (detail) {
+        setActiveOtoTab(normalizeOtoTab(detail))
         sessionStorage.removeItem('alphaPro_otomatis_tab')
       }
     }
     window.addEventListener('open-otomatis-tab', handleOpenTabEvent)
     return () => window.removeEventListener('open-otomatis-tab', handleOpenTabEvent)
-  }, [props.active])
+  }, [props.active, normalizeOtoTab])
+
+  const effectiveStoreId = useMemo(() => {
+    if (props.activeStoreId && props.activeStoreId !== 'all') return props.activeStoreId
+    const lsActive = localStorage.getItem('alphaPro_active_store_id')
+    if (lsActive && lsActive !== 'all') return lsActive
+    const lsPantau = localStorage.getItem('alphaPro_pantau_store_id')
+    if (lsPantau && lsPantau !== 'all') return lsPantau
+    return undefined
+  }, [props.activeStoreId])
+
+  // --- STATE TAB 4: CUSTOM NAMA APLIKASI & TOMBOL (KHUSUS OWNER) ---
+  const [customLabels, setCustomLabels] = useState<Record<string, any>>(() => {
+    try {
+      const labelPreset = (props.presets as any[])?.find((p: any) => p && p.id === '_CUSTOM_LABELS_')
+      if (labelPreset?.data) return { ...DEFAULT_CUSTOM_BUTTON_LABELS, ...labelPreset.data }
+    } catch (e) {}
+    return getStoredCustomLabels(effectiveStoreId)
+  })
+  const [tempLabels, setTempLabels] = useState<Record<string, any>>(() => customLabels)
+  const [isSavingLabels, setIsSavingLabels] = useState(false)
+
+  useEffect(() => {
+    const labelPreset = (props.presets as any[])?.find((p: any) => p && p.id === '_CUSTOM_LABELS_')
+    if (labelPreset?.data) {
+      const merged = { ...DEFAULT_CUSTOM_BUTTON_LABELS, ...labelPreset.data }
+      setCustomLabels(merged)
+      setTempLabels(merged)
+      return
+    }
+    const stored = getStoredCustomLabels(effectiveStoreId)
+    setCustomLabels(stored)
+    setTempLabels(stored)
+  }, [props.presets, effectiveStoreId])
+
+  useEffect(() => {
+    if (!effectiveStoreId) return
+    supabase.from('store_custom_labels').select('labels').eq('store_id', effectiveStoreId).maybeSingle()
+      .then(({ data, error }) => {
+        if (!error && data?.labels) {
+          const merged = { ...DEFAULT_CUSTOM_BUTTON_LABELS, ...data.labels }
+          setCustomLabels(merged)
+          setTempLabels(merged)
+          localStorage.setItem(`alphaPro_${effectiveStoreId}_custom_labels`, JSON.stringify(data.labels))
+        }
+      })
+    const handleLabelsEvent = (e: any) => {
+      const detail = e.detail
+      const labels = detail?.labels || detail
+      const sId = detail?.storeId
+      if (labels && typeof labels === 'object' && (!sId || !effectiveStoreId || sId === effectiveStoreId)) {
+        const merged = { ...DEFAULT_CUSTOM_BUTTON_LABELS, ...labels }
+        setCustomLabels(merged)
+        setTempLabels(merged)
+      }
+    }
+    window.addEventListener('alphaCustomLabelsUpdated', handleLabelsEvent)
+    return () => window.removeEventListener('alphaCustomLabelsUpdated', handleLabelsEvent)
+  }, [effectiveStoreId])
+
+  const handleSaveCustomLabels = async () => {
+    setIsSavingLabels(true)
+    try {
+      const syncedLabels = syncCustomLabelAliases(tempLabels)
+      const storeKey = effectiveStoreId ? `alphaPro_${effectiveStoreId}_custom_labels` : 'alphaPro_custom_labels'
+      setCustomLabels(syncedLabels)
+      setTempLabels(syncedLabels)
+      localStorage.setItem(storeKey, JSON.stringify(syncedLabels))
+
+      window.dispatchEvent(new CustomEvent('alphaCustomLabelsUpdated', {
+        detail: { labels: syncedLabels, storeId: effectiveStoreId }
+      }))
+
+      const visibleTransfer = (['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'] as TransferSystemId[])
+        .filter(m => !isChannelHidden(m, syncedLabels))
+
+      if (effectiveStoreId) {
+        localStorage.setItem(`alphaPro_${effectiveStoreId}_transferMethods`, JSON.stringify(visibleTransfer))
+        window.dispatchEvent(new CustomEvent('alphaUpdateTransferMethods', { detail: visibleTransfer }))
+        window.dispatchEvent(new CustomEvent('alphaUpdateCustomLabels', {
+          detail: { labels: syncedLabels, storeId: effectiveStoreId }
+        }))
+        try {
+          await supabase.from('store_custom_labels').upsert({
+            store_id: effectiveStoreId,
+            labels: syncedLabels,
+            updated_at: new Date().toISOString()
+          })
+        } catch (e) {}
+        try {
+          const { data: spRow } = await supabase.from('store_presets').select('presets').eq('store_id', effectiveStoreId).maybeSingle()
+          const curPresets = Array.isArray(spRow?.presets) ? spRow.presets : []
+          const filtered = curPresets.filter((p: any) => p && p.id !== '_CUSTOM_LABELS_')
+          filtered.push({ id: '_CUSTOM_LABELS_', data: syncedLabels })
+          await supabase.from('store_presets').upsert({
+            store_id: effectiveStoreId,
+            presets: filtered,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'store_id' })
+        } catch (e) {}
+      }
+      props.showToast('Custom nama tombol berhasil disimpan & diterapkan ke kasir!')
+    } catch (e) {
+      props.showToast('Gagal menyimpan custom nama tombol!')
+    } finally {
+      setIsSavingLabels(false)
+    }
+  }
+
+  const handleResetCustomLabels = () => {
+    const doReset = () => {
+      const resetObj: Record<string, any> = { ...DEFAULT_CUSTOM_BUTTON_LABELS }
+      ;['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2', 'DANA', 'ORDER KUOTA', 'FLIP', 'SINERGI PULSA', 'EDC / ATM', 'QRIS', 'TRANSFER BANK', 'TARIK_DANA', 'GOPAY'].forEach(k => {
+        resetObj['HIDE_' + k] = (k === 'PPOB_2' || k === 'SINERGI PULSA')
+      })
+      setTempLabels(resetObj)
+      props.showToast('Nama tombol dikembalikan ke bawaan. Klik Simpan & Terapkan untuk menyinkronkan.')
+    }
+    if (props.onConfirm) {
+      props.onConfirm('RESET NAMA TOMBOL', 'Kembalikan seluruh nama & tampilan tombol layanan ke bawaan standar?', doReset)
+    } else {
+      doReset()
+    }
+  }
+
+  // --- STATE TAB 3: SETTING FEE APLIKASI & TUJUAN TRANSAKSI (OWNER & KASIR) ---
+  const [popupLists, setPopupLists] = useState<Record<string, PopupListItem[]>>(() => {
+    try {
+      const popupPreset = (props.presets as any[])?.find((p: any) => p && p.id === '_POPUP_LISTS_')
+      if (popupPreset?.data) return mergePopupListWithDefaults(popupPreset.data)
+    } catch (e) {}
+    const storeKey = effectiveStoreId ? `alphaPro_${effectiveStoreId}_popup_lists` : 'alphaPro_popup_lists'
+    const saved = localStorage.getItem(storeKey) || localStorage.getItem('alphaPro_popup_lists')
+    if (saved) {
+      try { return mergePopupListWithDefaults(JSON.parse(saved)) } catch (e) {}
+    }
+    return mergePopupListWithDefaults(null)
+  })
+  const [activeFeeCategory, setActiveFeeCategory] = useState<'BANK' | 'DANA' | 'ORDER_KUOTA' | 'FLIP' | 'SINERGI_PULSA' | 'AKSESORIS'>('BANK')
+  const [newTujuanName, setNewTujuanName] = useState('')
+  const [newTujuanFee, setNewTujuanFee] = useState('')
+  const [isSavingPopupLists, setIsSavingPopupLists] = useState(false)
+
+  useEffect(() => {
+    const popupPreset = (props.presets as any[])?.find((p: any) => p && p.id === '_POPUP_LISTS_')
+    if (popupPreset?.data) {
+      const merged = mergePopupListWithDefaults(popupPreset.data)
+      setPopupLists(merged)
+      if (effectiveStoreId) localStorage.setItem(`alphaPro_${effectiveStoreId}_popup_lists`, JSON.stringify(merged))
+      return
+    }
+    if (effectiveStoreId) {
+      const saved = localStorage.getItem(`alphaPro_${effectiveStoreId}_popup_lists`)
+      if (saved) {
+        try { setPopupLists(mergePopupListWithDefaults(JSON.parse(saved))) } catch (e) {}
+      }
+    }
+  }, [props.presets, effectiveStoreId])
+
+  useEffect(() => {
+    if (effectiveStoreId) {
+      supabase.from('store_popup_lists').select('lists').eq('store_id', effectiveStoreId).maybeSingle()
+        .then(({ data, error }) => {
+          if (!error && data?.lists) {
+            const merged = mergePopupListWithDefaults(data.lists)
+            setPopupLists(merged)
+            localStorage.setItem(`alphaPro_${effectiveStoreId}_popup_lists`, JSON.stringify(merged))
+          }
+        })
+    }
+    const handlePopupChanged = (e: any) => {
+      const detail = e.detail
+      if (detail?.lists && (!detail.storeId || !effectiveStoreId || detail.storeId === effectiveStoreId)) {
+        setPopupLists(mergePopupListWithDefaults(detail.lists))
+      }
+    }
+    window.addEventListener('alphaPopupListsChanged', handlePopupChanged)
+    return () => window.removeEventListener('alphaPopupListsChanged', handlePopupChanged)
+  }, [effectiveStoreId])
+
+  const persistPopupLists = async (nextLists: Record<string, PopupListItem[]>, toastMessage?: string) => {
+    setPopupLists(nextLists)
+    setIsSavingPopupLists(true)
+    try {
+      if (effectiveStoreId) {
+        localStorage.setItem(`alphaPro_${effectiveStoreId}_popup_lists`, JSON.stringify(nextLists))
+      }
+      localStorage.setItem('alphaPro_popup_lists', JSON.stringify(nextLists))
+      window.dispatchEvent(new CustomEvent('alphaUpdatePopupLists', {
+        detail: { lists: nextLists, storeId: effectiveStoreId }
+      }))
+      if (effectiveStoreId) {
+        await supabase.from('store_popup_lists').upsert({
+          store_id: effectiveStoreId,
+          lists: nextLists,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'store_id' })
+      }
+      if (toastMessage) props.showToast(toastMessage)
+    } catch (e) {
+      props.showToast('Perubahan tersimpan lokal, gagal sinkron cloud.')
+    } finally {
+      setIsSavingPopupLists(false)
+    }
+  }
+
+  const handleAddFeeTujuanItem = async () => {
+    const trimmed = newTujuanName.trim().toUpperCase()
+    if (!trimmed) return props.showToast('Isi nama tujuan / item terlebih dahulu!')
+    const currentList = popupLists[activeFeeCategory] || []
+    if (currentList.some(it => (it.name || '').toUpperCase() === trimmed || (it.id || '').toUpperCase() === trimmed)) {
+      return props.showToast(`"${trimmed}" sudah ada di daftar ini!`)
+    }
+    const feeVal = activeFeeCategory === 'AKSESORIS' ? 0 : parseNominal(newTujuanFee)
+    const icon = activeFeeCategory === 'AKSESORIS'
+      ? 'fa-headset'
+      : activeFeeCategory === 'BANK'
+        ? 'fa-building-columns'
+        : activeFeeCategory === 'SINERGI_PULSA'
+          ? 'fa-tower-cell'
+          : 'fa-wallet'
+    const color = activeFeeCategory === 'AKSESORIS'
+      ? 'text-purple-500'
+      : activeFeeCategory === 'SINERGI_PULSA'
+        ? 'text-teal-500'
+        : 'text-blue-500'
+    const nextLists = {
+      ...popupLists,
+      [activeFeeCategory]: [...currentList, { id: trimmed, name: trimmed, icon, color, fee: feeVal }]
+    }
+    setNewTujuanName('')
+    setNewTujuanFee('')
+    await persistPopupLists(nextLists, `"${trimmed}" ditambahkan & tersimpan!`)
+  }
+
+  const handleMoveFeeItem = async (idx: number, dir: -1 | 1) => {
+    const list = [...(popupLists[activeFeeCategory] || [])]
+    const targetIdx = idx + dir
+    if (targetIdx < 0 || targetIdx >= list.length) return
+    const [moved] = list.splice(idx, 1)
+    list.splice(targetIdx, 0, moved)
+    await persistPopupLists({ ...popupLists, [activeFeeCategory]: list })
+  }
+
+  const handleDeleteFeeItem = (idx: number) => {
+    const list = popupLists[activeFeeCategory] || []
+    const item = list[idx]
+    if (!item) return
+    const doDelete = () => {
+      const nextList = list.filter((_, i) => i !== idx)
+      persistPopupLists({ ...popupLists, [activeFeeCategory]: nextList }, `"${item.name}" dihapus dari daftar!`)
+    }
+    if (props.onConfirm) {
+      props.onConfirm('HAPUS TUJUAN', `Hapus "${item.name}" dari daftar pilihan tujuan?`, doDelete)
+    } else {
+      doDelete()
+    }
+  }
+
+  const handleResetFeeCategory = () => {
+    const doReset = () => {
+      const def = (DEFAULT_POPUP_LISTS[activeFeeCategory] || []).map(x => ({ ...x }))
+      persistPopupLists({ ...popupLists, [activeFeeCategory]: def }, 'Daftar tujuan kategori ini dikembalikan ke default!')
+    }
+    if (props.onConfirm) {
+      props.onConfirm('RESET DAFTAR TUJUAN', 'Kembalikan daftar tujuan & fee kategori ini ke bawaan awal?', doReset)
+    } else {
+      doReset()
+    }
+  }
   const [adminRules, setLocalAdminRules] = useState<Record<string, AdminRule[]>>(
     props.adminRules || {
       'Transfer Bank': [],
@@ -232,6 +529,428 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
     }
   }
 
+  const feeCategoryDefs: { key: 'BANK' | 'DANA' | 'ORDER_KUOTA' | 'FLIP' | 'SINERGI_PULSA' | 'AKSESORIS'; label: string; icon: string; sub: string }[] = [
+    { key: 'BANK', label: getChannelDisplayLabel('BANK', customLabels), icon: 'fa-building-columns', sub: 'Transfer Bank' },
+    { key: 'DANA', label: getChannelDisplayLabel('ewallet', customLabels), icon: 'fa-wallet', sub: 'E-Wallet' },
+    { key: 'ORDER_KUOTA', label: getChannelDisplayLabel('PPOB', customLabels), icon: 'fa-bolt', sub: 'PPOB' },
+    { key: 'FLIP', label: getChannelDisplayLabel('BANK_2', customLabels), icon: 'fa-arrow-right-arrow-left', sub: 'Transfer Sekunder' },
+    { key: 'SINERGI_PULSA', label: getChannelDisplayLabel('PPOB_2', customLabels), icon: 'fa-tower-cell', sub: 'Server Alternatif' },
+    { key: 'AKSESORIS', label: String(customLabels['AKSESORIS'] || 'Aksesoris'), icon: 'fa-headphones', sub: 'Non-Fee' }
+  ]
+
+  const renderFeeAplikasiSection = (isPcLayout: boolean) => {
+    const activeItems = popupLists[activeFeeCategory] || []
+    const activeCatMeta = feeCategoryDefs.find(c => c.key === activeFeeCategory) || feeCategoryDefs[0]
+    const isAksesoris = activeFeeCategory === 'AKSESORIS'
+
+    return (
+      <div className={cn(isPcLayout ? "flex-grow flex overflow-hidden p-8 gap-8 animate-in fade-in duration-300" : "px-1.5 pb-24 space-y-4 animate-in fade-in duration-300")}>
+        {/* Pilih Kategori & Form Tambah Tujuan */}
+        <div className={cn(isPcLayout ? "w-[400px] shrink-0 h-full flex flex-col gap-5 overflow-y-auto pr-2 scrollbar-thin" : "space-y-4")}>
+          <div className={cn(isPcLayout ? "bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm space-y-4" : "p-4 shadow-sm border border-gray-200 rounded-2xl bg-white space-y-3.5")}>
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-2.5">
+              <div>
+                <h4 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-2">
+                  <i className="fa-solid fa-layer-group text-amber-500"></i> Pilih Aplikasi / Layanan
+                </h4>
+                <p className="text-[9.5px] font-bold text-slate-400 mt-0.5">Klik aplikasi untuk mengatur daftar tujuan &amp; fee</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {feeCategoryDefs.map(cat => {
+                const count = (popupLists[cat.key] || []).length
+                const active = activeFeeCategory === cat.key
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => setActiveFeeCategory(cat.key)}
+                    className={cn(
+                      "p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1",
+                      active
+                        ? "bg-amber-50 border-amber-400 ring-2 ring-amber-200/70 text-amber-950 shadow-xs"
+                        : "bg-slate-50/70 border-slate-200/80 text-slate-700 hover:bg-slate-100"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <i className={cn("fa-solid text-xs", cat.icon, active ? "text-amber-600" : "text-slate-400")}></i>
+                      <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", active ? "bg-amber-500 text-white" : "bg-white text-slate-500 border border-slate-200")}>
+                        {count}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10.5px] font-black leading-tight truncate">{cat.label}</p>
+                      <p className="text-[8px] font-bold text-slate-400 truncate">{cat.sub}</p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className={cn(isPcLayout ? "bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm space-y-4" : "p-4 shadow-sm border border-gray-200 rounded-2xl bg-white space-y-3")}>
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700">
+              <h4 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-2">
+                <i className="fa-solid fa-plus-circle text-amber-500"></i> Tambah Tujuan ({activeCatMeta.label})
+              </h4>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[9px] font-black text-slate-500 uppercase tracking-wider mb-1 ml-1">
+                  {isAksesoris ? 'Nama Aksesoris Baru' : 'Nama Tujuan / Bank'}
+                </label>
+                <input
+                  type="text"
+                  placeholder={isAksesoris ? 'Contoh: KABEL TYPE-C' : 'Contoh: SEABANK / OVO'}
+                  value={newTujuanName}
+                  onChange={e => setNewTujuanName(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddFeeTujuanItem() } }}
+                  className="form-input-modern w-full text-xs font-black px-3 py-2.5 uppercase"
+                />
+              </div>
+              {!isAksesoris && (
+                <div>
+                  <label className="block text-[9px] font-black text-slate-500 uppercase tracking-wider mb-1 ml-1">
+                    Fee Aplikasi (Rp)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Contoh: 700 atau 0"
+                    value={newTujuanFee}
+                    onChange={e => setNewTujuanFee(formatInputRupiah(e.target.value))}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddFeeTujuanItem() } }}
+                    className="form-input-modern w-full text-xs font-black px-3 py-2.5"
+                  />
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={isSavingPopupLists}
+              onClick={handleAddFeeTujuanItem}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <i className="fa-solid fa-plus"></i> Tambah ke {activeCatMeta.label}
+            </button>
+          </div>
+        </div>
+
+        {/* Daftar Tujuan & Edit Fee Langsung */}
+        <div className={cn(isPcLayout ? "flex-1 flex flex-col bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden" : "p-4 shadow-sm border border-gray-200 rounded-2xl bg-white space-y-3")}>
+          <div className={cn(isPcLayout ? "px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3 shrink-0" : "flex items-center justify-between gap-2 pb-2 border-b border-slate-100")}>
+            <div className="min-w-0">
+              <h4 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider truncate">
+                Daftar Tujuan &amp; Fee — {activeCatMeta.label}
+              </h4>
+              <p className="text-[9px] font-bold text-slate-400 mt-0.5">
+                {isAksesoris ? 'Atur nama & urutan daftar aksesoris' : 'Ubah nominal Fee Aplikasi langsung di tiap baris lalu klik Simpan'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetFeeCategory}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[9px] font-black uppercase tracking-wider shrink-0 cursor-pointer"
+              title="Kembalikan daftar kategori ini ke bawaan"
+            >
+              <i className="fa-solid fa-rotate-left mr-1"></i> Reset
+            </button>
+          </div>
+
+          <div className={cn(isPcLayout ? "flex-1 overflow-y-auto p-6 space-y-2.5 scrollbar-thin" : "space-y-2")}>
+            {activeItems.length === 0 ? (
+              <div className="text-center py-8 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <i className="fa-solid fa-inbox text-slate-300 text-2xl mb-2"></i>
+                <p className="text-[10px] font-black text-slate-500 uppercase">Belum ada pilihan tujuan di {activeCatMeta.label}</p>
+                <p className="text-[9px] font-medium text-slate-400 mt-0.5">Tambahkan tujuan baru di form atas jika diperlukan</p>
+              </div>
+            ) : (
+              activeItems.map((item, idx) => (
+                <div
+                  key={`${item.id}-${idx}`}
+                  className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/90 flex items-center gap-2 transition-all"
+                >
+                  <div className="flex flex-col gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveFeeItem(idx, -1)}
+                      className="w-6 h-5 rounded bg-white border border-slate-200 text-slate-500 hover:text-blue-600 disabled:opacity-30 flex items-center justify-center text-[8px] cursor-pointer"
+                      title="Naikkan urutan"
+                    >
+                      <i className="fa-solid fa-chevron-up"></i>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === activeItems.length - 1}
+                      onClick={() => handleMoveFeeItem(idx, 1)}
+                      className="w-6 h-5 rounded bg-white border border-slate-200 text-slate-500 hover:text-blue-600 disabled:opacity-30 flex items-center justify-center text-[8px] cursor-pointer"
+                      title="Turunkan urutan"
+                    >
+                      <i className="fa-solid fa-chevron-down"></i>
+                    </button>
+                  </div>
+
+                  <div className="w-8 h-8 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center shrink-0">
+                    <i className={cn("fa-solid text-xs", item.icon || activeCatMeta.icon, item.color || 'text-blue-600')}></i>
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <input
+                      type="text"
+                      value={item.name}
+                      onChange={e => {
+                        const val = e.target.value.toUpperCase()
+                        setPopupLists(prev => {
+                          const list = [...(prev[activeFeeCategory] || [])]
+                          if (list[idx]) list[idx] = { ...list[idx], name: val, id: list[idx].id || val }
+                          return { ...prev, [activeFeeCategory]: list }
+                        })
+                      }}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] font-black text-slate-900 outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {!isAksesoris && (
+                    <div className="w-28 shrink-0">
+                      <div className="relative">
+                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-black text-amber-700">Rp</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={item.fee ? Number(item.fee).toLocaleString('id-ID') : '0'}
+                          onChange={e => {
+                            const num = parseNominal(e.target.value)
+                            setPopupLists(prev => {
+                              const list = [...(prev[activeFeeCategory] || [])]
+                              if (list[idx]) list[idx] = { ...list[idx], fee: num }
+                              return { ...prev, [activeFeeCategory]: list }
+                            })
+                          }}
+                          onFocus={e => e.target.select()}
+                          className="w-full bg-amber-50/70 border border-amber-200 rounded-lg pl-7 pr-2 py-1.5 text-[11px] font-black text-amber-900 text-right tabular-nums outline-none focus:border-amber-500 focus:bg-white"
+                          title="Fee Aplikasi"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFeeItem(idx)}
+                    className="w-8 h-8 rounded-lg bg-white border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    title="Hapus tujuan ini"
+                  >
+                    <i className="fa-solid fa-trash-can text-[11px]"></i>
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className={cn(isPcLayout ? "px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end shrink-0" : "pt-2")}>
+            <button
+              type="button"
+              disabled={isSavingPopupLists}
+              onClick={() => persistPopupLists(popupLists, `Fee Aplikasi & daftar ${activeCatMeta.label} berhasil disimpan!`)}
+              className={cn(
+                isPcLayout ? "px-6 py-2.5" : "w-full py-3",
+                "rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-white text-[10.5px] font-black uppercase tracking-wider shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
+              )}
+            >
+              {isSavingPopupLists ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-floppy-disk"></i>}
+              Simpan Fee Aplikasi &amp; Tujuan
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const renderCustomTombolSection = (isPcLayout: boolean) => (
+    <div className={cn(isPcLayout ? "flex-grow overflow-y-auto p-8 animate-in fade-in duration-300 scrollbar-thin" : "px-1.5 pb-24 space-y-4 animate-in fade-in duration-300")}>
+      <div className={cn(isPcLayout ? "max-w-4xl mx-auto space-y-5" : "space-y-3.5")}>
+        <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <i className="fa-solid fa-sliders text-sm"></i>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-black text-indigo-950 uppercase tracking-wider">Kustomisasi Nama Tombol (Khusus Owner)</p>
+            <p className="text-[9.5px] font-bold text-indigo-700 mt-0.5">Ubah nama tombol Form Transaksi &amp; tampil/sembunyikan tombol untuk seluruh HP Kasir</p>
+          </div>
+        </div>
+
+        {/* Grup 1: Mode Layanan Utama */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+            <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Baris 1: Mode Layanan Utama</h4>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[
+              { key: 'DIGITAL', label: 'Transfer' },
+              { key: 'TARIK', label: 'Tarik Tunai' },
+              { key: 'AKSESORIS', label: 'Aksesoris' },
+              { key: 'VOUCHER', label: 'Voucher' }
+            ].map(item => (
+              <div key={item.key}>
+                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">{item.label}</label>
+                <input
+                  type="text"
+                  value={tempLabels[item.key] ?? ''}
+                  onChange={e => setTempLabels(prev => ({ ...prev, [item.key]: e.target.value }))}
+                  placeholder={item.label}
+                  className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Grup 2: Pilihan Sumber Transfer */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+              <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Pilihan Sumber Transfer / Aplikasi</h4>
+            </div>
+            <span className="text-[8.5px] text-slate-400 font-bold">Nama &amp; Tampil/Sembunyi</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {[
+              { key: 'BANK', systemId: 'BANK' as TransferSystemId, defaultName: 'Bank UOB', sub: 'Bank', icon: 'fa-building-columns' },
+              { key: 'ewallet', systemId: 'ewallet' as TransferSystemId, defaultName: 'DANA', sub: 'E-Wallet', icon: 'fa-wallet' },
+              { key: 'PPOB', systemId: 'PPOB' as TransferSystemId, defaultName: 'Order Kuota', sub: 'PPOB', icon: 'fa-bolt' },
+              { key: 'BANK_2', systemId: 'BANK_2' as TransferSystemId, defaultName: 'Flip', sub: 'Transfer', icon: 'fa-arrow-right-arrow-left' },
+              { key: 'PPOB_2', systemId: 'PPOB_2' as TransferSystemId, defaultName: 'Sinergi Pulsa', sub: 'PPOB', icon: 'fa-tower-cell' }
+            ].map(({ key, systemId, defaultName, sub, icon }) => {
+              const isHidden = isChannelHidden(systemId, tempLabels)
+              const currentVal = (tempLabels[key] || (key === 'ewallet' ? tempLabels['DANA'] : key === 'PPOB' ? tempLabels['ORDER KUOTA'] : key === 'BANK_2' ? tempLabels['FLIP'] : key === 'PPOB_2' ? tempLabels['SINERGI PULSA'] : '') || '') as string
+              return (
+                <div key={key} className={cn("p-3 rounded-xl border transition-all flex flex-col justify-between", isHidden ? "bg-red-50/50 border-red-200" : "bg-slate-50/60 border-slate-200")}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <i className={cn("fa-solid text-[11px]", icon, isHidden ? "text-red-400" : "text-emerald-600")}></i>
+                      <div className="min-w-0">
+                        <span className={cn("text-[9.5px] font-black uppercase block truncate", isHidden ? "text-red-500 line-through" : "text-slate-800")}>{defaultName}</span>
+                        <span className="text-[7.5px] font-bold text-slate-400 block leading-none">{sub}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTempLabels(prev => {
+                          const nextHidden = !isChannelHidden(systemId, prev)
+                          const next = { ...prev, ['HIDE_' + key]: nextHidden }
+                          if (key === 'ewallet') next['HIDE_DANA'] = nextHidden
+                          if (key === 'PPOB') next['HIDE_ORDER KUOTA'] = nextHidden
+                          if (key === 'BANK_2') next['HIDE_FLIP'] = nextHidden
+                          if (key === 'PPOB_2') next['HIDE_SINERGI PULSA'] = nextHidden
+                          return next
+                        })
+                      }}
+                      className={cn("px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0", isHidden ? "bg-red-500 text-white" : "bg-emerald-50 text-emerald-700 border border-emerald-200")}
+                    >
+                      <i className={cn("fa-solid text-[7.5px]", isHidden ? "fa-eye-slash" : "fa-eye")}></i>
+                      {isHidden ? 'Sembunyi' : 'Tampil'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={currentVal}
+                    onChange={e => {
+                      const val = e.target.value
+                      setTempLabels(prev => {
+                        const next = { ...prev, [key]: val }
+                        if (key === 'ewallet') next['DANA'] = val
+                        if (key === 'PPOB') next['ORDER KUOTA'] = val
+                        if (key === 'BANK_2') next['FLIP'] = val
+                        if (key === 'PPOB_2') next['SINERGI PULSA'] = val
+                        return next
+                      })
+                    }}
+                    placeholder={defaultName}
+                    disabled={isHidden}
+                    className={cn("w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none", isHidden ? "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed italic" : "bg-white border-slate-200 focus:border-emerald-500 text-slate-900")}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Grup 3: Pilihan Sumber Tarik Tunai */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+              <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Pilihan Sumber Tarik Tunai</h4>
+            </div>
+            <span className="text-[8.5px] text-slate-400 font-bold">Nama &amp; Tampil/Sembunyi</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {[
+              { key: 'EDC / ATM', defaultName: 'EDC/ATM', icon: 'fa-credit-card' },
+              { key: 'QRIS', defaultName: 'QRIS', icon: 'fa-qrcode' },
+              { key: 'TRANSFER BANK', defaultName: 'TRANSFER', icon: 'fa-building-columns' },
+              { key: 'TARIK_DANA', defaultName: 'DANA', icon: 'fa-wallet' },
+              { key: 'GOPAY', defaultName: 'GOPAY', icon: 'fa-wallet' }
+            ].map(({ key, defaultName, icon }) => {
+              const isHidden = !!tempLabels['HIDE_' + key]
+              return (
+                <div key={key} className={cn("p-3 rounded-xl border transition-all flex flex-col justify-between", isHidden ? "bg-red-50/50 border-red-200" : "bg-slate-50/60 border-slate-200")}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <i className={cn("fa-solid text-[11px]", icon, isHidden ? "text-red-400" : "text-purple-600")}></i>
+                      <span className={cn("text-[9.5px] font-black uppercase truncate", isHidden ? "text-red-500 line-through" : "text-slate-800")}>{defaultName}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTempLabels(prev => ({ ...prev, ['HIDE_' + key]: !prev['HIDE_' + key] }))}
+                      className={cn("px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0", isHidden ? "bg-red-500 text-white" : "bg-emerald-50 text-emerald-700 border border-emerald-200")}
+                    >
+                      <i className={cn("fa-solid text-[7.5px]", isHidden ? "fa-eye-slash" : "fa-eye")}></i>
+                      {isHidden ? 'Sembunyi' : 'Tampil'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={tempLabels[key] ?? ''}
+                    onChange={e => setTempLabels(prev => ({ ...prev, [key]: e.target.value }))}
+                    placeholder={defaultName}
+                    disabled={isHidden}
+                    className={cn("w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none", isHidden ? "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed italic" : "bg-white border-slate-200 focus:border-purple-500 text-slate-900")}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Tombol Simpan & Reset */}
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={handleResetCustomLabels}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider cursor-pointer transition-all"
+          >
+            <i className="fa-solid fa-rotate-left mr-1.5"></i> Reset Default
+          </button>
+          <button
+            type="button"
+            disabled={isSavingLabels}
+            onClick={handleSaveCustomLabels}
+            className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-[10.5px] font-black uppercase tracking-wider shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
+          >
+            {isSavingLabels ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-check"></i>}
+            Simpan &amp; Terapkan ke Kasir
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+
   if (props.activeStoreId === 'all') {
     const warningContent = (
       <div className="flex-grow h-full flex items-center justify-center p-6">
@@ -283,24 +1002,46 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
             </button>
             <div className="flex-1">
               <h1 className="text-base font-black text-slate-800 dark:text-slate-100 tracking-wide uppercase">
-                {activeOtoTab === 'teks' ? 'Teks Otomatis & Preset Transaksi' : 'Atur Admin Otomatis'}
+                {activeOtoTab === 'teks'
+                  ? 'Teks Otomatis & Preset Transaksi'
+                  : activeOtoTab === 'admin'
+                    ? 'Biaya Admin Otomatis'
+                    : activeOtoTab === 'fee'
+                      ? 'Setting Fee Aplikasi & Tujuan'
+                      : 'Custom Nama Aplikasi & Tombol'}
               </h1>
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase mt-0.5">
-                {activeOtoTab === 'teks' ? 'Kelola preset teks dan harga untuk mempermudah input transaksi kasir' : 'Atur rentang nominal dan biaya admin secara otomatis'}
+                {activeOtoTab === 'teks'
+                  ? 'Kelola preset teks dan harga untuk mempermudah input transaksi kasir'
+                  : activeOtoTab === 'admin'
+                    ? 'Atur rentang nominal dan biaya admin secara otomatis'
+                    : activeOtoTab === 'fee'
+                      ? 'Atur daftar pilihan tujuan transaksi dan biaya potongan fee aplikasi'
+                      : 'Kustomisasi nama tombol layanan dan tampil/sembunyikan tombol kasir'}
               </p>
             </div>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setActiveOtoTab('teks')} className={cn("px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all", activeOtoTab === 'teks' ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30" : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700")}>
-              <i className="fa-solid fa-bolt mr-2"></i> Teks Otomatis
+          <div className="flex gap-2 flex-wrap justify-end">
+            <button onClick={() => setActiveOtoTab('teks')} className={cn("px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer", activeOtoTab === 'teks' ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30" : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700")}>
+              <i className="fa-solid fa-bolt mr-1.5"></i> Teks Otomatis
             </button>
-            <button onClick={() => setActiveOtoTab('admin')} className={cn("px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all", activeOtoTab === 'admin' ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/30" : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700")}>
-              <i className="fa-solid fa-percent mr-2"></i> Admin Otomatis
+            <button onClick={() => setActiveOtoTab('admin')} className={cn("px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer", activeOtoTab === 'admin' ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/30" : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700")}>
+              <i className="fa-solid fa-percent mr-1.5"></i> Biaya Admin
             </button>
+            <button onClick={() => setActiveOtoTab('fee')} className={cn("px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer", activeOtoTab === 'fee' ? "bg-amber-500 text-white shadow-lg shadow-amber-500/30" : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700")}>
+              <i className="fa-solid fa-coins mr-1.5"></i> Fee Aplikasi
+            </button>
+            {isOwner && (
+              <button onClick={() => setActiveOtoTab('tombol')} className={cn("px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer", activeOtoTab === 'tombol' ? "bg-purple-600 text-white shadow-lg shadow-purple-500/30" : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700")}>
+                <i className="fa-solid fa-sliders mr-1.5"></i> Nama Tombol
+              </button>
+            )}
           </div>
         </div>
 
         {/* Content Pane */}
+        {activeOtoTab === 'fee' && renderFeeAplikasiSection(true)}
+        {activeOtoTab === 'tombol' && isOwner && renderCustomTombolSection(true)}
         {activeOtoTab === 'teks' && (
         <div className="flex-grow flex overflow-hidden p-8 gap-8 animate-in fade-in duration-300">
           {/* Left Column: Form */}
@@ -648,10 +1389,22 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
              </div>
              <div className="flex-1 min-w-0">
                <p className="text-[10px] font-bold text-white mb-0.5 truncate">
-                 {activeOtoTab === 'admin' ? 'Atur tarif admin bertingkat per nominal' : 'Setting keterangan otomatis'}
+                 {activeOtoTab === 'admin'
+                   ? 'Atur tarif admin bertingkat per nominal'
+                   : activeOtoTab === 'fee'
+                     ? 'Biaya admin aplikasi / potongan fee bank'
+                     : activeOtoTab === 'tombol'
+                       ? 'Terapkan nama tombol ke seluruh HP kasir'
+                       : 'Setting keterangan otomatis'}
                </p>
                <h2 className="text-base font-black text-white leading-none truncate">
-                 {activeOtoTab === 'admin' ? 'Biaya Admin Otomatis' : 'Teks Otomatis'}
+                 {activeOtoTab === 'admin'
+                   ? 'Biaya Admin Otomatis'
+                   : activeOtoTab === 'fee'
+                     ? 'Setting Fee Aplikasi'
+                     : activeOtoTab === 'tombol'
+                       ? 'Custom Nama Aplikasi'
+                       : 'Teks Otomatis'}
                </h2>
              </div>
              <button onClick={() => {
@@ -669,15 +1422,25 @@ const OtomatisView: React.FC<OtomatisViewProps> = (props) => {
         </div>
       </div>
 
-      <div className="px-4 flex gap-2 mb-4 -mt-3 relative z-20">
-        <button onClick={() => setActiveOtoTab('teks')} className={cn("flex-1 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all", activeOtoTab === 'teks' ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30" : "bg-white text-gray-500 border border-gray-200")}>
-          <i className="fa-solid fa-bolt mr-2"></i> Teks Otomatis
+      <div className={cn("px-2.5 grid gap-1.5 mb-4 -mt-3 relative z-20", isOwner ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+        <button onClick={() => setActiveOtoTab('teks')} className={cn("py-2.5 px-2 rounded-xl text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer", activeOtoTab === 'teks' ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25" : "bg-white text-gray-500 border border-gray-200")}>
+          <i className="fa-solid fa-bolt"></i> Teks Oto
         </button>
-        <button onClick={() => setActiveOtoTab('admin')} className={cn("flex-1 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all", activeOtoTab === 'admin' ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/30" : "bg-white text-gray-500 border border-gray-200")}>
-          <i className="fa-solid fa-percent mr-2"></i> Admin Otomatis
+        <button onClick={() => setActiveOtoTab('admin')} className={cn("py-2.5 px-2 rounded-xl text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer", activeOtoTab === 'admin' ? "bg-emerald-600 text-white shadow-md shadow-emerald-500/25" : "bg-white text-gray-500 border border-gray-200")}>
+          <i className="fa-solid fa-percent"></i> Biaya Admin
         </button>
+        <button onClick={() => setActiveOtoTab('fee')} className={cn("py-2.5 px-2 rounded-xl text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer", activeOtoTab === 'fee' ? "bg-amber-500 text-white shadow-md shadow-amber-500/25" : "bg-white text-gray-500 border border-gray-200")}>
+          <i className="fa-solid fa-coins"></i> Fee Aplikasi
+        </button>
+        {isOwner && (
+          <button onClick={() => setActiveOtoTab('tombol')} className={cn("py-2.5 px-2 rounded-xl text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer", activeOtoTab === 'tombol' ? "bg-purple-600 text-white shadow-md shadow-purple-500/25" : "bg-white text-gray-500 border border-gray-200")}>
+            <i className="fa-solid fa-sliders"></i> Nama Tombol
+          </button>
+        )}
       </div>
 
+      {activeOtoTab === 'fee' && renderFeeAplikasiSection(false)}
+      {activeOtoTab === 'tombol' && isOwner && renderCustomTombolSection(false)}
       {activeOtoTab === 'teks' && (
         <div className="px-1.5 pb-8 space-y-5 animate-in slide-in-from-left-4 duration-300">
           <div className="p-4 shadow-sm border border-gray-200 rounded-xl bg-white space-y-3">

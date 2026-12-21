@@ -106,14 +106,16 @@ jobs:
           name: "ALFAZA ALPHA POS v1.7.6"
           body: |
             ### Pembaruan Aplikasi v1.7.6
-            - **Tata Letak & Kejelasan Menu Pengaturan Akun:**
-              - Pengelompokan kategori rapi untuk Owner (*Toko & Karyawan*, *Keamanan & Sistem Kasir*, *Tampilan & Notifikasi*, *Perangkat & Data Cloud*) dan Kasir, serta tombol **Simpan** & notifikasi konfirmasi tersimpan pada setiap perubahan pengaturan.
-              - Pemisahan menu **Biaya Admin Otomatis** tepat di bawah **Teks & Keterangan Otomatis** untuk langsung membuka pengaturan tarif admin bertingkat.
-              - Penegasan batas garis kartu serta warna highlight lembut pada setiap kolom accordion yang dibuka (`>`).
+            - **Pusat Pengaturan Kasir & Biaya Admin (4 Tab Terpusat):**
+              - Kelompok **Pengaturan Kasir & Biaya Admin** di halaman Akun berisi **Harga Modal & Ket Otomatis**, **Biaya Admin Otomatis**, **Setting Fee Aplikasi**, dan **Custom Nama Aplikasi** (khusus Owner).
+              - Keempatnya terhubung ke 1 halaman pengaturan 4 tab terpusat (Kasir dapat kelola Harga Modal & Ket, Biaya Admin, dan Fee Aplikasi/Tujuan; Owner juga bisa kelola Custom Nama Tombol), tanpa menghapus tombol pensil di Form Transaksi.
+              - Pintasan **Setting Teks & Biaya Admin Otomatis** dipindahkan ke bawah header modal Kustomisasi Nama Tombol di Form Transaksi.
+            - **Tata Letak Beranda Owner, Kasir & Mode Tablet:**
+              - Kartu **Pengaturan Switch** (*Nama Toko & Nama Kasir*) yang ringkas dan jelas menggantikan posisi tombol bawah Kartu Biru Owner, sementara tombol panah **Kelola Aset** & **Rincian Laci** diletakkan rapi di bawah ikon logo masing-masing.
+              - Kartu biru Beranda saat Mode Kasir tampil lebih ringkas tanpa tombol bawah tambahan, dan header *Kategori Layanan* tampil bersih.
+              - Perbaikan responsivitas kartu **Identitas Toko** agar kolom *Nama Toko* & *Slogan Utama* terbaca lega di mode tablet.
             - **Penyempurnaan Ringkasan Saldo Beranda & Akurasi Mode Dompet:**
-              - Penggantian *Total Aset Masuk* menjadi **Total Modal Disetor** (*Modal Awal + Tambah Saldo hari ini*), lengkap dengan sub-teks fungsi di bawah ke-4 nominal pada Beranda HP.
-              - Penyelarasan **Total Aset Likuid**: ikut menjumlahkan Dompet Owner saat Mode Dompet `ON`, dan tetap `Aset Bank + Laci Kasir` saat Mode Dompet `OFF`.
-              - Sinkronisasi penuh perhitungan **Laci Kasir** di Beranda dengan `penjualanVoucherTunai` serta mutasi `Pindah Saldo` & `Ambil Tunai Owner`.
+              - **Total Modal Disetor** menggantikan *Total Aset Masuk* lengkap dengan sub-teks fungsi di ke-4 nominal, serta penyelarasan **Total Aset Likuid** (ikut Dompet Owner saat Mode Dompet `ON`, Bank + Laci saat `OFF`) dan sinkronisasi **Laci Kasir**.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

@@ -17,6 +17,120 @@ export type TransferSystemId = 'BANK' | 'ewallet' | 'PPOB' | 'BANK_2' | 'PPOB_2'
 export const TransferSystemId = {};
 export type AppSystemId = TransferSystemId | 'TARIK' | 'AKSESORIS' | 'VOUCHER' | 'OTHER';
 
+export interface PopupListItem {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  fee?: number;
+}
+
+export const DEFAULT_POPUP_ITEMS: Record<string, PopupListItem[]> = {
+  'TRANSFER_BANK': [
+    { id: 'BANK BRI', name: 'BRI', icon: 'fa-building-columns', color: 'text-blue-600', fee: 0 },
+    { id: 'BANK BNI', name: 'BNI', icon: 'fa-building-columns', color: 'text-orange-600', fee: 0 },
+    { id: 'BANK BCA', name: 'BCA', icon: 'fa-building-columns', color: 'text-blue-800', fee: 0 },
+    { id: 'BANK MANDIRI', name: 'MANDIRI', icon: 'fa-building-columns', color: 'text-yellow-600', fee: 0 },
+    { id: 'BANK LAINNYA', name: 'LAINNYA', icon: 'fa-building-columns', color: 'text-slate-600', fee: 0 }
+  ],
+  'TOPUP_EWALLET': [
+    { id: 'DANA', name: 'DANA', icon: 'fa-wallet', color: 'text-blue-500', fee: 200 },
+    { id: 'GOPAY', name: 'GOPAY', icon: 'fa-wallet', color: 'text-green-500', fee: 900 },
+    { id: 'OVO', name: 'OVO', icon: 'fa-wallet', color: 'text-purple-500', fee: 700 },
+    { id: 'SHOPEEPAY', name: 'SHOPEEPAY', icon: 'fa-wallet', color: 'text-orange-500', fee: 100 },
+    { id: 'LINKAJA', name: 'LINKAJA', icon: 'fa-wallet', color: 'text-red-500', fee: 800 }
+  ],
+  'PPOB': [
+    { id: 'MAXIM', name: 'MAXIM', icon: 'fa-car', color: 'text-yellow-500', fee: 2200 },
+    { id: 'PULSA', name: 'PULSA', icon: 'fa-mobile-screen', color: 'text-amber-500', fee: 0 },
+    { id: 'TOKEN LISTRIK', name: 'TOKEN LISTRIK', icon: 'fa-bolt', color: 'text-amber-500', fee: 1850 },
+    { id: 'PDAM', name: 'PDAM', icon: 'fa-faucet-drip', color: 'text-blue-400', fee: 0 },
+    { id: 'TAGIHAN LAIN', name: 'TAGIHAN LAIN', icon: 'fa-file-invoice', color: 'text-slate-500', fee: 0 }
+  ],
+  'TARIK_TUNAI': [
+    { id: 'EDC / ATM', name: 'EDC/ATM', icon: 'fa-credit-card', color: 'text-slate-600' },
+    { id: 'QRIS', name: 'QRIS', icon: 'fa-qrcode', color: 'text-[#0066ff]' },
+    { id: 'TRANSFER BANK', name: 'TRANSFER', icon: 'fa-building-columns', color: 'text-blue-600' },
+    { id: 'DANA', name: 'DANA', icon: 'fa-wallet', color: 'text-blue-500' },
+    { id: 'GOPAY', name: 'GOPAY', icon: 'fa-wallet', color: 'text-green-500' }
+  ],
+  'AKSESORIS': [
+    { id: 'CHARGER', name: 'CHARGER', icon: 'fa-plug', color: 'text-blue-500' },
+    { id: 'KABEL DATA', name: 'KABEL DATA', icon: 'fa-bolt', color: 'text-amber-500' },
+    { id: 'HEADSET', name: 'HEADSET', icon: 'fa-headphones', color: 'text-purple-500' },
+    { id: 'TEMPERED GLASS', name: 'TEMPERED GLASS', icon: 'fa-mobile-screen', color: 'text-emerald-500' },
+    { id: 'CASING', name: 'CASING', icon: 'fa-shield-halved', color: 'text-indigo-500' },
+    { id: 'POWERBANK', name: 'POWERBANK', icon: 'fa-battery-full', color: 'text-teal-500' },
+    { id: 'SPEAKER', name: 'SPEAKER', icon: 'fa-volume-high', color: 'text-rose-500' },
+    { id: 'MEMORY / OTG', name: 'MEMORY / OTG', icon: 'fa-hard-drive', color: 'text-cyan-500' },
+    { id: 'HOLDER HP', name: 'HOLDER HP', icon: 'fa-mobile', color: 'text-orange-500' },
+    { id: 'LAINNYA', name: 'LAINNYA', icon: 'fa-box-open', color: 'text-slate-600' }
+  ]
+};
+
+export const DEFAULT_POPUP_LISTS: Record<string, PopupListItem[]> = {
+  BANK: DEFAULT_POPUP_ITEMS['TRANSFER_BANK'],
+  ORDER_KUOTA: [...DEFAULT_POPUP_ITEMS['TOPUP_EWALLET'], ...DEFAULT_POPUP_ITEMS['PPOB']],
+  FLIP: [...DEFAULT_POPUP_ITEMS['TRANSFER_BANK'], ...DEFAULT_POPUP_ITEMS['TOPUP_EWALLET']],
+  DANA: [],
+  SINERGI_PULSA: [...DEFAULT_POPUP_ITEMS['PPOB'], ...DEFAULT_POPUP_ITEMS['TOPUP_EWALLET']],
+  AKSESORIS: DEFAULT_POPUP_ITEMS['AKSESORIS']
+};
+
+export const mergePopupListWithDefaults = (sourceLists?: Record<string, any[]> | null): Record<string, PopupListItem[]> => {
+  if (!sourceLists || typeof sourceLists !== 'object') {
+    return Object.fromEntries(
+      Object.entries(DEFAULT_POPUP_LISTS).map(([k, v]) => [k, v.map(item => ({ ...item }))])
+    );
+  }
+  const res: Record<string, PopupListItem[]> = {};
+  for (const key of ['BANK', 'ORDER_KUOTA', 'FLIP', 'DANA', 'SINERGI_PULSA', 'AKSESORIS']) {
+    const src = sourceLists[key];
+    const def = DEFAULT_POPUP_LISTS[key] || [];
+    if (Array.isArray(src)) {
+      res[key] = src.length === 0
+        ? []
+        : src.map(item => {
+            const defaultItem = def.find((d) => d.id === item.id || d.name === item.name);
+            const hasFee = item.fee !== undefined && item.fee !== null && !isNaN(Number(item.fee));
+            const itemFee = hasFee ? Number(item.fee) : (defaultItem?.fee !== undefined ? Number(defaultItem.fee) : 0);
+            return {
+              ...(defaultItem || {}),
+              ...item,
+              fee: itemFee
+            };
+          });
+    } else {
+      res[key] = def.map(item => ({ ...item }));
+    }
+  }
+  return res;
+};
+
+/**
+ * Sinkronisasi dua arah key System ID dan alias legacy untuk custom button labels
+ */
+export const syncCustomLabelAliases = (labels: Record<string, any>): Record<string, any> => {
+  const synced = { ...labels };
+  if (synced.ewallet) synced.DANA = synced.ewallet;
+  else if (synced.DANA) synced.ewallet = synced.DANA;
+
+  if (synced.PPOB) synced['ORDER KUOTA'] = synced.PPOB;
+  else if (synced['ORDER KUOTA']) synced.PPOB = synced['ORDER KUOTA'];
+
+  if (synced.BANK_2) synced.FLIP = synced.BANK_2;
+  else if (synced.FLIP) synced.BANK_2 = synced.FLIP;
+
+  if (synced.PPOB_2) synced['SINERGI PULSA'] = synced.PPOB_2;
+  else if (synced['SINERGI PULSA']) synced.PPOB_2 = synced['SINERGI PULSA'];
+
+  if (synced.HIDE_ewallet !== undefined) synced.HIDE_DANA = synced.HIDE_ewallet;
+  if (synced.HIDE_PPOB !== undefined) synced['HIDE_ORDER KUOTA'] = synced.HIDE_PPOB;
+  if (synced.HIDE_BANK_2 !== undefined) synced.HIDE_FLIP = synced.HIDE_BANK_2;
+  if (synced.HIDE_PPOB_2 !== undefined) synced['HIDE_SINERGI PULSA'] = synced.HIDE_PPOB_2;
+  return synced;
+};
+
 export interface TransferChannelDef {
   id: TransferSystemId;
   defaultLabel: string;

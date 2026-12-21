@@ -5,6 +5,9 @@ import { supabase } from '../lib/supabase'
 import { 
   TRANSFER_CHANNELS, 
   DEFAULT_CUSTOM_BUTTON_LABELS, 
+  DEFAULT_POPUP_ITEMS,
+  DEFAULT_POPUP_LISTS,
+  mergePopupListWithDefaults,
   getChannelDisplayLabel, 
   isChannelHidden, 
   getTransactionSystemId, 
@@ -28,48 +31,7 @@ const SUBCATEGORIES = [
   { id: 'PPOB', label: 'PPOB', icon: 'fa-bolt', color: 'bg-amber-100 text-amber-600', active: 'bg-amber-500 text-white', glow: 'shadow-[0_0_15px_rgba(245,158,11,0.4)]' },
 ];
 
-const ITEMS: Record<string, { id: string, name: string, icon: string, color: string, fee?: number }[]> = {
-  'TRANSFER_BANK': [
-    { id: 'BANK BRI', name: 'BRI', icon: 'fa-building-columns', color: 'text-blue-600', fee: 0 },
-    { id: 'BANK BNI', name: 'BNI', icon: 'fa-building-columns', color: 'text-orange-600', fee: 0 },
-    { id: 'BANK BCA', name: 'BCA', icon: 'fa-building-columns', color: 'text-blue-800', fee: 0 },
-    { id: 'BANK MANDIRI', name: 'MANDIRI', icon: 'fa-building-columns', color: 'text-yellow-600', fee: 0 },
-    { id: 'BANK LAINNYA', name: 'LAINNYA', icon: 'fa-building-columns', color: 'text-slate-600', fee: 0 }
-  ],
-  'TOPUP_EWALLET': [
-    { id: 'DANA', name: 'DANA', icon: 'fa-wallet', color: 'text-blue-500', fee: 200 },
-    { id: 'GOPAY', name: 'GOPAY', icon: 'fa-wallet', color: 'text-green-500', fee: 900 },
-    { id: 'OVO', name: 'OVO', icon: 'fa-wallet', color: 'text-purple-500', fee: 700 },
-    { id: 'SHOPEEPAY', name: 'SHOPEEPAY', icon: 'fa-wallet', color: 'text-orange-500', fee: 100 },
-    { id: 'LINKAJA', name: 'LINKAJA', icon: 'fa-wallet', color: 'text-red-500', fee: 800 }
-  ],
-  'PPOB': [
-    { id: 'MAXIM', name: 'MAXIM', icon: 'fa-car', color: 'text-yellow-500', fee: 2200 },
-    { id: 'PULSA', name: 'PULSA', icon: 'fa-mobile-screen', color: 'text-amber-500', fee: 0 },
-    { id: 'TOKEN LISTRIK', name: 'TOKEN LISTRIK', icon: 'fa-bolt', color: 'text-amber-500', fee: 1850 },
-    { id: 'PDAM', name: 'PDAM', icon: 'fa-faucet-drip', color: 'text-blue-400', fee: 0 },
-    { id: 'TAGIHAN LAIN', name: 'TAGIHAN LAIN', icon: 'fa-file-invoice', color: 'text-slate-500', fee: 0 }
-  ],
-  'TARIK_TUNAI': [
-    { id: 'EDC / ATM', name: 'EDC/ATM', icon: 'fa-credit-card', color: 'text-slate-600' },
-    { id: 'QRIS', name: 'QRIS', icon: 'fa-qrcode', color: 'text-[#0066ff]' },
-    { id: 'TRANSFER BANK', name: 'TRANSFER', icon: 'fa-building-columns', color: 'text-blue-600' },
-    { id: 'DANA', name: 'DANA', icon: 'fa-wallet', color: 'text-blue-500' },
-    { id: 'GOPAY', name: 'GOPAY', icon: 'fa-wallet', color: 'text-green-500' }
-  ],
-  'AKSESORIS': [
-    { id: 'CHARGER', name: 'CHARGER', icon: 'fa-plug', color: 'text-blue-500' },
-    { id: 'KABEL DATA', name: 'KABEL DATA', icon: 'fa-bolt', color: 'text-amber-500' },
-    { id: 'HEADSET', name: 'HEADSET', icon: 'fa-headphones', color: 'text-purple-500' },
-    { id: 'TEMPERED GLASS', name: 'TEMPERED GLASS', icon: 'fa-mobile-screen', color: 'text-emerald-500' },
-    { id: 'CASING', name: 'CASING', icon: 'fa-shield-halved', color: 'text-indigo-500' },
-    { id: 'POWERBANK', name: 'POWERBANK', icon: 'fa-battery-full', color: 'text-teal-500' },
-    { id: 'SPEAKER', name: 'SPEAKER', icon: 'fa-volume-high', color: 'text-rose-500' },
-    { id: 'MEMORY / OTG', name: 'MEMORY / OTG', icon: 'fa-hard-drive', color: 'text-cyan-500' },
-    { id: 'HOLDER HP', name: 'HOLDER HP', icon: 'fa-mobile', color: 'text-orange-500' },
-    { id: 'LAINNYA', name: 'LAINNYA', icon: 'fa-box-open', color: 'text-slate-600' }
-  ]
-};
+const ITEMS = DEFAULT_POPUP_ITEMS;
 
 interface TransactionFormProps {
   onSave: (data: { kategori: string, nominal: string, admin: string, keterangan: string }, options?: { activeTab: string, subTab: string, isAdminNonTunai: boolean, isSplit?: boolean, nonTunaiAmount?: number, tunaiAmount?: number }) => void
@@ -438,43 +400,6 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     : (localStorage.getItem('alphaPro_active_store_id') && localStorage.getItem('alphaPro_active_store_id') !== 'all'
         ? localStorage.getItem('alphaPro_active_store_id')
         : (localStorage.getItem('alphaPro_pantau_store_id') || null));
-
-  const DEFAULT_POPUP_LISTS: Record<string, any[]> = React.useMemo(() => ({
-    BANK: ITEMS['TRANSFER_BANK'],
-    ORDER_KUOTA: [...ITEMS['TOPUP_EWALLET'], ...ITEMS['PPOB']],
-    FLIP: [...ITEMS['TRANSFER_BANK'], ...ITEMS['TOPUP_EWALLET']],
-    DANA: [],
-    SINERGI_PULSA: [...ITEMS['PPOB'], ...ITEMS['TOPUP_EWALLET']],
-    AKSESORIS: ITEMS['AKSESORIS']
-  }), []);
-
-  const mergePopupListWithDefaults = React.useCallback((sourceLists: Record<string, any[]>) => {
-    if (!sourceLists || typeof sourceLists !== 'object') return DEFAULT_POPUP_LISTS;
-    const res: Record<string, any[]> = { ...DEFAULT_POPUP_LISTS };
-    for (const key of ['BANK', 'ORDER_KUOTA', 'FLIP', 'DANA', 'SINERGI_PULSA', 'AKSESORIS']) {
-      const src = sourceLists[key];
-      const def = DEFAULT_POPUP_LISTS[key] || [];
-      if (Array.isArray(src)) {
-        if (src.length === 0) {
-          res[key] = [];
-        } else {
-          res[key] = src.map(item => {
-            const defaultItem = def.find((d: any) => d.id === item.id || d.name === item.name);
-            const hasFee = item.fee !== undefined && item.fee !== null && !isNaN(Number(item.fee));
-            const itemFee = hasFee ? Number(item.fee) : (defaultItem?.fee !== undefined ? Number(defaultItem.fee) : 0);
-            return {
-              ...(defaultItem || {}),
-              ...item,
-              fee: itemFee
-            };
-          });
-        }
-      } else {
-        res[key] = def;
-      }
-    }
-    return res;
-  }, [DEFAULT_POPUP_LISTS]);
 
   const [popupLists, setPopupLists] = useState<Record<string, any[]>>(() => {
     try {
@@ -4238,21 +4163,6 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {onOpenTeksOtomatis && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsEditLabelsModalOpen(false);
-                      onOpenTeksOtomatis();
-                    }}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white text-[10.5px] font-black tracking-wide transition-all shadow-xs"
-                    title="Buka Setting Keterangan / Teks Otomatis"
-                  >
-                    <i className="fa-solid fa-bolt text-amber-200 text-[11px]"></i>
-                    <span className="hidden sm:inline">Teks Otomatis</span>
-                    <span className="sm:hidden">Teks Oto</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setIsEditLabelsModalOpen(false)}
@@ -4264,7 +4174,37 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             </div>
 
             {/* Body Modal */}
-            <div className="p-4 overflow-y-auto space-y-4 flex-1 custom-scrollbar text-left">
+            <div className="p-4 overflow-y-auto space-y-3.5 flex-1 custom-scrollbar text-left">
+              {/* Pintasan Pengaturan Teks & Biaya Admin Otomatis */}
+              {onOpenTeksOtomatis && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditLabelsModalOpen(false);
+                    onOpenTeksOtomatis();
+                  }}
+                  className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-indigo-50/80 hover:bg-indigo-100/80 active:scale-[0.99] border border-indigo-200/80 transition-all text-left group cursor-pointer shadow-2xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <i className="fa-solid fa-bolt text-xs"></i>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-black text-slate-900 leading-tight truncate">
+                        Setting Teks &amp; Biaya Admin Otomatis
+                      </p>
+                      <p className="text-[9.5px] font-semibold text-slate-500 mt-0.5 truncate">
+                        Atur preset keterangan cepat &amp; tarif admin otomatis
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-[9.5px] font-black uppercase tracking-wider shadow-2xs group-hover:bg-indigo-600 group-hover:text-white group-hover:border-indigo-600 transition-colors">
+                    Buka
+                    <i className="fa-solid fa-chevron-right text-[8px]"></i>
+                  </span>
+                </button>
+              )}
+
               {/* Grup 1: Mode Layanan Utama */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
                 <div className="flex items-center gap-1.5 mb-2.5">

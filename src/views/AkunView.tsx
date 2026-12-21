@@ -241,6 +241,13 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
     }
   }, [])
 
+  const openOtomatisTab = (tab: 'teks' | 'admin' | 'fee' | 'tombol') => {
+    sessionStorage.setItem('alphaPro_otomatis_return_view', 'view-akun');
+    sessionStorage.setItem('alphaPro_otomatis_tab', tab);
+    window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: tab }));
+    props.setActiveView?.('view-otomatis');
+  }
+
   const renderSettingSavedToast = () => {
     if (!settingToastMsg) return null
     return (
@@ -1517,33 +1524,25 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
 
             <div className="h-px bg-slate-100 dark:bg-slate-700 my-4" />
 
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-2 mb-1">Akses Tambahan</p>
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-2 mb-1">Pengaturan Kasir &amp; Biaya Admin</p>
 
-            {/* Teks Otomatis */}
+            {/* Harga Modal & Ket Otomatis */}
             <button
-              onClick={() => {
-                sessionStorage.setItem('alphaPro_otomatis_tab', 'teks');
-                window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'teks' }));
-                props.setActiveView?.('view-otomatis');
-              }}
+              onClick={() => openOtomatisTab('teks')}
               className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300 border border-slate-100 dark:border-slate-700/50 transition-all font-black text-xs uppercase tracking-wider text-left"
             >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-purple-50 dark:bg-purple-950/20 text-purple-600 dark:text-purple-400 shrink-0">
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-blue-50 dark:bg-blue-950/20 text-blue-600 dark:text-blue-400 shrink-0">
                   <i className="fa-solid fa-bolt text-xs"></i>
                 </div>
-                <span>Teks Otomatis</span>
+                <span>Harga Modal &amp; Ket Otomatis</span>
               </div>
               <i className="fa-solid fa-chevron-right text-[10px] opacity-30"></i>
             </button>
 
             {/* Biaya Admin Otomatis */}
             <button
-              onClick={() => {
-                sessionStorage.setItem('alphaPro_otomatis_tab', 'admin');
-                window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'admin' }));
-                props.setActiveView?.('view-otomatis');
-              }}
+              onClick={() => openOtomatisTab('admin')}
               className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-white hover:bg-emerald-50/50 dark:bg-slate-800 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300 border border-slate-100 dark:border-slate-700/50 transition-all font-black text-xs uppercase tracking-wider text-left"
             >
               <div className="flex items-center gap-3">
@@ -1554,6 +1553,36 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
               </div>
               <i className="fa-solid fa-chevron-right text-[10px] opacity-30"></i>
             </button>
+
+            {/* Setting Fee Aplikasi */}
+            <button
+              onClick={() => openOtomatisTab('fee')}
+              className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-white hover:bg-amber-50/50 dark:bg-slate-800 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300 border border-slate-100 dark:border-slate-700/50 transition-all font-black text-xs uppercase tracking-wider text-left"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-amber-50 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400 shrink-0">
+                  <i className="fa-solid fa-coins text-xs"></i>
+                </div>
+                <span>Setting Fee Aplikasi</span>
+              </div>
+              <i className="fa-solid fa-chevron-right text-[10px] opacity-30"></i>
+            </button>
+
+            {/* Custom Nama Aplikasi (Khusus Owner) */}
+            {props.kasirRole === 'owner' && (
+              <button
+                onClick={() => openOtomatisTab('tombol')}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-white hover:bg-purple-50/50 dark:bg-slate-800 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300 border border-slate-100 dark:border-slate-700/50 transition-all font-black text-xs uppercase tracking-wider text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-purple-50 dark:bg-purple-950/20 text-purple-600 dark:text-purple-400 shrink-0">
+                    <i className="fa-solid fa-sliders text-xs"></i>
+                  </div>
+                  <span>Custom Nama Aplikasi</span>
+                </div>
+                <i className="fa-solid fa-chevron-right text-[10px] opacity-30"></i>
+              </button>
+            )}
 
             {/* Keluar Aplikasi */}
             <button
@@ -4139,21 +4168,17 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
             );
             const renderOtomatisItem = () => (
               <>
-                {/* Teks & Keterangan Otomatis */}
+                {/* Harga Modal & Ket Otomatis */}
                 <button
-                  onClick={() => {
-                    sessionStorage.setItem('alphaPro_otomatis_tab', 'teks');
-                    window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'teks' }));
-                    props.setActiveView?.('view-otomatis');
-                  }}
+                  onClick={() => openOtomatisTab('teks')}
                   className="w-full flex items-center px-4 py-3.5 hover:bg-blue-50/40 active:bg-blue-50 transition-colors text-left"
                 >
                   <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mr-3">
                     <i className="fa-solid fa-bolt text-xs"></i>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">Teks &amp; Keterangan Otomatis</p>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Atur pilihan teks cepat di form transaksi</p>
+                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">Harga Modal &amp; Ket Otomatis</p>
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Atur harga modal, jual, dan keterangan di form transaksi</p>
                   </div>
                   <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
                 </button>
@@ -4163,11 +4188,7 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
               <>
                 {/* Biaya Admin Otomatis */}
                 <button
-                  onClick={() => {
-                    sessionStorage.setItem('alphaPro_otomatis_tab', 'admin');
-                    window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'admin' }));
-                    props.setActiveView?.('view-otomatis');
-                  }}
+                  onClick={() => openOtomatisTab('admin')}
                   className="w-full flex items-center px-4 py-3.5 hover:bg-emerald-50/40 active:bg-emerald-50 transition-colors text-left"
                 >
                   <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mr-3">
@@ -4176,6 +4197,42 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                   <div className="flex-1 min-w-0">
                     <p className="text-[11.5px] font-black text-slate-900 leading-tight">Biaya Admin Otomatis</p>
                     <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Atur tarif admin bertingkat per nominal transaksi</p>
+                  </div>
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
+                </button>
+              </>
+            );
+            const renderFeeAplikasiItem = () => (
+              <>
+                {/* Setting Fee Aplikasi & Tujuan Transaksi */}
+                <button
+                  onClick={() => openOtomatisTab('fee')}
+                  className="w-full flex items-center px-4 py-3.5 hover:bg-amber-50/40 active:bg-amber-50 transition-colors text-left"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 mr-3">
+                    <i className="fa-solid fa-coins text-xs"></i>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">Setting Fee Aplikasi</p>
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Biaya admin aplikasi / potongan fee bank &amp; tujuan</p>
+                  </div>
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
+                </button>
+              </>
+            );
+            const renderCustomNamaAplikasiItem = () => (
+              <>
+                {/* Custom Nama Aplikasi & Tombol (Khusus Owner) */}
+                <button
+                  onClick={() => openOtomatisTab('tombol')}
+                  className="w-full flex items-center px-4 py-3.5 hover:bg-purple-50/40 active:bg-purple-50 transition-colors text-left"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 mr-3">
+                    <i className="fa-solid fa-sliders text-xs"></i>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">Custom Nama Aplikasi</p>
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Kustomisasi nama tombol layanan ke seluruh HP kasir</p>
                   </div>
                   <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
                 </button>
@@ -4223,45 +4280,47 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
 
                     <div className="space-y-3">
                       {/* Identitas (Logo & Teks) */}
-                      <div className="bg-white rounded-xl p-3 border border-emerald-100 shadow-sm flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-                        <div className="relative group cursor-pointer shrink-0 mx-auto sm:mx-0" onClick={() => document.getElementById('photoInput')?.click()}>
-                          {props.storePhoto ? (
-                            <img src={props.storePhoto} alt="Store" className="w-12 h-12 rounded-xl object-cover border border-emerald-50 shadow-sm transition-transform group-hover:scale-105" />
-                          ) : (
-                            <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-400 border border-emerald-100 shadow-sm">
-                              <i className="fa-solid fa-camera"></i>
+                      <div className="bg-white rounded-xl p-3 border border-emerald-100 shadow-sm space-y-3">
+                        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                          <div className="relative group cursor-pointer shrink-0 mx-auto sm:mx-0" onClick={() => document.getElementById('photoInput')?.click()}>
+                            {props.storePhoto ? (
+                              <img src={props.storePhoto} alt="Store" className="w-12 h-12 rounded-xl object-cover border border-emerald-50 shadow-sm transition-transform group-hover:scale-105" />
+                            ) : (
+                              <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-400 border border-emerald-100 shadow-sm">
+                                <i className="fa-solid fa-camera"></i>
+                              </div>
+                            )}
+                            <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-600 text-white rounded-full border-2 border-white flex items-center justify-center shadow-md">
+                              <i className="fa-solid fa-pen text-[7px]"></i>
                             </div>
-                          )}
-                          <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-600 text-white rounded-full border-2 border-white flex items-center justify-center shadow-md">
-                            <i className="fa-solid fa-pen text-[7px]"></i>
+                            <input id="photoInput" type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
                           </div>
-                          <input id="photoInput" type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
-                        </div>
-                        
-                        <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div>
-                            <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">Nama Toko</label>
-                            <input
-                              type="text"
-                              value={localStoreName}
-                              onChange={(e) => setLocalStoreName(e.target.value)}
-                              onBlur={() => { if (localStoreName !== props.storeName) props.onSaveStoreName?.(localStoreName) }}
-                              placeholder="Ketik Nama Toko"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-emerald-200 transition-all outline-none"
-                              style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">Slogan Utama</label>
-                            <input
-                              type="text"
-                              value={localStoreSubtext}
-                              onChange={(e) => setLocalStoreSubtext(e.target.value)}
-                              onBlur={() => { if (localStoreSubtext !== props.storeSubtext) props.onSaveStoreSubtext?.(localStoreSubtext) }}
-                              placeholder="Contoh: Konter Pulsa & Aksesoris"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-emerald-200 transition-all outline-none"
-                              style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                            />
+                          
+                          <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="min-w-0">
+                              <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">Nama Toko</label>
+                              <input
+                                type="text"
+                                value={localStoreName}
+                                onChange={(e) => setLocalStoreName(e.target.value)}
+                                onBlur={() => { if (localStoreName !== props.storeName) props.onSaveStoreName?.(localStoreName) }}
+                                placeholder="Ketik Nama Toko"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-emerald-200 transition-all outline-none"
+                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">Slogan Utama</label>
+                              <input
+                                type="text"
+                                value={localStoreSubtext}
+                                onChange={(e) => setLocalStoreSubtext(e.target.value)}
+                                onBlur={() => { if (localStoreSubtext !== props.storeSubtext) props.onSaveStoreSubtext?.(localStoreSubtext) }}
+                                placeholder="Contoh: Konter Pulsa & Aksesoris"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-emerald-200 transition-all outline-none"
+                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                              />
+                            </div>
                           </div>
                         </div>
 
@@ -5569,11 +5628,24 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                   </div>
                 )}
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Kelompok Baru: Pengaturan Kasir & Biaya Admin */}
+                  <div>
+                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Pengaturan Kasir &amp; Biaya Admin</p>
+                    <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
                       <div>
                         {renderOtomatisItem()}
                       </div>
                       <div>
                         {renderAdminOtomatisItem()}
+                      </div>
+                      <div>
+                        {renderFeeAplikasiItem()}
+                      </div>
+                      <div>
+                        {renderCustomNamaAplikasiItem()}
                       </div>
                     </div>
                   </div>
@@ -6185,11 +6257,21 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                     <div>
                       {renderPrinterItem()}
                     </div>
+                  </div>
+                </div>
+
+                {/* Kelompok 2 (Kasir): Pengaturan Kasir & Biaya Admin */}
+                <div>
+                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Pengaturan Kasir &amp; Biaya Admin</p>
+                  <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
                     <div>
                       {renderOtomatisItem()}
                     </div>
                     <div>
                       {renderAdminOtomatisItem()}
+                    </div>
+                    <div>
+                      {renderFeeAplikasiItem()}
                     </div>
                   </div>
                 </div>
