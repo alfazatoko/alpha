@@ -610,7 +610,7 @@ export default function LaporanTab({
             }`}
           >
             <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>Laporan Harian & Berjalan</span>
+            <span>Laporan Harian</span>
           </button>
           
           <button
@@ -622,7 +622,7 @@ export default function LaporanTab({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Analisis Bulanan (Pembanding)</span>
+            <span>Rekap Bulanan</span>
           </button>
         </div>
 
@@ -743,7 +743,7 @@ export default function LaporanTab({
                 <div className="flex justify-between items-start mb-3">
                   <div>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 mb-1">
-                      <Sparkles className="w-2.5 h-2.5" /> Bulan Berjalan
+                      <Sparkles className="w-2.5 h-2.5" /> Rekap Bulan Ini
                     </span>
                     <h3 className="text-base font-black tracking-tight">{currentMonthSummary.monthLabel}</h3>
                   </div>
@@ -763,10 +763,10 @@ export default function LaporanTab({
                     </p>
                   </div>
 
-                  {/* Estimasi Keuntungan (Owner Only) */}
+                  {/* Laba Bersih (Owner Only) */}
                   {userRole === 'owner' ? (
                     <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 backdrop-blur-sm">
-                      <span className="text-[9px] font-bold text-amber-400 uppercase tracking-wider">Total Laba/Profit</span>
+                      <span className="text-[9px] font-bold text-amber-400 uppercase tracking-wider">Laba Bersih</span>
                       <p className="text-sm sm:text-base font-black text-amber-400 font-mono mt-0.5">
                         Rp {currentMonthSummary.totalProfit.toLocaleString('id-ID')}
                       </p>

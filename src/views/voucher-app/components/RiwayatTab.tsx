@@ -155,26 +155,28 @@ export default function RiwayatTab({
   };
 
   return (
-    <div className="space-y-2 w-full max-w-5xl mx-auto pb-32 overflow-x-hidden px-0.5 text-slate-700 dark:text-slate-200" id="riwayat-serah-terima-container">
+    <div className="space-y-2.5 w-full max-w-3xl mx-auto pb-28 overflow-x-hidden text-slate-700 dark:text-slate-200" id="riwayat-serah-terima-container">
       
       {/* HEADER SECTION: Clean & Minimalist */}
-      <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-1.5 shadow-sm backdrop-blur-md">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-start gap-2">
-            <div className="w-9 h-9 rounded-xl bg-white border-slate-200 shadow-sm dark:bg-slate-800 border border-slate-700/60 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-3 shadow-xs">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/50 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
               <History className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight flex flex-col gap-1">
-                <span className="truncate">{viewMode === 'daily' ? 'Riwayat Serah Terima' : 'Arsip Audit Lengkap'}</span>
-                <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1 w-max leading-none">
-                  <ShieldCheck className="w-3 h-3" /> Arsip Terkunci
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-black text-slate-900 dark:text-white tracking-tight truncate">
+                  {viewMode === 'daily' ? 'Riwayat Serah Terima' : 'Arsip Riwayat'}
+                </h2>
+                <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1 leading-none">
+                  <ShieldCheck className="w-3 h-3" /> Data Terkunci
                 </span>
-              </h2>
-              <p className="text-[9px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug truncate">
-                {viewMode === 'daily' 
-                  ? 'Catatan resmi serah terima stok & uang antar kasir per shift.' 
-                  : 'Kumpulan seluruh data audit dari waktu ke waktu.'}
+              </div>
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                {viewMode === 'daily'
+                  ? 'Catatan resmi stok & kas antar kasir per shift'
+                  : 'Kumpulan data serah terima seluruh tanggal'}
               </p>
             </div>
           </div>

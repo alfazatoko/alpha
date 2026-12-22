@@ -37,8 +37,6 @@ import {
   Unlock,
   Shield,
   Settings,
-  Sun,
-  Moon,
   ArrowLeft,
   Package, 
   Minus, 
@@ -137,12 +135,24 @@ export default function App({ onExit, externalRole, externalCashierName, externa
   // Navigation tabs (Home, Catalog, Search, Reports, Profile/Settings, Atur Stok, Riwayat)
   const [activeTab, setActiveTab] = useState<'beranda' | 'produk' | 'pencarian' | 'laporan' | 'profil' | 'stok' | 'riwayat' | 'notif'>('beranda');
   
-  // Theme state
-  const [theme, setTheme] = useState<'dark' | 'light'>(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  // Theme state synced with main transaction app ('light' | 'blue' | 'neon')
+  const getMainAppTheme = (): 'dark' | 'light' => {
+    const html = document.documentElement;
+    if (html.classList.contains('theme-blue') || html.classList.contains('dark')) return 'dark';
+    if (html.classList.contains('theme-light') || html.classList.contains('theme-neon')) return 'light';
+    return localStorage.getItem('theme') === 'blue' ? 'dark' : 'light';
+  };
+  const [theme, setTheme] = useState<'dark' | 'light'>(getMainAppTheme);
   useEffect(() => {
-    const observer = new MutationObserver(() => setTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light'));
+    const syncTheme = () => setTheme(getMainAppTheme());
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
+    window.addEventListener('storage', syncTheme);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('storage', syncTheme);
+    };
   }, []);
   const isLight = theme === 'light';
 
@@ -695,7 +705,6 @@ export default function App({ onExit, externalRole, externalCashierName, externa
       localStorage.getItem(globalDetailedHandoversKey) ||
       localStorage.getItem(`${prefix}_detailed_handovers`);
     const cachedLastResetDate = localStorage.getItem(`v_${storeKey}_last_reset_date`);
-    const cachedTheme = localStorage.getItem('v_theme') as 'dark' | 'light' | null;
 
     let loadedProducts = cachedProducts ? JSON.parse(cachedProducts) : INITIAL_PRODUCTS;
     // Auto-recovery: Jika produk kosong (terhapus karena bug sebelumnya), kembalikan katalog dengan stok 0
@@ -733,7 +742,6 @@ export default function App({ onExit, externalRole, externalCashierName, externa
     setNotifications(loadedNotifications);
     setShiftHandovers(loadedHandovers);
     setDetailedHandovers(loadedDetailedHandovers);
-    if (cachedTheme) setTheme(cachedTheme);
 
     isDataLoadedRef.current = false;
 
@@ -1768,15 +1776,10 @@ export default function App({ onExit, externalRole, externalCashierName, externa
     }
   };
 
-  const handleThemeChange = (newTheme: 'dark' | 'light') => {
-    setTheme(newTheme);
-    localStorage.setItem('v_theme', newTheme);
-  };
-
   const visibleNotifications = notifications.filter(n => !n.forRole || n.forRole === 'all' || n.forRole === currentUserRole);
 
   return (
-    <div className={`w-full h-full bg-slate-50 dark:bg-slate-900 text-slate-100 flex flex-col font-sans selection:bg-indigo-500/30 overflow-x-hidden relative ${theme === 'light' ? 'theme-light' : ''}`} id="mobile-root-shell">
+    <div className={`w-full h-full bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col font-sans selection:bg-indigo-500/30 overflow-x-hidden relative ${theme === 'dark' ? 'dark' : 'theme-light'}`} id="mobile-root-shell">
       
 
       {/* SEAMLESS APP CONTAINER */}
@@ -1786,7 +1789,7 @@ export default function App({ onExit, externalRole, externalCashierName, externa
 
         {/* Dynamic Application Header (Logo VS BERANDA, bells, alerts) - shown on tabs other than 'produk' */}
         {activeTab !== 'produk' && !selectedProduct && (
-          <header className="h-14 bg-[#0000c6] border-b border-[#0000a3] px-5 flex items-center justify-between sticky top-0 z-30 shadow-md shrink-0">
+          <header className="h-14 theme-header bg-[#0000c6] border-b border-[#0000a3] px-5 flex items-center justify-between sticky top-0 z-30 shadow-md shrink-0">
             <div className="flex items-center gap-3">
               <button 
                 onClick={() => {
@@ -1810,8 +1813,8 @@ export default function App({ onExit, externalRole, externalCashierName, externa
                 <Package className="w-4 h-4 text-[#0000c6]" />
               </div>
               <div className="flex flex-col">
-                <h1 className="text-[10px] font-black tracking-widest text-white uppercase leading-none mb-0.5">
-                  {activeTab === 'beranda' ? 'BERANDA VOUCHER' : activeTab === 'pencarian' ? 'CARI VOUCHER' : activeTab === 'laporan' ? 'LAPORAN' : activeTab === 'profil' ? 'PROFIL' : activeTab === 'stok' ? 'ATUR STOK' : activeTab === 'riwayat' ? 'RIWAYAT' : 'LOG AUDIT'}
+                <h1 className="text-[10.5px] font-black tracking-widest text-white uppercase leading-none mb-0.5">
+                  {activeTab === 'beranda' ? 'BERANDA VOUCHER' : activeTab === 'pencarian' ? 'CARI VOUCHER' : activeTab === 'laporan' ? 'LAPORAN VOUCHER' : activeTab === 'profil' ? 'SISTEM & PROFIL' : activeTab === 'stok' ? 'ATUR STOK' : activeTab === 'riwayat' ? 'RIWAYAT SHIFT' : 'NOTIFIKASI & LOG'}
                 </h1>
                 <div className="flex items-center gap-1">
                   {currentUserRole === 'owner' ? (
@@ -1831,17 +1834,6 @@ export default function App({ onExit, externalRole, externalCashierName, externa
             {/* KASIR AKTIF BADGE - info utama di header */}
 
             <div className="flex items-center gap-2">
-
-              {/* Tiny Sync Indicator removed based on user request */}
-
-              {/* Theme Toggle Button */}
-              <button
-                onClick={() => handleThemeChange(theme === 'dark' ? 'light' : 'dark')}
-                className="p-1 hover:bg-white/20 rounded-lg text-white transition-colors cursor-pointer border border-transparent"
-                title={`Beralih ke tema ${theme === 'dark' ? 'Terang' : 'Gelap'}`}
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
 
               {/* Notification bell drop */}
               <div className="relative">
@@ -2590,7 +2582,7 @@ export default function App({ onExit, externalRole, externalCashierName, externa
                                isLight ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20' : 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-900/30'
                              }`}
                            >
-                             Lanjut <ChevronRight className="w-3 h-3" />
+                             Lanjut Bayar <ChevronRight className="w-3 h-3" />
                            </button>
                          </div>
                       </div>
@@ -2604,7 +2596,7 @@ export default function App({ onExit, externalRole, externalCashierName, externa
                             <div className={`w-5 h-5 rounded flex items-center justify-center ${isLight ? 'bg-emerald-50 text-emerald-600' : 'bg-emerald-900/30 text-emerald-400'}`}>
                               <ShoppingCart className="w-3 h-3" />
                             </div>
-                            <h3 className={`text-[10px] font-black ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>Daftar Produk ({saleCart.length})</h3>
+                            <h3 className={`text-[10px] font-black ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>Item Dipilih ({saleCart.length})</h3>
                           </div>
                           <div className="space-y-1.5">
                             {saleCart.map(item => {
@@ -3304,18 +3296,10 @@ export default function App({ onExit, externalRole, externalCashierName, externa
           )}
         </AnimatePresence>
 
-        {/* VOUCHER BOTTOM NAVIGATION */}
+        {/* VOUCHER BOTTOM NAVIGATION: BERANDA, PRODUK, ATUR STOK, JUAL CEPAT, UTAMA */}
         <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-900 border-t border-gray-100 dark:border-white/10 px-2 py-1 z-[150] shadow-[0_-4px_20px_rgba(0,0,0,0.03)] pb-safe">
           <ul className="flex justify-around items-center max-w-lg mx-auto">
-            <li className="flex-1" onClick={() => onExit?.()}>
-              <div className="flex flex-col items-center cursor-pointer group py-1">
-                <div className="transition-all duration-300 mb-0.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300">
-                  <ArrowLeft className="w-5 h-5 stroke-[2px]" />
-                </div>
-                <span className="text-[9px] font-black tracking-tight text-slate-500 transition-colors duration-300">Utama</span>
-              </div>
-            </li>
-            
+            {/* 1. BERANDA */}
             <li className="flex-1" onClick={() => { setActiveTab('beranda'); setSelectedProduct(null); }}>
               <div className="flex flex-col items-center cursor-pointer group py-1">
                 <div className={activeTab === 'beranda' && !selectedProduct ? "transition-all duration-300 mb-0.5 text-[#00529C] scale-110" : "transition-all duration-300 mb-0.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300"}>
@@ -3325,7 +3309,17 @@ export default function App({ onExit, externalRole, externalCashierName, externa
               </div>
             </li>
 
-            {/* CENTER BUTTON: ATUR STOK */}
+            {/* 2. PRODUK */}
+            <li className="flex-1" onClick={() => { setActiveTab('produk'); setSelectedProduct(null); }}>
+              <div className="flex flex-col items-center cursor-pointer group py-1">
+                <div className={activeTab === 'produk' || selectedProduct ? "transition-all duration-300 mb-0.5 text-[#00529C] scale-110" : "transition-all duration-300 mb-0.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300"}>
+                  <Package className={activeTab === 'produk' || selectedProduct ? "w-5 h-5 stroke-[2.5px]" : "w-5 h-5 stroke-[2px]"} />
+                </div>
+                <span className={activeTab === 'produk' || selectedProduct ? "text-[9px] font-black tracking-tight transition-colors duration-300 text-[#00529C]" : "text-[9px] font-black tracking-tight transition-colors duration-300 text-slate-500"}>Produk</span>
+              </div>
+            </li>
+
+            {/* 3. CENTER BUTTON: ATUR STOK */}
             <li className="flex-1" onClick={() => { setActiveTab('stok'); setSelectedProduct(null); }}>
               <div className="flex flex-col items-center cursor-pointer group py-1 relative">
                 <div className={`absolute -top-5 text-white rounded-full w-12 h-12 flex items-center justify-center shadow-xl shadow-blue-500/40 border-[3px] border-white dark:border-slate-900 group-active:scale-95 transition-transform ${activeTab === 'stok' ? 'bg-blue-700 scale-105' : 'bg-blue-600 hover:bg-blue-500'}`}>
@@ -3335,7 +3329,7 @@ export default function App({ onExit, externalRole, externalCashierName, externa
               </div>
             </li>
 
-            {/* JUAL CEPAT */}
+            {/* 4. JUAL CEPAT */}
             <li className="flex-1" onClick={() => {
               setSaleSearchQuery('');
               setSaleSelectedOperator('SEMUA');
@@ -3354,13 +3348,13 @@ export default function App({ onExit, externalRole, externalCashierName, externa
               </div>
             </li>
 
-            {/* PRODUK */}
-            <li className="flex-1" onClick={() => { setActiveTab('produk'); setSelectedProduct(null); }}>
+            {/* 5. UTAMA */}
+            <li className="flex-1" onClick={() => onExit?.()}>
               <div className="flex flex-col items-center cursor-pointer group py-1">
-                <div className={activeTab === 'produk' || selectedProduct ? "transition-all duration-300 mb-0.5 text-[#00529C] scale-110" : "transition-all duration-300 mb-0.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300"}>
-                  <Package className={activeTab === 'produk' || selectedProduct ? "w-5 h-5 stroke-[2.5px]" : "w-5 h-5 stroke-[2px]"} />
+                <div className="transition-all duration-300 mb-0.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300">
+                  <LogOut className="w-5 h-5 stroke-[2px]" />
                 </div>
-                <span className={activeTab === 'produk' || selectedProduct ? "text-[9px] font-black tracking-tight transition-colors duration-300 text-[#00529C]" : "text-[9px] font-black tracking-tight transition-colors duration-300 text-slate-500"}>Produk</span>
+                <span className="text-[9px] font-black tracking-tight text-slate-500 transition-colors duration-300">Utama</span>
               </div>
             </li>
           </ul>

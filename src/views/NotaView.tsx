@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
-import { ArrowLeft, Printer, Plus, Trash2, RotateCcw } from "lucide-react";
+import { ArrowLeft, Printer, Plus, Trash2, RotateCcw, ChevronUp, ChevronDown } from "lucide-react";
 import { formatRupiah, formatInputRupiah, parseNominal, getLocalISOString, cn } from "../lib/utils";
-import { printThermalReceipt, formatReceiptCenter, formatReceiptRow, formatReceiptDivider, formatReceiptDoubleDivider } from "../lib/printerService";
+import { printThermalReceipt, formatReceiptRow, formatReceiptDivider, formatReceiptDoubleDivider } from "../lib/printerService";
 
 interface NotaItem {
   nama: string;
@@ -133,7 +133,7 @@ const NotaView: React.FC<NotaViewProps> = ({
   };
 
   const [items, setItems] = useState<NotaItem[]>([]);
-  const [currentItem, setCurrentItem] = useState<NotaItem>({ nama: "", harga: "", jumlah: "" });
+  const [currentItem, setCurrentItem] = useState<NotaItem>({ nama: "", harga: "", jumlah: "1" });
   const [tanggal, setTanggal] = useState(getLocalISOString().split('T')[0]);
   const [ukuranKertas, setUkuranKertas] = useState<'58mm'|'80mm'>('58mm');
   const [openSettingToko, setOpenSettingToko] = useState(false);
@@ -156,10 +156,56 @@ const NotaView: React.FC<NotaViewProps> = ({
     }
   };
 
+  const handleAdjustQty = (delta: number) => {
+    setCurrentItem((prev) => {
+      const parsed = parseFloat(prev.jumlah);
+      const base = Number.isFinite(parsed) ? parsed : 0;
+      const next = Math.max(1, Number((base + delta).toFixed(2)));
+      return { ...prev, jumlah: String(next) };
+    });
+  };
+
+  const renderQtyInput = (inputClassName: string) => (
+    <div className="relative flex items-center">
+      <input
+        ref={jumlahRef}
+        type="number"
+        min="1"
+        value={currentItem.jumlah}
+        onChange={e => setCurrentItem({ ...currentItem, jumlah: e.target.value })}
+        placeholder="1"
+        onKeyDown={(e) => handleKeyDown(e, undefined, true)}
+        className={cn(inputClassName, "pr-10")}
+      />
+      <div className="absolute right-1 inset-y-1 flex flex-col w-7 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => handleAdjustQty(1)}
+          aria-label="Tambah jumlah"
+          title="Tambah jumlah"
+          className="flex-1 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700 active:bg-blue-100 transition-colors cursor-pointer"
+        >
+          <ChevronUp className="w-3 h-3 stroke-[2.5]" />
+        </button>
+        <div className="border-t border-slate-200 dark:border-slate-700" />
+        <button
+          type="button"
+          onClick={() => handleAdjustQty(-1)}
+          aria-label="Kurangi jumlah"
+          title="Kurangi jumlah"
+          className="flex-1 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700 active:bg-blue-100 transition-colors cursor-pointer"
+        >
+          <ChevronDown className="w-3 h-3 stroke-[2.5]" />
+        </button>
+      </div>
+    </div>
+  );
+
   const handleSimpanItem = () => {
-    if (!currentItem.nama || !currentItem.harga || !currentItem.jumlah) return;
-    setItems([...items, currentItem]);
-    setCurrentItem({ nama: "", harga: "", jumlah: "" });
+    const effectiveQty = (currentItem.jumlah || "").trim() || "1";
+    if (!currentItem.nama || !currentItem.harga || (parseFloat(effectiveQty) || 0) <= 0) return;
+    setItems([...items, { ...currentItem, jumlah: effectiveQty }]);
+    setCurrentItem({ nama: "", harga: "", jumlah: "1" });
   };
 
   const removeItem = (index: number) => {
@@ -174,6 +220,55 @@ const NotaView: React.FC<NotaViewProps> = ({
     }, 0);
   };
 
+  const wrapReceiptLines = (text: string, maxWidth: number): string[] => {
+    const result: string[] = [];
+    (text || '').split(/\r?\n/).forEach((rawLine) => {
+      const clean = rawLine.trim();
+      if (!clean) return;
+      if (clean.length <= maxWidth) {
+        result.push(clean);
+        return;
+      }
+      const words = clean.split(/\s+/);
+      let current = '';
+      words.forEach((word) => {
+        if (!current) {
+          if (word.length <= maxWidth) {
+            current = word;
+          } else {
+            for (let i = 0; i < word.length; i += maxWidth) {
+              const chunk = word.slice(i, i + maxWidth);
+              if (chunk.length === maxWidth && i + maxWidth < word.length) {
+                result.push(chunk);
+              } else {
+                current = chunk;
+              }
+            }
+          }
+        } else if (current.length + 1 + word.length <= maxWidth) {
+          current += ' ' + word;
+        } else {
+          result.push(current);
+          if (word.length <= maxWidth) {
+            current = word;
+          } else {
+            current = '';
+            for (let i = 0; i < word.length; i += maxWidth) {
+              const chunk = word.slice(i, i + maxWidth);
+              if (chunk.length === maxWidth && i + maxWidth < word.length) {
+                result.push(chunk);
+              } else {
+                current = chunk;
+              }
+            }
+          }
+        }
+      });
+      if (current) result.push(current);
+    });
+    return result;
+  };
+
   const handlePrint = async () => {
     const isNative = !!(window as any)?.Capacitor?.isNativePlatform?.() || /android/i.test(navigator.userAgent);
     const paperWidth = ukuranKertas === '80mm' ? 48 : 32;
@@ -185,32 +280,52 @@ const NotaView: React.FC<NotaViewProps> = ({
     const effectiveKasir = (kasir || getProfileKasirName()).trim();
     
     if (isNative) {
-      let receiptText = '';
-      receiptText += formatReceiptCenter(effectiveShop.toUpperCase(), paperWidth) + '\n';
+      const ESC = '\x1B';
+      const CMD_INIT = ESC + '@';
+      const CMD_FONT_A = ESC + 'M\x00';
+      const CMD_ALIGN_LEFT = ESC + 'a\x00';
+      const CMD_ALIGN_CENTER = ESC + 'a\x01';
+
+      let receiptText = CMD_INIT + CMD_FONT_A + CMD_ALIGN_CENTER;
+      wrapReceiptLines(effectiveShop.toUpperCase(), paperWidth).forEach((line) => {
+        receiptText += line + '\n';
+      });
       if (effectiveAddress) {
-        receiptText += formatReceiptCenter(effectiveAddress, paperWidth) + '\n';
+        wrapReceiptLines(effectiveAddress, paperWidth).forEach((line) => {
+          receiptText += line + '\n';
+        });
       }
       receiptText += formatReceiptDoubleDivider(paperWidth) + '\n';
+      receiptText += CMD_ALIGN_LEFT;
       receiptText += `Waktu : ${tanggal} ${jam}\n`;
       receiptText += `No    : #${noRef}\n`;
       receiptText += `Kasir : ${effectiveKasir}\n`;
-      receiptText += formatReceiptDivider('-', paperWidth) + '\n';
+      receiptText += CMD_ALIGN_CENTER + formatReceiptDivider('-', paperWidth) + '\n' + CMD_ALIGN_LEFT;
       
       items.forEach(item => {
-        receiptText += `${item.nama.substring(0, paperWidth)}\n`;
+        wrapReceiptLines(item.nama, paperWidth).forEach((line) => {
+          receiptText += line + '\n';
+        });
         const itemTotalNum = parseNominal(item.harga) * (parseFloat(item.jumlah) || 0);
         const qtyHarga = `${item.jumlah} x ${formatInputRupiah(item.harga)}`;
         const total = formatRupiah(itemTotalNum);
-        receiptText += formatReceiptRow(qtyHarga, total, paperWidth) + '\n';
+        if (qtyHarga.length + 1 + total.length <= paperWidth) {
+          receiptText += formatReceiptRow(qtyHarga, total, paperWidth) + '\n';
+        } else {
+          receiptText += qtyHarga + '\n';
+          receiptText += formatReceiptRow('', total, paperWidth) + '\n';
+        }
       });
       
-      receiptText += formatReceiptDivider('-', paperWidth) + '\n';
+      receiptText += CMD_ALIGN_CENTER + formatReceiptDivider('-', paperWidth) + '\n' + CMD_ALIGN_LEFT;
       receiptText += formatReceiptRow('TOTAL:', formatRupiah(calculateTotal()), paperWidth) + '\n';
-      receiptText += formatReceiptDoubleDivider(paperWidth) + '\n';
+      receiptText += CMD_ALIGN_CENTER + formatReceiptDoubleDivider(paperWidth) + '\n';
       if (footerText && footerText.trim()) {
-        receiptText += formatReceiptCenter(footerText.trim(), paperWidth) + '\n';
+        wrapReceiptLines(footerText.trim(), paperWidth).forEach((line) => {
+          receiptText += line + '\n';
+        });
       }
-      receiptText += '\n\n\n';
+      receiptText += CMD_ALIGN_LEFT + '\n\n\n';
       
       await printThermalReceipt(receiptText, {
         onError: (err) => alert('Gagal cetak nota: ' + err)
@@ -219,6 +334,64 @@ const NotaView: React.FC<NotaViewProps> = ({
       window.print();
     }
   };
+
+  const printStyles = `
+    @media print {
+      @page {
+        size: ${ukuranKertas} auto;
+        margin: 0;
+      }
+      html, body, #root, .app-container, .app-container.hp, .app-container.tablet, .page-view {
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        border: none !important;
+        box-shadow: none !important;
+        display: block !important;
+        position: static !important;
+        transform: none !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      body * {
+        visibility: hidden !important;
+      }
+      .thermal-print-area, .thermal-print-area * {
+        visibility: visible !important;
+      }
+      .thermal-print-area {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        justify-content: center !important;
+        align-items: flex-start !important;
+        background: #ffffff !important;
+        z-index: 99999 !important;
+      }
+      .thermal-receipt-sheet {
+        width: 100% !important;
+        max-width: ${ukuranKertas} !important;
+        min-height: 0 !important;
+        margin: 0 auto !important;
+        padding: 2mm 3mm !important;
+        box-sizing: border-box !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+    }
+  `;
 
   const ThermalReceipt = () => {
     const effectiveShop = (shopName || getProfileStoreName()).trim();
@@ -229,26 +402,26 @@ const NotaView: React.FC<NotaViewProps> = ({
 
     return (
       <div 
-        className="bg-white text-black mx-auto p-4 flex flex-col font-mono text-[10px] leading-tight" 
-        style={{ width: ukuranKertas, minHeight: '150px' }}
+        className="thermal-receipt-sheet bg-white text-black mx-auto p-4 flex flex-col font-mono text-[10px] leading-tight box-border" 
+        style={{ width: ukuranKertas, maxWidth: '100%', minHeight: '150px' }}
       >
         <div className="text-center mb-2.5">
-          <h2 className="text-[13px] font-black uppercase tracking-wide leading-tight">{effectiveShop}</h2>
-          {effectiveAddress && <p className="text-[9.5px] mt-0.5 text-slate-700 leading-tight">{effectiveAddress}</p>}
+          <h2 className="text-[13px] font-black uppercase tracking-wide leading-tight break-words">{effectiveShop}</h2>
+          {effectiveAddress && <p className="text-[9.5px] mt-0.5 text-slate-700 leading-tight break-words">{effectiveAddress}</p>}
         </div>
         
         <div className="border-y-2 border-black border-double py-1.5 my-1.5 space-y-0.5 text-[9.5px]">
-          <div className="flex justify-between"><span>Waktu:</span><span>{tanggal} {jam}</span></div>
-          <div className="flex justify-between"><span>No:</span><span>#{Date.now().toString().slice(-6)}</span></div>
-          <div className="flex justify-between"><span>Kasir:</span><span className="font-bold">{effectiveKasir}</span></div>
+          <div className="flex justify-between gap-2"><span>Waktu:</span><span className="text-right">{tanggal} {jam}</span></div>
+          <div className="flex justify-between gap-2"><span>No:</span><span className="text-right">#{Date.now().toString().slice(-6)}</span></div>
+          <div className="flex justify-between gap-2"><span>Kasir:</span><span className="font-bold text-right break-words">{effectiveKasir}</span></div>
         </div>
 
-        <table className="w-full text-[9.5px] my-1">
+        <table className="w-full text-[9.5px] my-1 table-fixed">
           <thead>
             <tr className="border-b border-black border-dashed">
-              <th className="text-left font-bold pb-1">Item</th>
-              <th className="text-center font-bold px-1 pb-1">Qty</th>
-              <th className="text-right font-bold pb-1">Total</th>
+              <th className="text-left font-bold pb-1 w-[50%]">Item</th>
+              <th className="text-center font-bold px-1 pb-1 w-[16%]">Qty</th>
+              <th className="text-right font-bold pb-1 w-[34%]">Total</th>
             </tr>
           </thead>
           <tbody>
@@ -256,7 +429,7 @@ const NotaView: React.FC<NotaViewProps> = ({
               const itemTotal = parseNominal(item.harga) * (parseFloat(item.jumlah) || 0);
               return (
                 <tr key={i} className="border-b border-slate-100 last:border-0">
-                  <td className="py-1 align-top pr-1 font-medium">{item.nama}</td>
+                  <td className="py-1 align-top pr-1 font-medium break-words">{item.nama}</td>
                   <td className="py-1 text-center align-top whitespace-nowrap">{item.jumlah}</td>
                   <td className="py-1 text-right align-top whitespace-nowrap font-bold">{formatRupiah(itemTotal)}</td>
                 </tr>
@@ -421,15 +594,7 @@ const NotaView: React.FC<NotaViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Jumlah (Qty)</label>
-                    <input 
-                      ref={jumlahRef}
-                      type="number" 
-                      value={currentItem.jumlah} 
-                      onChange={e => setCurrentItem({...currentItem, jumlah: e.target.value})} 
-                      placeholder="1" 
-                      onKeyDown={(e) => handleKeyDown(e, undefined, true)}
-                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-900 dark:text-white outline-none" 
-                    />
+                    {renderQtyInput("w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-900 dark:text-white outline-none")}
                   </div>
                 </div>
 
@@ -470,26 +635,11 @@ const NotaView: React.FC<NotaViewProps> = ({
         </div>
 
         {/* PRINT ONLY SECTION */}
-        <div className="hidden print:block w-full thermal-print-area">
+        <div className="hidden print:flex justify-center w-full thermal-print-area">
            <ThermalReceipt />
         </div>
 
-        <style>{`
-          @media print {
-            @page { margin: 20mm; size: auto; }
-            body { margin: 0; padding: 0; background: white !important; display: flex !important; justify-content: center !important; align-items: flex-start !important; }
-            body * { visibility: hidden; }
-            .thermal-print-area, .thermal-print-area * { visibility: visible; }
-            .thermal-print-area {
-              position: static !important;
-              transform: none !important;
-              margin: 0 auto;
-              padding: 0;
-              width: auto;
-              display: block;
-            }
-          }
-        `}</style>
+        <style>{printStyles}</style>
       </div>
     );
   }
@@ -529,26 +679,11 @@ const NotaView: React.FC<NotaViewProps> = ({
           </div>
         </div>
 
-        <div className="hidden print:block w-full thermal-print-area">
+        <div className="hidden print:flex justify-center w-full thermal-print-area">
           <ThermalReceipt />
         </div>
 
-        <style>{`
-          @media print {
-            @page { margin: 20mm; size: auto; }
-            body { margin: 0; padding: 0; background: white !important; display: flex !important; justify-content: center !important; align-items: flex-start !important; }
-            body * { visibility: hidden; }
-            .thermal-print-area, .thermal-print-area * { visibility: visible; }
-            .thermal-print-area {
-              position: static !important;
-              transform: none !important;
-              margin: 0 auto;
-              padding: 0;
-              width: auto;
-              display: block;
-            }
-          }
-        `}</style>
+        <style>{printStyles}</style>
       </div>
     );
   }
@@ -800,15 +935,7 @@ const NotaView: React.FC<NotaViewProps> = ({
               </div>
               <div>
                 <label className="block text-[8.5px] font-black text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">JUMLAH (QTY)</label>
-                <input 
-                  ref={jumlahRef}
-                  type="number" 
-                  value={currentItem.jumlah} 
-                  onChange={e => setCurrentItem({...currentItem, jumlah: e.target.value})} 
-                  placeholder="1" 
-                  onKeyDown={(e) => handleKeyDown(e, undefined, true)}
-                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600 focus:bg-white transition-all" 
-                />
+                {renderQtyInput("w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600 focus:bg-white transition-all")}
               </div>
             </div>
 

@@ -771,11 +771,11 @@ ${bulkAIText}`;
           )}
           
           <div className="flex-1 text-center px-2">
-            <h2 className={`text-[17px] font-black tracking-tight leading-tight ${isLight ? 'text-slate-800' : 'text-slate-900 dark:text-white'}`}>
-              Stok Voucher
+            <h2 className={`text-base font-black tracking-tight leading-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              Katalog Produk
             </h2>
-            <p className={`text-[10px] font-bold mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-              Daftar produk yang tersedia
+            <p className={`text-[10.5px] font-semibold mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              Kelola harga, modal, dan stok voucher
             </p>
           </div>
 
@@ -797,13 +797,13 @@ ${bulkAIText}`;
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input 
               type="text" 
-              placeholder="Cari..."
+              placeholder="Cari voucher, operator, atau barcode..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className={`w-full backdrop-blur-xl border rounded-xl pl-8 pr-3 py-1.5 text-[12px] focus:outline-none transition shadow-sm ${
+              className={`w-full border rounded-xl pl-8 pr-3 py-1.5 text-xs font-semibold focus:outline-none transition shadow-2xs ${
                 isLight 
-                  ? 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 focus:border-slate-400' 
-                  : 'bg-white/5 border-white/10 text-white placeholder-slate-400 focus:border-white/30'
+                  ? 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 focus:border-indigo-500' 
+                  : 'bg-slate-800/80 border-slate-700 text-white placeholder-slate-400 focus:border-indigo-500'
               }`}
             />
           </div>
@@ -817,7 +817,7 @@ ${bulkAIText}`;
                   ? (isLight ? 'bg-white text-cyan-600 shadow-sm border border-slate-200/60 font-bold' : 'bg-cyan-500/20 text-cyan-700 shadow-sm') 
                   : (isLight ? 'text-slate-500 hover:bg-slate-200/50' : 'text-slate-400 hover:bg-white/10')
               }`}
-              title="Mode Kartu"
+              title="Tampilan Kartu"
             >
               <LayoutGrid className="w-4 h-4" />
             </button>
@@ -828,7 +828,7 @@ ${bulkAIText}`;
                   ? (isLight ? 'bg-white text-cyan-600 shadow-sm border border-slate-200/60 font-bold' : 'bg-cyan-500/20 text-cyan-700 shadow-sm') 
                   : (isLight ? 'text-slate-500 hover:bg-slate-200/50' : 'text-slate-400 hover:bg-white/10')
               }`}
-              title="Mode Tabel & Shift"
+              title="Tampilan Tabel"
             >
               <Table2 className="w-4 h-4" />
             </button>
@@ -855,7 +855,7 @@ ${bulkAIText}`;
               <button 
                 onClick={() => setIsAddingBulkAI(true)}
                 className={`w-8 h-8 rounded-lg flex items-center justify-center transition cursor-pointer ${isLight ? 'hover:bg-amber-100 text-amber-600' : 'hover:bg-amber-500/20 text-amber-500'}`}
-                title="Tambah Massal"
+                title="Tambah Banyak Produk"
               >
                 <ListPlus className="w-4 h-4" />
               </button>
@@ -864,7 +864,7 @@ ${bulkAIText}`;
               <button 
                 onClick={handleOpenAddForm}
                 className={`w-8 h-8 rounded-lg flex items-center justify-center transition cursor-pointer ${isLight ? 'bg-cyan-100 hover:bg-cyan-200 text-cyan-700' : 'bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400'}`}
-                title="Tambah Voucher Baru"
+                title="Tambah Produk Baru"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -995,69 +995,69 @@ ${bulkAIText}`;
               return (
                 <div
                   key={p.id}
-                  className={`backdrop-blur-xl border rounded-2xl p-3 shadow-md transition-all duration-200 relative flex flex-col group select-none ${
+                  className={`border rounded-2xl p-3 shadow-xs transition-all duration-200 relative flex flex-col group select-none ${
                     hiddenProductIds.includes(p.id)
-                      ? (isLight ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-slate-800/40 border-white/5 opacity-70')
+                      ? (isLight ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-slate-800/40 border-slate-700/60 opacity-70')
                       : (isLight
-                          ? 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
-                          : 'bg-white border-slate-200 shadow-sm dark:bg-slate-800 hover:bg-slate-700 border-slate-200 dark:border-white/5 text-slate-900 dark:text-white')
+                          ? 'bg-white hover:bg-slate-50 border-slate-200/90 text-slate-900'
+                          : 'bg-slate-800/90 hover:bg-slate-800 border-slate-700/80 text-white')
                   }`}
                 >
-                  <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent pointer-events-none" />
-
                   {/* Main Row */}
                   <div className={`flex items-center justify-between w-full ${!hiddenProductIds.includes(p.id) ? 'cursor-pointer' : 'cursor-default'}`} onClick={() => !hiddenProductIds.includes(p.id) && onSelectProduct(p)}>
-                    <div className="flex items-center gap-3.5 flex-1 min-w-0">
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
                       {/* Left: Logo */}
                       <div className="flex shrink-0 items-center justify-center">
                         <ProviderLogo operator={p.operator} category={p.category} size="md" />
                       </div>
 
                       {/* Middle: Title & Price */}
-                      <div className="min-w-0 flex-1 flex flex-col justify-center">
-                        <h4 className={`text-[15px] font-bold tracking-tight truncate leading-tight ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'} ${hiddenProductIds.includes(p.id) ? 'line-through opacity-60' : ''}`}>
+                      <div className="min-w-0 flex-1 flex flex-col justify-center leading-tight">
+                        <h4 className={`text-sm font-extrabold tracking-tight truncate ${isLight ? 'text-slate-900' : 'text-white'} ${hiddenProductIds.includes(p.id) ? 'line-through opacity-60' : ''}`}>
                           {p.name}
                         </h4>
-                        <div className={`flex items-center gap-2 mt-1 text-[11px] font-bold ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>
+                        <div className={`flex items-center gap-1.5 mt-1 text-[11px] font-bold tabular-nums ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                           {userRole === 'owner' && (
                             <>
-                              <span>Rp {p.costPrice.toLocaleString('id-ID')}</span>
-                              <span className={isLight ? 'text-slate-600 dark:text-slate-300' : 'text-white/20'}>|</span>
+                              <span>Modal: Rp {p.costPrice.toLocaleString('id-ID')}</span>
+                              <span className={isLight ? 'text-slate-300' : 'text-slate-600'}>•</span>
                             </>
                           )}
-                          <span className={isLight ? 'text-emerald-600 font-extrabold' : 'text-emerald-500 font-black dark:text-emerald-400'}>Rp {p.sellingPrice.toLocaleString('id-ID')}</span>
+                          <span className={isLight ? 'text-emerald-600 font-extrabold' : 'text-emerald-400 font-extrabold'}>
+                            Jual: Rp {p.sellingPrice.toLocaleString('id-ID')}
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Right: Actions & Stock Badge */}
-                    <div className="flex items-center gap-3 shrink-0 pl-2">
+                    <div className="flex items-center gap-2 shrink-0 pl-2">
                       {/* Arrow Expander Button */}
                       {userRole === 'owner' && (
                         <button
                           onClick={(e) => { e.stopPropagation(); setExpandedProductId(prev => prev === p.id ? null : p.id); }}
-                          className={`w-8 h-8 rounded-full transition-all flex items-center justify-center ${
-                            isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-500' : 'bg-white/5 hover:bg-white/10 text-slate-400'
+                          className={`w-7 h-7 rounded-lg transition-all flex items-center justify-center ${
+                            isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-500' : 'bg-slate-700/60 hover:bg-slate-700 text-slate-300'
                           }`}
-                          title="Aksi Produk"
+                          title="Kelola Produk"
                         >
-                          <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${expandedProductId === p.id ? 'rotate-180' : ''}`} />
+                          <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${expandedProductId === p.id ? 'rotate-180' : ''}`} />
                         </button>
                       )}
 
                       {/* Stock Badge */}
-                      <div className={`w-[56px] h-[56px] rounded-2xl border flex flex-col items-center justify-center transition-all shadow-sm ${
+                      <div className={`min-w-[52px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center transition-all ${
                         hiddenProductIds.includes(p.id)
-                          ? 'bg-slate-100 border-slate-200 text-slate-400'
+                          ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400'
                           : isLowStock
-                            ? 'bg-rose-500/10 border-rose-500/30 text-rose-500 font-black dark:text-rose-400'
-                            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500 font-black dark:text-emerald-400'
+                            ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
+                            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
                       }`}>
-                        <span className="text-xl font-black leading-none tracking-tight">
+                        <span className="text-base font-black tabular-nums leading-none">
                           {p.currentStock}
                         </span>
-                        <span className="text-[9px] font-black tracking-widest uppercase leading-none mt-1 opacity-90">
-                          STOK
+                        <span className="text-[9px] font-bold tracking-wider uppercase leading-none mt-0.5 opacity-85">
+                          Stok
                         </span>
                       </div>
                     </div>

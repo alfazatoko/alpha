@@ -178,186 +178,167 @@ export default function LogAktivitasTab({
   };
 
   return (
-    <div className={`space-y-4 pb-24 ${isLight ? 'text-slate-900' : 'text-slate-100'}`} id="notifikasi-page-container">
+    <div className={`max-w-3xl mx-auto space-y-2.5 pb-28 ${isLight ? 'text-slate-900' : 'text-slate-100'}`} id="notifikasi-page-container">
       {/* Header: compact single row layout */}
-      <div className={`p-3.5 rounded-2xl border ${
-        isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-white/10'
-      }`}>
+      <div className="p-3 rounded-2xl bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 shadow-xs">
         {/* Row 1: icon + title + buttons */}
         <div className="flex items-center gap-2">
           {onBack && (
-            <button 
+            <button
+              type="button"
               onClick={onBack}
-              className={`p-1.5 rounded-xl border transition cursor-pointer flex items-center justify-center shrink-0 ${
-                isLight 
-                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300' 
-                  : 'bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent hover:bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
-              }`}
+              className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 transition cursor-pointer flex items-center justify-center shrink-0"
               title="Kembali ke Beranda"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-500 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-200/70 dark:border-amber-800/50 flex items-center justify-center shrink-0">
             <Bell className="w-4 h-4" />
           </div>
-          <div className="flex-1 min-w-0">
-            <h2 className={`text-sm font-black leading-tight truncate ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'}`}>
-              Notifikasi &amp; Log Aktivitas
+          <div className="flex-1 min-w-0 leading-tight">
+            <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
+              Notifikasi &amp; Aktivitas
             </h2>
-            <p className={`text-[10px] font-medium ${isLight ? 'text-slate-500' : 'text-slate-500 dark:text-slate-400'}`}>
-              Audit transaksi toko
+            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              Pantau penjualan, stok masuk, dan selisih audit
             </p>
           </div>
           {/* Action buttons compact */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button 
+            <button
+              type="button"
               onClick={onMarkAllRead}
-              className={`px-2.5 py-1.5 rounded-xl font-bold text-[10px] flex items-center gap-1 transition cursor-pointer border ${
-                isLight 
-                  ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200' 
-                  : 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-400 border-indigo-500/40'
-              }`}
+              className="px-2.5 py-1.5 rounded-xl font-bold text-[10px] flex items-center gap-1 transition cursor-pointer border bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 dark:text-indigo-300 dark:border-indigo-500/40"
+              title="Tandai semua sudah dibaca"
             >
               <Check className="w-3 h-3" />
-              Baca
+              Dibaca
             </button>
-            <button 
+            <button
+              type="button"
               onClick={onClearAll}
-              className={`px-2.5 py-1.5 rounded-xl font-bold text-[10px] flex items-center gap-1 transition cursor-pointer border ${
-                isLight 
-                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' 
-                  : 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border-rose-500/40'
-              }`}
+              className="px-2.5 py-1.5 rounded-xl font-bold text-[10px] flex items-center gap-1 transition cursor-pointer border bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 dark:text-rose-300 dark:border-rose-500/40"
+              title="Bersihkan notifikasi"
             >
               <Trash2 className="w-3 h-3" />
-              Hapus
+              Bersihkan
             </button>
           </div>
         </div>
 
         {/* Stat cards: 4 compact boxes in 1 row */}
-        <div className="grid grid-cols-4 gap-1.5 mt-3">
-          <button 
+        <div className="grid grid-cols-4 gap-1.5 mt-2.5">
+          <button
+            type="button"
             onClick={() => { setSelectedType('all'); setShowHighRiskOnly(false); }}
-            className={`p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 ${
-            isLight ? 'bg-slate-50 hover:bg-slate-100 border-slate-200' : 'bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-white/10'
-          }`}>
-            <span className={`text-[8px] font-bold uppercase tracking-wide leading-none ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Total</span>
-            <span className={`text-xl font-black leading-tight ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'}`}>{stats.todayCount}</span>
-            <span className={`text-[7px] font-semibold leading-none ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>Hari Ini</span>
+            className="p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 bg-slate-50 hover:bg-slate-100 border-slate-200/80 dark:bg-slate-900/60 dark:hover:bg-slate-800 dark:border-slate-700/70"
+          >
+            <span className="text-[9.5px] font-bold uppercase tracking-wide leading-none text-slate-500 dark:text-slate-400">Hari Ini</span>
+            <span className="text-base sm:text-lg font-black tabular-nums leading-tight text-slate-900 dark:text-white">{stats.todayCount}</span>
           </button>
 
-          <button 
+          <button
+            type="button"
             onClick={() => { setSelectedType('warning'); setShowHighRiskOnly(true); }}
-            className={`p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 ${
-            isLight ? 'bg-rose-50/80 hover:bg-rose-100 border-rose-200' : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/20'
-          }`}>
-            <span className={`text-[8px] font-bold uppercase tracking-wide leading-none ${isLight ? 'text-rose-600' : 'text-rose-400'}`}>Peringatan</span>
-            <span className={`text-xl font-black leading-tight ${isLight ? 'text-rose-700' : 'text-rose-400'}`}>{stats.highRisk}</span>
-            <span className={`text-[7px] font-semibold leading-none ${isLight ? 'text-rose-400' : 'text-rose-500'}`}>Hari Ini</span>
+            className="p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 bg-rose-50/80 hover:bg-rose-100 border-rose-200 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 dark:border-rose-500/25"
+          >
+            <span className="text-[9.5px] font-bold uppercase tracking-wide leading-none text-rose-600 dark:text-rose-400">Peringatan</span>
+            <span className="text-base sm:text-lg font-black tabular-nums leading-tight text-rose-700 dark:text-rose-300">{stats.highRisk}</span>
           </button>
 
-          <button 
+          <button
+            type="button"
             onClick={() => setSelectedType('all')}
-            className={`p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 ${
-            isLight ? 'bg-blue-50/80 hover:bg-blue-100 border-blue-200' : 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/20'
-          }`}>
-            <span className={`text-[8px] font-bold uppercase tracking-wide leading-none ${isLight ? 'text-blue-600' : 'text-cyan-400'}`}>Blm Baca</span>
-            <span className={`text-xl font-black leading-tight ${isLight ? 'text-blue-700' : 'text-cyan-400'}`}>{stats.unread}</span>
-            <span className={`text-[7px] font-semibold leading-none ${isLight ? 'text-blue-400' : 'text-cyan-500'}`}>Hari Ini</span>
+            className="p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 bg-blue-50/80 hover:bg-blue-100 border-blue-200 dark:bg-blue-500/10 dark:hover:bg-blue-500/20 dark:border-blue-500/25"
+          >
+            <span className="text-[9.5px] font-bold uppercase tracking-wide leading-none text-blue-600 dark:text-blue-400">Blm Dibaca</span>
+            <span className="text-base sm:text-lg font-black tabular-nums leading-tight text-blue-700 dark:text-blue-300">{stats.unread}</span>
           </button>
 
-          <button 
+          <button
+            type="button"
             onClick={() => setSelectedType('all')}
-            className={`p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 ${
-            isLight ? 'bg-amber-50/80 hover:bg-amber-100 border-amber-200' : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/20'
-          }`}>
-            <span className={`text-[8px] font-bold uppercase tracking-wide leading-none ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>Selisih</span>
-            <span className={`text-sm font-black leading-tight font-mono ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
+            className="p-2 rounded-xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all active:scale-95 bg-amber-50/80 hover:bg-amber-100 border-amber-200 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 dark:border-amber-500/25"
+          >
+            <span className="text-[9.5px] font-bold uppercase tracking-wide leading-none text-amber-600 dark:text-amber-400">Selisih</span>
+            <span className="text-sm sm:text-base font-black tabular-nums leading-tight text-amber-800 dark:text-amber-300">
               {stats.potentialLoss > 0 ? `${(stats.potentialLoss/1000).toFixed(0)}K` : 'Rp0'}
             </span>
-            <span className={`text-[7px] font-semibold leading-none ${isLight ? 'text-amber-500' : 'text-amber-500'}`}>Hari Ini</span>
           </button>
         </div>
       </div>
 
       {/* SPECIAL BANNER: Penjualan Pasca-Closing */}
       {postClosingTransactions && postClosingTransactions.length > 0 && (
-        <div className="bg-yellow-50 dark:bg-yellow-900/30 border-2 border-yellow-400 dark:border-yellow-600/50 rounded-2xl p-4 shadow-lg shadow-yellow-500/10 mb-4 animate-in fade-in slide-in-from-top-4 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-yellow-400/10 dark:bg-yellow-500/10 rounded-full blur-2xl -mr-10 -mt-10"></div>
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-600/50 rounded-2xl p-3.5 shadow-xs relative overflow-hidden">
           <div className="relative z-10">
-            <div className="flex items-start justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-yellow-100 dark:bg-yellow-500/20 text-yellow-600 dark:text-yellow-400 flex items-center justify-center shrink-0">
-                  <AlertCircle className="w-5 h-5" />
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-4.5 h-4.5" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-yellow-800 dark:text-yellow-400 leading-tight">INFO PENJUALAN SETELAH CLOSING</h3>
-                  <p className="text-[10px] font-bold text-yellow-700/80 dark:text-yellow-500/80 uppercase tracking-widest mt-0.5">Tindakan Diperlukan</p>
+                <div className="leading-tight">
+                  <h3 className="text-xs font-black text-amber-900 dark:text-amber-300 uppercase tracking-wider">Penjualan Setelah Tutup Toko</h3>
+                  <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 mt-0.5">Perlu konfirmasi pencatatan</p>
                 </div>
               </div>
             </div>
 
-            <div className="bg-white/50 dark:bg-black/20 rounded-xl p-3 border border-yellow-200/50 dark:border-yellow-700/30 mb-3">
-              <ul className="space-y-1.5 mb-3">
+            <div className="bg-white/80 dark:bg-slate-900/60 rounded-xl p-2.5 border border-amber-200/80 dark:border-amber-700/30 mb-2.5">
+              <ul className="space-y-1.5 mb-2">
                 {postClosingTransactions.map(t => (
                   <li key={t.id} className="flex justify-between items-center text-xs">
-                    <span className="font-semibold text-yellow-900 dark:text-yellow-100 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 shrink-0"></span>
-                      {t.quantity}x {t.productName || 'Voucher'} <span className="text-[9px] text-yellow-600 dark:text-yellow-500 font-bold px-1.5 py-0.5 bg-yellow-200/50 dark:bg-yellow-800/30 rounded-md">{t.paymentMethod || 'TUNAI'}</span>
+                    <span className="font-semibold text-slate-800 dark:text-amber-100 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>
+                      {t.quantity}x {t.productName || 'Voucher'} <span className="text-[9.5px] text-amber-700 dark:text-amber-400 font-bold px-1.5 py-0.5 bg-amber-100 dark:bg-amber-800/30 rounded-md">{t.paymentMethod || 'TUNAI'}</span>
                     </span>
-                    <span className="font-black text-yellow-800 dark:text-yellow-300">Rp {t.amount.toLocaleString('id-ID')}</span>
+                    <span className="font-extrabold tabular-nums text-amber-800 dark:text-amber-300">Rp {t.amount.toLocaleString('id-ID')}</span>
                   </li>
                 ))}
               </ul>
-              <div className="pt-2 border-t border-yellow-200 dark:border-yellow-700/30 flex justify-between items-end">
-                <span className="text-[10px] font-bold text-yellow-700 dark:text-yellow-500">Total Uang Fisik / QRIS:</span>
-                <span className="text-lg font-black text-yellow-700 dark:text-yellow-400">
+              <div className="pt-2 border-t border-amber-200/80 dark:border-amber-700/30 flex justify-between items-center">
+                <span className="text-[10.5px] font-bold text-amber-800 dark:text-amber-400">Total Penjualan:</span>
+                <span className="text-sm font-black tabular-nums text-amber-800 dark:text-amber-300">
                   Rp {postClosingTransactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0).toLocaleString('id-ID')}
                 </span>
               </div>
             </div>
 
-            <p className="text-[10px] text-yellow-800/70 dark:text-yellow-200/60 font-semibold mb-3 leading-snug">
-              *Catatan: Pastikan jumlah uang di atas sudah disisihkan/diserahkan. Klik tombol di bawah jika hitungan sudah beres.
+            <p className="text-[10px] text-amber-800/80 dark:text-amber-200/70 font-medium mb-2.5 leading-snug">
+              Pastikan uang hasil penjualan di atas sudah disisihkan atau diserahkan sebelum menandai selesai.
             </p>
 
             <button
+              type="button"
               onClick={() => onResolvePostClosing && onResolvePostClosing(postClosingTransactions.map(t => t.id))}
-              className="w-full py-2.5 bg-yellow-500 hover:bg-yellow-600 dark:bg-yellow-600 dark:hover:bg-yellow-500 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+              className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs uppercase tracking-wider shadow-sm transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Selesaikan & Arsipkan
+              Tandai Selesai
             </button>
           </div>
         </div>
       )}
 
-      {/* Large Search & Filter Bar */}
-      <div className={`p-3.5 sm:p-4 rounded-2xl border space-y-3 sticky top-0 z-20 backdrop-blur-md ${
-        isLight ? 'bg-white/95 border-slate-200 shadow-xs' : 'bg-white dark:bg-slate-900/95 border-slate-200 dark:border-white/10 shadow-lg'
-      }`}>
+      {/* Search & Filter Bar */}
+      <div className="p-3 rounded-2xl bg-white/95 dark:bg-slate-800/95 border border-slate-200/90 dark:border-slate-700/80 space-y-2.5 sticky top-0 z-20 backdrop-blur-md shadow-xs">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
-            <Search className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`} />
-            <input 
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
               type="text"
-              placeholder="Cari voucher, kasir, atau tipe aktivitas..."
+              placeholder="Cari voucher, kasir, atau aktivitas..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className={`w-full rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold outline-none transition border ${
-                isLight 
-                  ? 'bg-slate-50 border-slate-200 text-slate-900 focus:border-indigo-500 focus:bg-white' 
-                  : 'bg-slate-50 dark:bg-slate-900/80 border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:border-cyan-500'
-              }`}
+              className="w-full rounded-xl pl-9 pr-3 py-2 text-xs font-semibold outline-none transition border bg-slate-50 dark:bg-slate-900/80 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900"
             />
           </div>
 
           <button 
             type="button"
             onClick={() => setShowFilters(!showFilters)}
-            className={`px-3.5 py-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold transition cursor-pointer ${
+            className={`px-3 py-2 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition cursor-pointer ${
               showFilters 
                 ? (isLight ? 'bg-indigo-600 text-slate-900 dark:text-white keep-white border-indigo-600' : 'bg-cyan-500 text-white keep-white border-cyan-500')
                 : (isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200' : 'bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent hover:bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10')

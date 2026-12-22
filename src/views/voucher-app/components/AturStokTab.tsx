@@ -855,10 +855,10 @@ export default function AturStokTab({
       {/* 0. LOBBY: PILIH MODE BUKA / TUTUP TOKO */}
       {/* ========================================================================= */}
       {viewMode === 'lobby' && !isHandoverSuccess && (
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4 mt-2 mb-8">
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3 mt-1 mb-8">
           <div className="text-center px-4">
-            <h2 className={`text-xl font-black tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>Alur Shift Kasir</h2>
-            <p className={`text-xs mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Pilih proses yang ingin Anda lakukan saat ini.</p>
+            <h2 className={`text-base sm:text-lg font-black tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>Kelola Stok &amp; Shift</h2>
+            <p className={`text-[11px] font-medium mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Pilih aktivitas buka toko, pantau stok, atau tutup shift</p>
           </div>
 
           <div className="max-w-xs mx-auto px-4 flex flex-col gap-4 relative">
@@ -884,15 +884,15 @@ export default function AturStokTab({
                   <Eye className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className={`text-[11px] font-bold uppercase tracking-wider ${
+                  <h3 className={`text-xs font-extrabold uppercase tracking-wider ${
                     isLight ? 'text-amber-800' : 'text-amber-300'
                   }`}>
                     Pantau Stok
                   </h3>
-                  <p className={`text-[9px] font-medium ${
-                    isLight ? 'text-amber-600/70' : 'text-amber-400/60'
+                  <p className={`text-[10px] font-medium ${
+                    isLight ? 'text-amber-700/80' : 'text-amber-400/80'
                   }`}>
-                    Lihat stok tanpa buka shift
+                    Cek jumlah stok saat ini (mode baca saja)
                   </p>
                 </div>
               </div>
@@ -1005,14 +1005,14 @@ export default function AturStokTab({
                           ? (isLight ? 'text-emerald-900' : 'text-emerald-300')
                           : 'text-white drop-shadow-md'
                       }`}>
-                        {isBukaTokoCompleted ? 'Toko Dibuka' : 'Buka Toko'}
+                        {isBukaTokoCompleted ? 'Shift Aktif (Toko Dibuka)' : 'Buka Toko'}
                       </h3>
-                      <p className={`text-[10px] mt-0.5 font-medium ${
+                      <p className={`text-[10.5px] mt-0.5 font-medium ${
                         isBukaTokoCompleted
                           ? (isLight ? 'text-emerald-700/80' : 'text-emerald-400/80')
                           : 'text-blue-100/90'
                       }`}>
-                        {isBukaTokoCompleted ? 'Lihat / edit stok masuk' : 'Klik untuk mulai shift hari ini'}
+                        {isBukaTokoCompleted ? 'Lihat atau catat stok masuk' : 'Verifikasi PIN & mulai shift kasir'}
                       </p>
                     </div>
                   </div>
@@ -1082,12 +1082,12 @@ export default function AturStokTab({
                     }`}>
                       Tutup Toko
                     </h3>
-                    <p className={`text-[10px] mt-0.5 font-medium ${
+                    <p className={`text-[10.5px] mt-0.5 font-medium ${
                       isBukaTokoCompleted
                         ? 'text-red-100/90'
                         : (isLight ? 'text-slate-400' : 'text-slate-500')
                     }`}>
-                      {isBukaTokoCompleted ? 'Hitung stok akhir & serah terima' : 'Selesaikan Buka Toko dulu'}
+                      {isBukaTokoCompleted ? 'Hitung stok akhir fisik & serah terima shift' : 'Buka toko terlebih dahulu'}
                     </p>
                   </div>
                 </div>

@@ -5,19 +5,20 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  TrendingUp, 
-  Layers, 
-  AlertTriangle, 
-  ArrowRightLeft, 
-  Search, 
-  Plus, 
-  FileText, 
-  QrCode, 
-  Bell, 
-  User, 
-  Clock, 
+import {
+  TrendingUp,
+  Layers,
+  AlertTriangle,
+  ArrowRightLeft,
+  Search,
+  Plus,
+  FileText,
+  QrCode,
+  Bell,
+  User,
+  Clock,
   ChevronRight,
+  ChevronDown,
   Sparkles,
   ArrowUpRight,
   ArrowDownLeft,
@@ -102,9 +103,13 @@ export default function DashboardTab({
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [showLowStockModal, setShowLowStockModal] = useState(false);
   const [showFullRecapModal, setShowFullRecapModal] = useState(false);
+  const [showAssetDetail, setShowAssetDetail] = useState(false);
+  const [showSalesDetail, setShowSalesDetail] = useState(false);
+  const [showTrendingDetail, setShowTrendingDetail] = useState(false);
+  const [showAuditRecapDetail, setShowAuditRecapDetail] = useState(false);
 
   // --- OWNER DASHBOARD CALCULATIONS ---
-  
+
   const [ownerFilterCashier, setOwnerFilterCashier] = useState<string>('Semua Kasir');
   const [trendingDate, setTrendingDate] = useState<string>(() => {
     const yesterday = new Date();
@@ -115,15 +120,17 @@ export default function DashboardTab({
   const ownerStats = React.useMemo(() => {
     const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
     const todayTxs = transactions.filter(t => t.timestamp.startsWith(today) && ['PENJUALAN', 'RESTOCK', 'TAMBAH_STOK', 'EDIT_STOK'].includes(t.type));
-    
-    // Total global asset value is always based on current stock
+
+    // Total global asset value (selling price) and total capital value (cost price)
     const totalAssetValue = products.reduce((sum, p) => sum + (p.currentStock * p.sellingPrice), 0);
+    const totalCostValue = products.reduce((sum, p) => sum + (p.currentStock * p.costPrice), 0);
+    const totalGlobalStock = products.reduce((sum, p) => sum + p.currentStock, 0);
     const lowStockCount = products.filter(p => p.currentStock <= p.minStockLevel).length;
 
     // To compute Stok Awal & Stok Akhir accurately based on historical tracking
     const sortedTxs = [...todayTxs].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
     let tempGlobalStock = products.reduce((acc, p) => acc + p.currentStock, 0);
-    
+
     const timeline = [];
     for (const tx of sortedTxs) {
       const stockAfter = tempGlobalStock;
@@ -134,7 +141,7 @@ export default function DashboardTab({
         delta = tx.quantity; // Assuming positive means increase
       }
       const stockBefore = tempGlobalStock - delta;
-      
+
       timeline.push({ ...tx, stockAfter, stockBefore });
       tempGlobalStock = stockBefore;
     }
@@ -155,7 +162,7 @@ export default function DashboardTab({
       // Timeline is newest first. So oldest is at the end of the array.
       const oldestTx = scopeTxs[scopeTxs.length - 1];
       const newestTx = scopeTxs[0];
-      
+
       stokAwal = oldestTx.stockBefore;
       stokAkhir = newestTx.stockAfter;
 
@@ -165,7 +172,7 @@ export default function DashboardTab({
           const product = products.find(p => p.id === tx.productId || p.name === tx.productName);
           const sellPrice = (product?.sellingPrice || 0);
           const costPrice = (product?.costPrice || 0);
-          
+
           totalRevenue += tx.quantity * sellPrice;
           totalProfit += tx.quantity * (sellPrice - costPrice);
         }
@@ -176,7 +183,17 @@ export default function DashboardTab({
       stokAkhir = stokAwal;
     }
 
-    return { totalAssetValue, totalRevenue, totalProfit, totalItemsSold, stokAwal, stokAkhir, lowStockCount };
+    return {
+      totalAssetValue,
+      totalCostValue,
+      totalGlobalStock,
+      totalRevenue,
+      totalProfit,
+      totalItemsSold,
+      stokAwal,
+      stokAkhir,
+      lowStockCount
+    };
   }, [products, transactions, ownerFilterCashier]);
 
   const uniqueCashiersToday = React.useMemo(() => {
@@ -193,18 +210,18 @@ export default function DashboardTab({
 
   const trendingProducts = React.useMemo(() => {
     // Filter sales transactions for the selected date
-    const dateTxs = transactions.filter(t => 
-      t.timestamp.startsWith(trendingDate) && 
+    const dateTxs = transactions.filter(t =>
+      t.timestamp.startsWith(trendingDate) &&
       t.type === 'PENJUALAN'
     );
 
     // Aggregate sales by product
     const salesMap = new Map<string, { product: VoucherProduct | undefined, totalQty: number, totalRevenue: number }>();
-    
+
     dateTxs.forEach(tx => {
       const pid = tx.productId || '';
       if (!pid) return;
-      
+
       if (!salesMap.has(pid)) {
         salesMap.set(pid, {
           product: products.find(p => p.id === pid),
@@ -212,7 +229,7 @@ export default function DashboardTab({
           totalRevenue: 0
         });
       }
-      
+
       const entry = salesMap.get(pid)!;
       entry.totalQty += tx.quantity;
       entry.totalRevenue += tx.quantity * ((entry.product?.sellingPrice) || 0);
@@ -232,32 +249,32 @@ export default function DashboardTab({
     const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
     return products.map(p => {
       const pLogs = notifications.filter(n => n.metadata?.productId === p.id && n.timestamp.startsWith(today));
-      
+
       // restockQty: Official restocks + Audit increases
-      const restockQty = pLogs.filter(n => 
-        n.metadata?.reason === 'restock' || 
+      const restockQty = pLogs.filter(n =>
+        n.metadata?.reason === 'restock' ||
         (n.metadata?.reason === 'audit' && (n.metadata?.delta || 0) > 0)
       ).reduce((sum, n) => sum + (n.metadata?.delta || 0), 0);
-      
+
       // soldOnlyQty: Real sales for revenue
-      const soldOnlyQty = Math.abs(pLogs.filter(n => 
-        (n.metadata?.reason === 'sale' || (n.metadata?.reason === 'audit' && n.metadata?.subReason === 'penjualan')) && 
+      const soldOnlyQty = Math.abs(pLogs.filter(n =>
+        (n.metadata?.reason === 'sale' || (n.metadata?.reason === 'audit' && n.metadata?.subReason === 'penjualan')) &&
         (n.metadata?.delta || 0) < 0
       ).reduce((sum, n) => sum + (n.metadata?.delta || 0), 0));
 
       // lossOnlyQty: Audit losses (Hilang)
-      const lossOnlyQty = Math.abs(pLogs.filter(n => 
-        (n.metadata?.reason === 'audit' && n.metadata?.subReason === 'audit') && 
+      const lossOnlyQty = Math.abs(pLogs.filter(n =>
+        (n.metadata?.reason === 'audit' && n.metadata?.subReason === 'audit') &&
         (n.metadata?.delta || 0) < 0
       ).reduce((sum, n) => sum + (n.metadata?.delta || 0), 0));
 
       const totalOut = soldOnlyQty + lossOnlyQty;
-      
-      return { 
-        ...p, 
-        restock: restockQty, 
-        sold: totalOut, 
-        revenue: soldOnlyQty * p.sellingPrice 
+
+      return {
+        ...p,
+        restock: restockQty,
+        sold: totalOut,
+        revenue: soldOnlyQty * p.sellingPrice
       };
     }).filter(item => item.sold > 0 || item.restock > 0 || item.currentStock < 5);
   }, [products, notifications]);
@@ -265,14 +282,14 @@ export default function DashboardTab({
   // Statistics calculations
   const totalStock = products.reduce((acc, p) => acc + p.currentStock, 0);
   const totalValue = products.reduce((acc, p) => acc + (p.currentStock * p.costPrice), 0);
-  
+
   // Filter low stock products
   const lowStockProducts = products.filter(p => p.currentStock <= p.minStockLevel);
   const unreadNotificationsCount = notifications.filter(n => !n.isRead).length;
 
   // Analytics for today
   const todayDateString = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-  
+
   // 1. Dapatkan semua handover yang ditutup HARI INI
   const closedHandoversToday = detailedHandovers.filter(h => {
     const hDate = new Date(new Date(h.timestamp).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -280,7 +297,7 @@ export default function DashboardTab({
   });
 
   // 2. Dapatkan transaksi HARI INI yang BELUM DITUTUP (Active Shift)
-  const lastHandoverTime = closedHandoversToday.length > 0 
+  const lastHandoverTime = closedHandoversToday.length > 0
     ? Math.max(...closedHandoversToday.map(h => new Date(h.timestamp).getTime()))
     : 0;
 
@@ -310,7 +327,7 @@ export default function DashboardTab({
       todaySalesCount += t.quantity;
       const notes = t.notes || '';
       const isNonTunai = notes.includes('[NON_TUNAI]') || notes.includes('[QRIS]') || notes.includes('[TRANSFER]') || notes.includes('[NON TUNAI]') || t.paymentMethod === 'NON_TUNAI' || t.paymentMethod === 'QRIS' || t.paymentMethod === 'TRANSFER';
-      
+
       if (isNonTunai) {
         totalQrisToday += t.amount;
       } else {
@@ -362,379 +379,461 @@ export default function DashboardTab({
   };
 
   if (userRole === 'owner') {
+    const totalModalTerjual = ownerStats.totalRevenue - ownerStats.totalProfit;
+    const marginPercent = ownerStats.totalRevenue > 0
+      ? Math.round((ownerStats.totalProfit / ownerStats.totalRevenue) * 100)
+      : 0;
+    const ownerQuickActions = [
+      { label: 'Produk', icon: Package, color: 'bg-violet-500 shadow-violet-500/25', onClick: () => onNavigate('produk') },
+      { label: 'Atur Stok', icon: SlidersHorizontal, color: 'bg-sky-500 shadow-sky-500/25', onClick: () => onNavigate('stok') },
+      { label: 'Laporan', icon: BarChart3, color: 'bg-blue-500 shadow-blue-500/25', onClick: () => onNavigate('laporan') },
+      { label: 'Riwayat', icon: History, color: 'bg-amber-500 shadow-amber-500/25', onClick: () => onNavigate('riwayat') },
+      { label: 'Jual Cepat', icon: ShoppingCart, color: 'bg-orange-500 shadow-orange-500/25', onClick: onOpenQuickSale },
+      { label: 'Pencarian', icon: Search, color: 'bg-fuchsia-500 shadow-fuchsia-500/25', onClick: () => onNavigate('pencarian') },
+      { label: 'Notifikasi', icon: Bell, color: 'bg-indigo-500 shadow-indigo-500/25', onClick: () => onNavigate('notif') },
+      { label: 'Sistem', icon: ShieldCheck, color: 'bg-slate-600 shadow-slate-600/25', onClick: () => onNavigate('profil') }
+    ];
+
     return (
-      <div className="space-y-3 pb-24" id="owner-dashboard-container">
-        {/* Owner Executive Header - More compact */}
-        <div className="flex items-center justify-between px-1 mt-1">
+      <div className="max-w-3xl mx-auto space-y-2 pb-24" id="owner-dashboard-container">
+        {/* Owner Executive Header */}
+        <div className="flex items-center justify-between px-0.5">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/25 shrink-0">
               <ShieldCheck className="w-4 h-4 text-amber-500" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-slate-900 dark:text-white leading-none">Owner Dashboard</h2>
-              <p className="text-[8px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-[0.2em] mt-1">Audit Terpusat</p>
+              <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-none">Owner Dashboard</h2>
+              <p className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider leading-none mt-1">Ringkasan &amp; Audit Toko</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 bg-emerald-500/5 px-2 py-1 rounded-lg border border-emerald-500/10">
-             <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
-             <span className="text-[7px] font-black text-emerald-500/80 uppercase tracking-tighter">Live Monitor</span>
+          <div className="flex items-center gap-1.5 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">Live Monitor</span>
           </div>
         </div>
 
-        {/* 8-Button Grid Menu */}
-        <div className="grid grid-cols-4 gap-y-4 gap-x-2 sm:gap-4 px-1" id="owner-actions-bar">
-            {/* 1. PRODUK */}
-            <button
-              type="button"
-              onClick={() => onNavigate('produk')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-violet-500 shadow-lg shadow-violet-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-                <Package className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                PRODUK
-              </span>
-            </button>
-
-            {/* 2. ATUR STOK */}
-            <button
-              type="button"
-              onClick={() => onNavigate('stok')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500 shadow-lg shadow-sky-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-                <SlidersHorizontal className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                ATUR STOK
-              </span>
-            </button>
-
-            {/* 3. LAPORAN */}
-            <button
-              type="button"
-              onClick={() => onNavigate('laporan')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-500 shadow-lg shadow-blue-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-                <BarChart3 className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                LAPORAN
-              </span>
-            </button>
-
-            {/* 4. RIWAYAT */}
-            <button
-              type="button"
-              onClick={() => onNavigate('riwayat')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500 shadow-lg shadow-amber-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-                <History className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                RIWAYAT
-              </span>
-            </button>
-            {/* 1. Jual Cepat */}
-            <button
-              type="button"
-              onClick={onOpenQuickSale}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-orange-500 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-orange-500/30">
-                <ShoppingCart className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                Jual Cepat
-              </span>
-            </button>
-
-            {/* 2. Pencarian */}
-            <button
-              type="button"
-              onClick={() => onNavigate('pencarian')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-fuchsia-500 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-fuchsia-500/30">
-                <Search className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                Pencarian
-              </span>
-            </button>
-
-            {/* 3. Notifikasi */}
-            <button
-              type="button"
-              onClick={() => onNavigate('notif')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-indigo-500 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-indigo-500/30">
-                <Bell className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                Notifikasi
-              </span>
-            </button>
-
-            {/* 4. Sistem */}
-            <button
-              type="button"
-              onClick={() => onNavigate('profil')}
-              className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-slate-600 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-slate-600/30">
-                <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
-              </div>
-              <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-                Sistem
-              </span>
-            </button>
+        {/* 8-Button Quick Menu */}
+        <div
+          className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 shadow-xs"
+          id="owner-actions-bar"
+        >
+          <div className="grid grid-cols-4 gap-y-2 gap-x-1.5 sm:gap-x-2.5">
+            {ownerQuickActions.map((action) => {
+              const Icon = action.icon;
+              return (
+                <button
+                  key={action.label}
+                  type="button"
+                  onClick={action.onClick}
+                  className="group flex flex-col items-center justify-center py-0.5 rounded-xl transition-transform duration-150 active:scale-95 cursor-pointer"
+                >
+                  <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl ${action.color} shadow-sm flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <span className={`text-[9.5px] sm:text-[10.5px] font-bold mt-1 leading-none text-center tracking-tight ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                    {action.label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-
-        
-        {/* Cashier Filter for Owner */}
-        <div className="flex items-center justify-between mb-3 mt-4 px-1">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-            <span className="text-[9px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Filter Kinerja:</span>
-          </div>
-          <select 
-            value={ownerFilterCashier}
-            onChange={(e) => setOwnerFilterCashier(e.target.value)}
-            className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10px] font-bold text-slate-900 dark:text-white rounded-lg px-2 py-1 outline-none focus:border-indigo-500 shadow-sm appearance-none cursor-pointer"
-            style={{ WebkitAppearance: 'none', MozAppearance: 'none' }}
-          >
-            <option value="Semua Kasir" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Semua Kasir (Global)</option>
-            {uniqueCashiersToday.map(c => (
-              <option key={c} value={c} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{c}</option>
-            ))}
-          </select>
         </div>
 
-        {/* Dynamic Financial Cards */}
-        <div className="grid grid-cols-2 gap-4 mb-6">
-          {/* ASET GLOBAL */}
-          {userRole === 'owner' && (
-            <div className={`col-span-2 border p-4 rounded-[1.5rem] relative overflow-hidden flex items-center justify-between shadow-sm ${isLight ? 'bg-violet-50/50 border-violet-200' : 'bg-violet-950/20 border-violet-500/20'}`}>
+        {/* Blok 1 & 2: Nilai Aset (Global) & Total Penjualan (Omset) - 1 Jejer 2 Kolom */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            {/* Kolom 1: Nilai Aset (Global) */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowAssetDetail(prev => !prev);
+                setShowSalesDetail(false);
+              }}
+              className={`bg-white dark:bg-slate-800/90 rounded-2xl p-2.5 shadow-xs text-left transition-all cursor-pointer flex flex-col justify-between border ${showAssetDetail
+                ? 'border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-500/15'
+                : 'border-slate-200/90 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
+            >
+              <div className="flex items-center justify-between gap-1.5 w-full">
+                <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <Database className="w-3.5 h-3.5" />
+                </div>
+                <div className="w-5 h-5 rounded-md bg-slate-100 dark:bg-slate-700/60 flex items-center justify-center text-slate-400 shrink-0">
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showAssetDetail ? 'rotate-180 text-indigo-600 dark:text-indigo-400' : ''}`} />
+                </div>
+              </div>
+
+              <div className="mt-1.5 min-w-0">
+                <p className="text-[9.5px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 leading-none truncate">
+                  Nilai Aset (Global)
+                </p>
+                <p className="text-[15px] sm:text-lg font-black tracking-tight tabular-nums text-slate-900 dark:text-white leading-none mt-1 truncate">
+                  Rp {ownerStats.totalAssetValue.toLocaleString('id-ID')}
+                </p>
+              </div>
+
+              <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-1 w-full leading-none">
+                <span className="text-[9.5px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums truncate">
+                  {ownerStats.totalGlobalStock.toLocaleString('id-ID')} Voucher
+                </span>
+                <span className="text-[9.5px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">
+                  Rincian
+                </span>
+              </div>
+            </button>
+
+            {/* Kolom 2: Total Penjualan (Omset) */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowSalesDetail(prev => !prev);
+                setShowAssetDetail(false);
+              }}
+              className={`bg-white dark:bg-slate-800/90 rounded-2xl p-2.5 shadow-xs text-left transition-all cursor-pointer flex flex-col justify-between border ${showSalesDetail
+                ? 'border-emerald-400 dark:border-emerald-500 ring-2 ring-emerald-500/15'
+                : 'border-slate-200/90 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
+            >
+              <div className="flex items-center justify-between gap-1.5 w-full">
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                </div>
+                <div className="w-5 h-5 rounded-md bg-slate-100 dark:bg-slate-700/60 flex items-center justify-center text-slate-400 shrink-0">
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showSalesDetail ? 'rotate-180 text-emerald-600 dark:text-emerald-400' : ''}`} />
+                </div>
+              </div>
+
+              <div className="mt-1.5 min-w-0">
+                <p className="text-[9.5px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 leading-none truncate">
+                  Total Omset
+                </p>
+                <p className="text-[15px] sm:text-lg font-black tracking-tight tabular-nums text-slate-900 dark:text-white leading-none mt-1 truncate">
+                  Rp {ownerStats.totalRevenue.toLocaleString('id-ID')}
+                </p>
+              </div>
+
+              <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-1 w-full leading-none">
+                <span className="text-[9.5px] font-bold text-slate-600 dark:text-slate-300 truncate">
+                  {ownerFilterCashier === 'Semua Kasir' ? 'Hari Ini' : ownerFilterCashier}
+                </span>
+                <span className="text-[9.5px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">
+                  Rincian
+                </span>
+              </div>
+            </button>
+          </div>
+
+          {/* Panel Rincian Nilai Aset & Pergerakan Stok Fisik */}
+          {showAssetDetail && (
+            <div className="bg-white dark:bg-slate-800/90 border border-indigo-200/90 dark:border-indigo-500/40 rounded-2xl p-3 shadow-xs space-y-2 animate-in fade-in slide-in-from-top-1 duration-150">
+              <div className="flex items-center justify-between leading-none">
+                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  Rincian Aset &amp; Stok Fisik
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAssetDetail(false)}
+                  className="text-[10px] font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 rounded-xl px-2.5 py-2">
+                <div className="leading-tight">
+                  <p className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">Total Modal Stok (HPP)</p>
+                  <p className="text-[9.5px] text-slate-400 dark:text-slate-500">Nilai aset utama dihitung dari harga jual</p>
+                </div>
+                <p className="text-xs font-extrabold tabular-nums text-slate-800 dark:text-slate-100 shrink-0">
+                  Rp {ownerStats.totalCostValue.toLocaleString('id-ID')}
+                </p>
+              </div>
+
               <div>
-                <p className={`text-[8px] font-black uppercase tracking-widest mb-1.5 ${isLight ? 'text-violet-700' : 'text-violet-400'}`}>Nilai Aset Seluruh Stok (Global)</p>
-                <p className={`text-xl font-black tracking-tight ${isLight ? 'text-violet-900' : 'text-white'}`}>Rp {ownerStats.totalAssetValue.toLocaleString('id-ID')}</p>
-              </div>
-              <Database className={`w-8 h-8 ${isLight ? 'text-violet-500/20' : 'text-violet-500/30'}`} />
-            </div>
-          )}
-
-          {/* KEUANGAN (Berdasarkan Filter) */}
-          {userRole === 'owner' ? (
-            <div className={`col-span-2 p-4 rounded-[1.5rem] shadow-sm border relative overflow-hidden ${isLight ? 'bg-blue-50/50 border-blue-200' : 'bg-blue-950/20 border-blue-500/20'}`}>
-              <div className="absolute right-0 top-0 w-24 h-full bg-gradient-to-l from-blue-500/10 to-transparent pointer-events-none" />
-              <div className="flex items-start justify-between">
-                <div className="space-y-3 w-full">
-                  <div className="flex items-center gap-3">
-                    <TrendingUp className={`w-4 h-4 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} />
-                    <p className={`text-[10px] font-black uppercase tracking-widest ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>Keuntungan Bersih</p>
+                <div className="flex items-center justify-between mb-1 px-0.5 leading-none">
+                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Pergerakan Stok Fisik (Hari Ini)
+                  </span>
+                  <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">Satuan pcs</span>
+                </div>
+                <div className="grid grid-cols-3 items-center text-center bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 rounded-xl py-2 px-1.5">
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase text-slate-400 dark:text-slate-500 leading-none">Stok Awal</p>
+                    <p className="text-sm sm:text-base font-black tabular-nums text-slate-800 dark:text-slate-100 leading-none mt-1">
+                      {ownerStats.stokAwal.toLocaleString('id-ID')}
+                    </p>
                   </div>
-                  
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className={`text-[8px] font-black uppercase tracking-widest mb-1 ${isLight ? 'text-blue-800/60' : 'text-blue-200/50'}`}>Total Penjualan (Omset)</p>
-                      <p className={`text-sm font-bold ${isLight ? 'text-blue-900' : 'text-blue-100'}`}>Rp {ownerStats.totalRevenue.toLocaleString('id-ID')}</p>
-                    </div>
-                    <div>
-                      <p className={`text-[8px] font-black uppercase tracking-widest mb-1 ${isLight ? 'text-blue-800/60' : 'text-blue-200/50'}`}>Total Modal Terjual</p>
-                      <p className={`text-sm font-bold ${isLight ? 'text-blue-900' : 'text-blue-100'}`}>Rp {(ownerStats.totalRevenue - ownerStats.totalProfit).toLocaleString('id-ID')}</p>
-                    </div>
+                  <div className="border-x border-slate-200/70 dark:border-slate-700/60 px-1">
+                    <p className="text-[9.5px] font-bold uppercase text-slate-400 dark:text-slate-500 leading-none">Terjual</p>
+                    <p className="text-sm sm:text-base font-black tabular-nums text-blue-600 dark:text-blue-400 leading-none mt-1">
+                      {ownerStats.totalItemsSold.toLocaleString('id-ID')}
+                    </p>
                   </div>
-                  
-                  <div className={`pt-2 mt-2 border-t ${isLight ? 'border-blue-200/60' : 'border-blue-500/20'} flex items-center justify-between`}>
-                    <p className={`text-[9px] font-black uppercase tracking-widest ${isLight ? 'text-blue-800' : 'text-blue-300'}`}>Laba Bersih (Margin)</p>
-                    <p className={`text-xl font-black tracking-tight ${isLight ? 'text-blue-600' : 'text-blue-400'}`}>Rp {ownerStats.totalProfit.toLocaleString('id-ID')}</p>
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase text-slate-400 dark:text-slate-500 leading-none">Stok Akhir</p>
+                    <p className="text-sm sm:text-base font-black tabular-nums text-slate-900 dark:text-white leading-none mt-1">
+                      {ownerStats.stokAkhir.toLocaleString('id-ID')}
+                    </p>
                   </div>
                 </div>
               </div>
             </div>
-          ) : (
-            <div className={`bg-slate-100 dark:bg-slate-800 border p-4 rounded-[1.5rem] shadow-sm ${isLight ? 'bg-blue-50/50 border-blue-200' : 'bg-blue-950/20 border-blue-500/20'}`}>
-              <p className={`text-[8px] font-black uppercase tracking-widest mb-1.5 ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>Omzet Pendapatan</p>
-              <p className={`text-lg font-black tracking-tight leading-none ${isLight ? 'text-blue-900' : 'text-white'}`}>Rp {ownerStats.totalRevenue.toLocaleString('id-ID')}</p>
-            </div>
           )}
 
-          <div className={`p-4 rounded-[1.5rem] flex flex-col justify-center shadow-sm relative overflow-hidden border ${userRole === 'owner' ? 'col-span-2' : ''} ${isLight ? 'bg-rose-50/50 border-rose-200' : 'bg-rose-950/20 border-rose-500/20'}`}>
-            <div className={`absolute right-2 top-2 opacity-10 ${isLight ? 'text-rose-900' : 'text-rose-400'}`}>
-              <Activity className="w-10 h-10" />
-            </div>
-            <p className={`text-[8px] font-black uppercase tracking-widest mb-1 ${isLight ? 'text-rose-700' : 'text-rose-400'}`}>Total Terjual</p>
-            <p className={`text-2xl font-black tracking-tight leading-none mt-1 ${isLight ? 'text-rose-900' : 'text-white'}`}>{ownerStats.totalItemsSold} <span className={`text-[10px] font-bold ml-0.5 uppercase ${isLight ? 'text-rose-700/60' : 'text-rose-200/50'}`}>Voucher</span></p>
-          </div>
+          {/* Panel Rincian Penjualan (Omset) */}
+          {showSalesDetail && (
+            <div className="bg-white dark:bg-slate-800/90 border border-emerald-200/90 dark:border-emerald-500/40 rounded-2xl p-3 shadow-xs space-y-2 animate-in fade-in slide-in-from-top-1 duration-150">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  Rincian Penjualan (Omset)
+                </span>
+                <div className="relative">
+                  <select
+                    value={ownerFilterCashier}
+                    onChange={(e) => setOwnerFilterCashier(e.target.value)}
+                    className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold text-slate-800 dark:text-slate-100 rounded-lg pl-2.5 pr-6 py-1 outline-none focus:border-emerald-500 appearance-none cursor-pointer"
+                  >
+                    <option value="Semua Kasir" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Semua Kasir</option>
+                    {uniqueCashiersToday.map(c => (
+                      <option key={c} value={c} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{c}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
 
-          {/* STOK FISIK (Berdasarkan Filter) */}
-          <div className={`col-span-2 border p-4 rounded-[1.5rem] flex items-center justify-between mt-1 shadow-sm relative overflow-hidden ${isLight ? 'bg-slate-50/80 border-slate-200' : 'bg-slate-800/80 border-slate-700/50'}`}>
-             <div className="absolute top-0 left-0 w-1 h-full bg-slate-500/50"></div>
-             <div className="text-center w-full">
-              <p className="text-[8px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-1">Stok Awal</p>
-              <p className="text-xl font-black text-slate-800 dark:text-slate-200 leading-none">{ownerStats.stokAwal.toLocaleString('id-ID')}</p>
-              <p className="text-[6px] font-black text-slate-400 dark:text-slate-500 uppercase mt-1 tracking-widest">Saat Buka</p>
-            </div>
-            
-            <div className="px-4 text-slate-400 dark:text-slate-600 flex flex-col items-center">
-              <div className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-600 mb-1"></div>
-              <ArrowRight className="w-4 h-4 text-slate-400 dark:text-slate-600" />
-              <div className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-600 mt-1"></div>
-            </div>
-            
-            <div className="text-center w-full">
-              <p className="text-[8px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-1">Stok Akhir</p>
-              <p className="text-xl font-black text-slate-800 dark:text-slate-200 leading-none">{ownerStats.stokAkhir.toLocaleString('id-ID')}</p>
-              <p className="text-[6px] font-black text-slate-400 dark:text-slate-500 uppercase mt-1 tracking-widest">Tersisa Saat Ini</p>
-            </div>
-          </div>
-        </div>
-
-        
-        {ownerStats.lowStockCount > 0 && (
-          <div 
-            onClick={() => setShowLowStockModal(true)}
-            className="mb-6 bg-rose-500/10 border border-rose-500/20 p-3 rounded-[1rem] flex items-center justify-between cursor-pointer animate-pulse-slow"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-rose-500" />
-              <div>
-                <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest leading-none">Peringatan Stok Habis</p>
-                <p className="text-[8px] font-bold text-rose-500 font-black dark:text-rose-400 mt-1">Ada {ownerStats.lowStockCount} produk yang perlu segera direstock</p>
+              <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 rounded-xl p-2.5">
+                <div className="leading-tight">
+                  <p className="text-[9.5px] font-semibold text-slate-400 dark:text-slate-500">Modal Terjual</p>
+                  <p className="text-xs font-extrabold tabular-nums text-slate-700 dark:text-slate-200 mt-0.5">
+                    Rp {totalModalTerjual.toLocaleString('id-ID')}
+                  </p>
+                </div>
+                <div className="border-l border-slate-200/70 dark:border-slate-700/60 pl-2 leading-tight">
+                  <p className="text-[9.5px] font-semibold text-emerald-600 dark:text-emerald-400">Laba ({marginPercent}%)</p>
+                  <p className="text-xs font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    Rp {ownerStats.totalProfit.toLocaleString('id-ID')}
+                  </p>
+                </div>
+                <div className="border-l border-slate-200/70 dark:border-slate-700/60 pl-2 leading-tight">
+                  <p className="text-[9.5px] font-semibold text-slate-400 dark:text-slate-500">Terjual</p>
+                  <p className="text-xs font-extrabold tabular-nums text-blue-600 dark:text-blue-400 mt-0.5">
+                    {ownerStats.totalItemsSold.toLocaleString('id-ID')} Voucher
+                  </p>
+                </div>
               </div>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-rose-500/50" />
+          )}
+        </div>
+
+        {/* Peringatan Stok Menipis / Habis */}
+        {ownerStats.lowStockCount > 0 && (
+          <div
+            onClick={() => setShowLowStockModal(true)}
+            className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/30 px-3 py-2 rounded-2xl flex items-center justify-between gap-2.5 cursor-pointer hover:bg-rose-100/70 dark:hover:bg-rose-950/50 transition-colors shadow-2xs"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <p className="text-[10.5px] font-extrabold text-rose-700 dark:text-rose-400 uppercase tracking-wider">
+                  Peringatan Stok Menipis
+                </p>
+                <p className="text-[10.5px] font-medium text-rose-600 dark:text-rose-300 mt-0.5 truncate">
+                  Ada {ownerStats.lowStockCount} produk perlu segera direstock
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-rose-500 shrink-0" />
           </div>
         )}
 
-        
-        {/* Trending Voucher Section */}
-        <div className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 rounded-[1.5rem] p-4 mb-6 relative overflow-hidden shadow-sm">
-          <div className="flex items-center justify-between mb-4 relative z-10">
-            <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-lg bg-orange-500/10 flex items-center justify-center border border-orange-500/20">
-                <Flame className="w-3 h-3 text-orange-500" />
+        {/* Trending Voucher Section (Collapsible) */}
+        <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowTrendingDetail(prev => !prev)}
+            className="w-full px-3 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50/70 dark:hover:bg-slate-700/20 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-orange-50 dark:bg-orange-950/50 border border-orange-200/70 dark:border-orange-800/50 flex items-center justify-center text-orange-500 shrink-0">
+                <Flame className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="text-[10px] font-black text-slate-900 dark:text-white uppercase tracking-widest leading-none">Produk Terlaris</h3>
-                <p className="text-[7px] font-bold text-slate-600 dark:text-slate-400 mt-1">Top 5 Voucher Penjualan Terbanyak</p>
+              <div className="min-w-0 leading-tight">
+                <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                  Produk Terlaris
+                </h3>
+                <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {trendingProducts.length > 0
+                    ? `#1 ${trendingProducts[0].product?.name} (${trendingProducts[0].totalQty} pcs)`
+                    : 'Belum ada transaksi di tanggal terpilih'}
+                </p>
               </div>
             </div>
-            
-            <input 
-              type="date" 
-              value={trendingDate}
-              onChange={(e) => setTrendingDate(e.target.value)}
-              className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[9px] font-bold text-slate-900 dark:text-white rounded-md px-2 py-1 outline-none focus:border-orange-500/50 shadow-sm"
-              max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]}
-            />
-          </div>
 
-          <div className="space-y-2 relative z-10">
-            {trendingProducts.length > 0 ? (
-              trendingProducts.map((item, index) => (
-                <div key={item.product?.id} onClick={() => item.product && onSelectProduct(item.product)} className="flex items-center justify-between bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent border border-slate-200 dark:border-white/5 hover:bg-slate-100 dark:bg-white/10 p-2 rounded-xl cursor-pointer transition-colors">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-5 h-5 rounded-md flex items-center justify-center text-[9px] font-black ${
-                      index === 0 ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30' : 
-                      index === 1 ? 'bg-slate-300/20 text-slate-600 dark:text-slate-300 border border-slate-300/30' :
-                      index === 2 ? 'bg-orange-600/20 text-orange-600 border border-orange-600/30' :
-                      'bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-white/5'
-                    }`}>
-                      #{index + 1}
-                    </div>
-                    <div>
-                      <p className="text-xs font-black text-slate-900 dark:text-white">{item.product?.name}</p>
-                      <p className="text-[8px] font-bold text-slate-600 dark:text-slate-400 mt-0.5">{item.product?.operator}</p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-black text-emerald-500 font-black dark:text-emerald-400">{item.totalQty} <span className="text-[7px] font-bold text-emerald-500/50">PCS</span></p>
-                    <p className="text-[8px] font-bold text-slate-600 dark:text-slate-400 mt-0.5">Rp {item.totalRevenue.toLocaleString('id-ID')}</p>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="py-6 text-center border border-dashed border-slate-200 dark:border-white/10 rounded-xl bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent">
-                <Search className="w-6 h-6 text-slate-600 mx-auto mb-2 opacity-50" />
-                <p className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Belum Ada Transaksi</p>
-                <p className="text-[8px] font-bold text-slate-600 dark:text-slate-400 mt-1">Pada tanggal yang dipilih</p>
+            <div className="flex items-center gap-1 shrink-0 text-slate-400 dark:text-slate-400">
+              <span className="text-[9.5px] font-bold uppercase tracking-wider hidden sm:inline">Rincian</span>
+              <div className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700/60 flex items-center justify-center">
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showTrendingDetail ? 'rotate-180 text-orange-500' : ''}`} />
               </div>
-            )}
-          </div>
+            </div>
+          </button>
+
+          {showTrendingDetail && (
+            <div className="px-3 pb-3 pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-2 animate-in fade-in slide-in-from-top-1 duration-150">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Top 5 Penjualan
+                </span>
+                <input
+                  type="date"
+                  value={trendingDate}
+                  onChange={(e) => setTrendingDate(e.target.value)}
+                  className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold text-slate-800 dark:text-slate-100 rounded-lg px-2 py-1 outline-none focus:border-orange-500/60"
+                  max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]}
+                />
+              </div>
+
+              {trendingProducts.length > 0 ? (
+                <div className="space-y-1.5">
+                  {trendingProducts.map((item, index) => (
+                    <div
+                      key={item.product?.id}
+                      onClick={() => item.product && onSelectProduct(item.product)}
+                      className="flex items-center justify-between gap-2.5 bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 hover:border-slate-300 dark:hover:border-slate-600 p-2 rounded-xl cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black shrink-0 ${index === 0 ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30' :
+                          index === 1 ? 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300/60 dark:border-slate-600' :
+                            index === 2 ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30' :
+                              'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                          }`}>
+                          #{index + 1}
+                        </div>
+                        <div className="min-w-0 leading-tight">
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{item.product?.name}</p>
+                          <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">{item.product?.operator}</p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 leading-tight">
+                        <p className="text-xs font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {item.totalQty} <span className="text-[10px] font-bold opacity-75">pcs</span>
+                        </p>
+                        <p className="text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                          Rp {item.totalRevenue.toLocaleString('id-ID')}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-4 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50/60 dark:bg-slate-900/40">
+                  <Search className="w-4 h-4 text-slate-400 mx-auto mb-1 opacity-60" />
+                  <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Belum ada transaksi pada tanggal ini</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Stock Recap - Refined Table */}
-        <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 rounded-[2rem] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/5 flex items-center justify-between">
-            <h3 className="text-[9px] font-black text-slate-900 dark:text-white uppercase tracking-[0.2em]">Recap Audit Selisih</h3>
-            <span className="text-[7px] font-black text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-white/10 px-1.5 py-0.5 rounded uppercase">Daily</span>
-          </div>
-          
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="text-[7px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest border-b border-slate-200 dark:border-white/5">
-                  <th className="pl-5 py-3 w-[25%]">VOUCHER</th>
-                  <th className="px-2 py-3 text-center">AWAL</th>
-                  <th className="px-2 py-3 text-center">MASUK</th>
-                  <th className="px-2 py-3 text-center">AKHIR</th>
-                  <th className="px-2 py-3 text-center">KELUAR</th>
-                  <th className="pr-5 py-3 text-right">OMZET</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {stockMovement.slice(0, 3).map((item) => (
-                  <tr key={item.id} className="active:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent transition-colors">
-                    <td className="pl-5 py-3">
-                      <p className="text-[8px] font-black text-slate-900 dark:text-white truncate max-w-[80px] uppercase leading-tight">{item.name}</p>
-                    </td>
-                    <td className="px-2 py-3 text-center text-[9px] font-bold text-slate-600 dark:text-slate-400">
-                      {item.currentStock + item.sold - item.restock}
-                    </td>
-                    <td className="px-2 py-3 text-center">
-                      <span className={`text-[9px] font-black ${item.restock > 0 ? 'text-emerald-500 font-black dark:text-emerald-400' : 'text-slate-600'}`}>
-                        {item.restock > 0 ? `+${item.restock}` : '0'}
-                      </span>
-                    </td>
-                    <td className="px-2 py-3 text-center">
-                      <span className="text-[9px] font-black text-slate-900 dark:text-white">{item.currentStock}</span>
-                    </td>
-                    <td className="px-2 py-3 text-center">
-                      <span className={`text-[9px] font-black ${item.sold > 0 ? 'text-rose-500 font-black dark:text-rose-400' : 'text-slate-600'}`}>
-                        {item.sold > 0 ? `-${item.sold}` : '0'}
-                      </span>
-                    </td>
-                    <td className="pr-5 py-3 text-right">
-                      <p className="text-[9px] font-black text-amber-500 font-black dark:text-amber-400">Rp {item.revenue.toLocaleString('id-ID')}</p>
-                    </td>
-                  </tr>
-                ))}
-                {stockMovement.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center opacity-30">
-                      <p className="text-[8px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Tidak ada aktivitas</p>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {stockMovement.length > 3 && (
-            <div className="p-3 border-t border-slate-200 dark:border-white/5">
-              <button 
-                type="button"
-                onClick={() => setShowFullRecapModal(true)}
-                className="w-full py-2.5 bg-slate-100 dark:bg-slate-900/50 hover:bg-slate-200 dark:hover:bg-slate-800 text-[9px] font-black text-indigo-600 dark:text-indigo-400 rounded-xl uppercase tracking-widest transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                Lihat Semua Rincian ({stockMovement.length} Item)
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+        {/* Stock Recap (Collapsible) */}
+        <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowAuditRecapDetail(prev => !prev)}
+            className="w-full px-3 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50/70 dark:hover:bg-slate-700/20 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-800/50 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                <BarChart3 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                  Recap Audit Selisih
+                </h3>
+                <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {stockMovement.length > 0
+                    ? `${stockMovement.length} item memiliki pergerakan stok harian`
+                    : 'Belum ada aktivitas stok hari ini'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0 text-slate-400 dark:text-slate-400">
+              <span className="text-[9.5px] font-bold uppercase tracking-wider hidden sm:inline">Rincian</span>
+              <div className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700/60 flex items-center justify-center">
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showAuditRecapDetail ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''}`} />
+              </div>
+            </div>
+          </button>
+
+          {showAuditRecapDetail && (
+            <div className="border-t border-slate-100 dark:border-slate-700/70 animate-in fade-in slide-in-from-top-1 duration-150">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700/70">
+                      <th className="pl-4 py-2.5 w-[28%]">Voucher</th>
+                      <th className="px-2 py-2.5 text-center">Awal</th>
+                      <th className="px-2 py-2.5 text-center">Masuk</th>
+                      <th className="px-2 py-2.5 text-center">Akhir</th>
+                      <th className="px-2 py-2.5 text-center">Keluar</th>
+                      <th className="pr-4 py-2.5 text-right">Omzet</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                    {stockMovement.slice(0, 3).map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors">
+                        <td className="pl-4 py-2.5">
+                          <p className="text-[11px] font-bold text-slate-900 dark:text-white truncate max-w-[105px] uppercase leading-tight">{item.name}</p>
+                        </td>
+                        <td className="px-2 py-2.5 text-center text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                          {item.currentStock + item.sold - item.restock}
+                        </td>
+                        <td className="px-2 py-2.5 text-center">
+                          <span className={`text-[11px] font-bold tabular-nums ${item.restock > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`}>
+                            {item.restock > 0 ? `+${item.restock}` : '0'}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5 text-center">
+                          <span className="text-[11px] font-extrabold tabular-nums text-slate-900 dark:text-white">{item.currentStock}</span>
+                        </td>
+                        <td className="px-2 py-2.5 text-center">
+                          <span className={`text-[11px] font-bold tabular-nums ${item.sold > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400 dark:text-slate-500'}`}>
+                            {item.sold > 0 ? `-${item.sold}` : '0'}
+                          </span>
+                        </td>
+                        <td className="pr-4 py-2.5 text-right">
+                          <p className="text-[11px] font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+                            Rp {item.revenue.toLocaleString('id-ID')}
+                          </p>
+                        </td>
+                      </tr>
+                    ))}
+                    {stockMovement.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center">
+                          <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Tidak ada aktivitas</p>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {stockMovement.length > 3 && (
+                <div className="p-3 border-t border-slate-100 dark:border-slate-700/70">
+                  <button
+                    type="button"
+                    onClick={() => setShowFullRecapModal(true)}
+                    className="w-full py-2.5 bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-700/60 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 rounded-xl uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    Lihat Semua Rincian ({stockMovement.length} Item)
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -743,7 +842,7 @@ export default function DashboardTab({
         <AnimatePresence>
           {showFullRecapModal && (
             <div className="fixed inset-0 bg-slate-900/60 dark:bg-slate-950/90 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-              <motion.div 
+              <motion.div
                 initial={{ scale: 0.95, opacity: 0, y: 20 }}
                 animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={{ scale: 0.95, opacity: 0, y: 20 }}
@@ -759,7 +858,7 @@ export default function DashboardTab({
                       <p className="text-[9px] text-slate-600 dark:text-slate-400 mt-0.5">Pergerakan stok harian ({stockMovement.length} item)</p>
                     </div>
                   </div>
-                  <button 
+                  <button
                     onClick={() => setShowFullRecapModal(false)}
                     className="text-slate-500 hover:text-rose-500 dark:text-slate-400 dark:hover:text-rose-400 p-1.5 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
                   >
@@ -818,13 +917,13 @@ export default function DashboardTab({
         <AnimatePresence>
           {showLowStockModal && (
             <div className="fixed inset-0 bg-slate-900/40 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-              <motion.div 
+              <motion.div
                 initial={{ scale: 0.95, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.95, opacity: 0 }}
                 className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/15 w-full max-w-sm rounded-3xl p-5 shadow-2xl relative overflow-hidden flex flex-col max-h-[80vh]"
               >
-                <button 
+                <button
                   onClick={() => setShowLowStockModal(false)}
                   className="absolute top-4 right-4 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-900 dark:hover:text-white p-1 rounded-lg hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent transition cursor-pointer z-10"
                 >
@@ -836,8 +935,8 @@ export default function DashboardTab({
                     <AlertTriangle className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Low Stock</h3>
-                    <p className="text-[10px] text-slate-600 dark:text-slate-400">{lowStockProducts.length} produk butuh restock</p>
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Stok Menipis</h3>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400">{lowStockProducts.length} produk perlu segera diisi ulang</p>
                   </div>
                 </div>
 
@@ -851,34 +950,32 @@ export default function DashboardTab({
                     lowStockProducts.map((p) => {
                       const isEmpty = p.currentStock === 0;
                       return (
-                        <div 
+                        <div
                           key={p.id}
                           onClick={() => {
                             setShowLowStockModal(false);
                             onSelectProduct(p);
                           }}
-                          className={`border rounded-xl p-2.5 flex items-center justify-between transition cursor-pointer ${
-                            isEmpty 
-                              ? 'bg-rose-500/15 border-rose-500/30' 
-                              : 'bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border-slate-200 dark:border-white/5 hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent'
-                          }`}
+                          className={`border rounded-xl p-2.5 flex items-center justify-between transition cursor-pointer ${isEmpty
+                            ? 'bg-rose-500/15 border-rose-500/30'
+                            : 'bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border-slate-200 dark:border-white/5 hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent'
+                            }`}
                         >
                           <div className="flex items-center gap-4 min-w-0">
                             <ProviderLogo operator={p.operator} category={p.category} size="sm" />
                             <div className="min-w-0">
                               <h5 className={`text-xs font-bold truncate ${isEmpty ? 'text-rose-300' : 'text-slate-900 dark:text-white'}`}>{p.name}</h5>
                               <p className="text-[9px] text-slate-600 dark:text-slate-400 truncate">
-                                {isEmpty ? '⚠️ SEGERA RESTOCK!' : `Modal: Rp ${p.costPrice.toLocaleString('id-ID')}`}
+                                {isEmpty ? 'Stok habis — segera isi ulang' : `Modal: Rp ${p.costPrice.toLocaleString('id-ID')}`}
                               </p>
                             </div>
                           </div>
-                          
+
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                              isEmpty 
-                                ? 'bg-rose-600/30 text-rose-500 font-black dark:text-rose-400 border-rose-500/40 animate-pulse' 
-                                : 'bg-red-500/10 text-red-500 font-black dark:text-red-400 border-red-500/15'
-                            }`}>
+                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${isEmpty
+                              ? 'bg-rose-600/30 text-rose-500 font-black dark:text-rose-400 border-rose-500/40 animate-pulse'
+                              : 'bg-red-500/10 text-red-500 font-black dark:text-red-400 border-red-500/15'
+                              }`}>
                               {p.currentStock} STOK
                             </span>
                           </div>
@@ -895,235 +992,141 @@ export default function DashboardTab({
     );
   }
 
+  const kasirQuickActions = [
+    { id: 'btn-quick-produk', label: 'Produk', icon: Package, color: 'bg-violet-500 shadow-violet-500/25', onClick: () => onNavigate('produk') },
+    { id: 'btn-quick-atur-stok', label: 'Atur Stok', icon: SlidersHorizontal, color: 'bg-sky-500 shadow-sky-500/25', onClick: () => onNavigate('stok') },
+    { id: 'btn-quick-laporan-main', label: 'Laporan', icon: BarChart3, color: 'bg-blue-500 shadow-blue-500/25', onClick: () => onNavigate('laporan') },
+    { id: 'btn-quick-riwayat', label: 'Riwayat', icon: History, color: 'bg-amber-500 shadow-amber-500/25', onClick: () => onNavigate('riwayat') },
+    { id: 'btn-quick-jual', label: 'Jual Cepat', icon: ShoppingCart, color: 'bg-orange-500 shadow-orange-500/25', onClick: onOpenQuickSale },
+    { id: 'btn-quick-pencarian', label: 'Pencarian', icon: Search, color: 'bg-fuchsia-500 shadow-fuchsia-500/25', onClick: () => onNavigate('pencarian') },
+    { id: 'btn-quick-notifikasi', label: 'Notifikasi', icon: Bell, color: 'bg-indigo-500 shadow-indigo-500/25', onClick: () => onNavigate('notif') },
+    { id: 'btn-quick-profil', label: 'Sistem', icon: ShieldCheck, color: 'bg-slate-600 shadow-slate-600/25', onClick: () => onNavigate('profil') }
+  ];
+
   return (
-    <div className="space-y-4 pb-32" id="dashboard-tab-container">
+    <div className="max-w-3xl mx-auto space-y-2.5 pb-32" id="dashboard-tab-container">
       {/* Quick Action Buttons Section */}
-      <div className="space-y-4" id="dashboard-quick-actions-panel">
+      <div className="space-y-2" id="dashboard-quick-actions-panel">
 
         {/* BANNER: Sesi Audit Aktif */}
         {hasActiveAuditSession && (
           <button
             type="button"
             onClick={() => onResumeAudit ? onResumeAudit() : onNavigate('stok')}
-            className={`w-full flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed cursor-pointer transition-all ${
-              isLight
-                ? 'bg-amber-50 border-amber-400 hover:bg-amber-100'
-                : 'bg-amber-500/10 border-amber-500/50 hover:bg-amber-500/15'
-            }`}
+            className="w-full flex items-center gap-2.5 p-3 rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 cursor-pointer transition-colors shadow-2xs"
           >
-            <div className="w-9 h-9 rounded-xl bg-amber-500 flex items-center justify-center shrink-0 shadow-md shadow-amber-500/30">
-              <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
-              </svg>
+            <div className="w-8 h-8 rounded-xl bg-amber-500 flex items-center justify-center shrink-0 shadow-sm text-white">
+              <RefreshCw className="w-4 h-4" />
             </div>
-            <div className="flex-1 text-left">
-              <p className={`text-xs font-black uppercase tracking-wide ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
-                {hasActiveAuditSession === 'tutup' ? 'Sesi Tutup Toko Belum Selesai' : 
-                 hasActiveAuditSession === 'buka' ? 'Sesi Buka Toko Belum Selesai' : 
-                 'Shift Toko Sedang Aktif'}
+            <div className="flex-1 text-left min-w-0 leading-tight">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300 truncate">
+                {hasActiveAuditSession === 'tutup' ? 'Sesi Tutup Toko Belum Selesai' :
+                  hasActiveAuditSession === 'buka' ? 'Sesi Buka Toko Belum Selesai' :
+                    'Shift Toko Sedang Aktif'}
               </p>
-              <p className={`text-[9px] font-medium mt-0.5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>
-                {hasActiveAuditSession === 'tutup' ? 'Ketuk untuk melanjutkan rekap akhir shift' : 
-                 hasActiveAuditSession === 'buka' ? 'Ketuk untuk melanjutkan rekap awal shift' : 
-                 'Ketuk untuk cek stok atau menutup shift'}
+              <p className="text-[10.5px] font-medium mt-0.5 text-amber-700 dark:text-amber-400 truncate">
+                {hasActiveAuditSession === 'tutup' ? 'Ketuk untuk melanjutkan rekap akhir shift' :
+                  hasActiveAuditSession === 'buka' ? 'Ketuk untuk melanjutkan rekap awal shift' :
+                    'Ketuk untuk cek stok atau menutup shift'}
               </p>
             </div>
-            <svg className={`w-4 h-4 shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
+            <ChevronRight className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
           </button>
         )}
 
-        {/* 8-Button Grid Menu */}
-        <div className="grid grid-cols-4 gap-y-4 gap-x-2 sm:gap-4 px-1" id="dashboard-actions-bar">
-          {/* 1. PRODUK */}
-          <button
-            type="button"
-            onClick={() => onNavigate('produk')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-produk"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-violet-500 shadow-lg shadow-violet-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-              <Package className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              PRODUK
-            </span>
-          </button>
-
-          {/* 2. ATUR STOK */}
-          <button
-            type="button"
-            onClick={() => onNavigate('stok')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-atur-stok"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500 shadow-lg shadow-sky-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-              <SlidersHorizontal className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              ATUR STOK
-            </span>
-          </button>
-
-          {/* 3. LAPORAN */}
-          <button
-            type="button"
-            onClick={() => onNavigate('laporan')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-laporan-main"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-blue-500 shadow-lg shadow-blue-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-              <BarChart3 className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              LAPORAN
-            </span>
-          </button>
-
-          {/* 4. RIWAYAT */}
-          <button
-            type="button"
-            onClick={() => onNavigate('riwayat')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-riwayat"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500 shadow-lg shadow-amber-500/30 flex items-center justify-center text-white group-hover:scale-105 transition-all">
-              <History className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              RIWAYAT
-            </span>
-          </button>
-        </div>
-
-        {/* ROW 2: 4 Standard Compact Buttons (Jual Cepat, Pencarian, Laporan, Sistem) */}
-        <div className="grid grid-cols-4 gap-y-4 gap-x-2 sm:gap-4 px-1" id="dashboard-secondary-actions-bar">
-          {/* 1. Jual Cepat */}
-          <button
-            type="button"
-            onClick={onOpenQuickSale}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-jual"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-orange-500 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-orange-500/30">
-              <ShoppingCart className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              Jual Cepat
-            </span>
-          </button>
-
-          {/* 2. Pencarian */}
-          <button
-            type="button"
-            onClick={() => onNavigate('pencarian')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-pencarian"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-fuchsia-500 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-fuchsia-500/30">
-              <Search className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              Pencarian
-            </span>
-          </button>
-
-          {/* 3. Notifikasi */}
-          <button
-            type="button"
-            onClick={() => onNavigate('notif')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-notifikasi"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-indigo-500 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-indigo-500/30">
-              <Bell className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              Notifikasi
-            </span>
-          </button>
-
-          {/* 4. Sistem */}
-          <button
-            type="button"
-            onClick={() => onNavigate('profil')}
-            className="group relative flex flex-col items-center justify-center transition-all duration-200 cursor-pointer"
-            id="btn-quick-profil"
-          >
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-slate-600 flex items-center justify-center text-white group-hover:scale-105 transition-all shadow-lg shadow-slate-600/30">
-              <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-            <span className={`text-[9px] sm:text-[10px] font-black mt-2 leading-tight text-center uppercase tracking-wider ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
-              Sistem
-            </span>
-          </button>
+        {/* 8-Button Quick Menu */}
+        <div
+          className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 shadow-xs"
+          id="dashboard-actions-bar"
+        >
+          <div className="grid grid-cols-4 gap-y-2 gap-x-1.5 sm:gap-x-2.5">
+            {kasirQuickActions.map((action) => {
+              const Icon = action.icon;
+              return (
+                <button
+                  key={action.id}
+                  id={action.id}
+                  type="button"
+                  onClick={action.onClick}
+                  className="group flex flex-col items-center justify-center py-0.5 rounded-xl transition-transform duration-150 active:scale-95 cursor-pointer"
+                >
+                  <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl ${action.color} shadow-sm flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <span className={`text-[9.5px] sm:text-[10.5px] font-bold mt-1 leading-none text-center tracking-tight ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                    {action.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Dashboard Analytics Section */}
-      <div className="grid grid-cols-2 gap-4" id="dashboard-analytics-cards">
-        <div className={`col-span-2 border rounded-2xl p-4 flex items-center justify-between ${
-          isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-gradient-to-r from-indigo-600/10 to-transparent border-slate-200 dark:border-white/10'
-        }`}>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/20 flex items-center justify-center text-indigo-500">
-              <TrendingUp className="w-6 h-6" />
+      {/* Ringkasan Penjualan Shift Berjalan */}
+      <div className="space-y-2" id="dashboard-analytics-cards">
+        <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-3 shadow-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+              <TrendingUp className="w-4 h-4" />
             </div>
-            <div>
-              <h4 className={`text-[11px] font-black uppercase tracking-widest ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>Analitik Hari Ini</h4>
-              <p className={`text-[10px] ${isLight ? 'text-slate-600' : 'text-slate-600 dark:text-slate-400'}`}>Performa transaksi shift berjalan</p>
+            <div className="min-w-0 leading-tight">
+              <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">Penjualan Shift Berjalan</h4>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">Total omset transaksi saat ini</p>
             </div>
           </div>
-          <div className="text-right">
-            <div className={`text-sm sm:text-base font-black ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'}`}>{(totalTunaiToday + totalQrisToday).toLocaleString('id-ID')}</div>
-            <div className={`text-[9px] font-bold uppercase tracking-tight ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>Total Omzet</div>
+          <div className="text-right shrink-0 leading-tight">
+            <div className="text-base sm:text-lg font-black tabular-nums text-slate-900 dark:text-white">
+              Rp {(totalTunaiToday + totalQrisToday).toLocaleString('id-ID')}
+            </div>
+            <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Total Omset</div>
           </div>
         </div>
 
-        {/* Card 1: Saldo Tunai (Laci) */}
-        <div className={`border rounded-2xl p-3.5 space-y-1 ${
-          isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/10 shadow-lg'
-        }`}>
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-500">
-              <DollarSign className="w-3.5 h-3.5" />
+        <div className="grid grid-cols-2 gap-2">
+          {/* Card 1: Tunai di Laci */}
+          <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 shadow-xs">
+            <div className="flex items-center gap-1.5 mb-1">
+              <div className="p-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <DollarSign className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Tunai di Laci</span>
             </div>
-            <span className={`text-[9px] font-black uppercase tracking-wider ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>Tunai di Laci</span>
+            <div className="text-[15px] font-black tabular-nums text-slate-900 dark:text-white leading-tight">
+              Rp {totalTunaiToday.toLocaleString('id-ID')}
+            </div>
+            <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500 mt-0.5 leading-tight">Estimasi uang tunai fisik</p>
           </div>
-          <div className={`text-sm font-black ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'}`}>Rp {totalTunaiToday.toLocaleString('id-ID')}</div>
-          <p className={`text-[8px] font-bold leading-tight ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>Uang fisik yang harus ada di laci saat ini.</p>
+
+          {/* Card 2: Non-Tunai (QRIS / TF) */}
+          <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 shadow-xs">
+            <div className="flex items-center gap-1.5 mb-1">
+              <div className="p-1 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                <ScanLine className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Non-Tunai (QRIS)</span>
+            </div>
+            <div className="text-[15px] font-black tabular-nums text-slate-900 dark:text-white leading-tight">
+              Rp {totalQrisToday.toLocaleString('id-ID')}
+            </div>
+            <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500 mt-0.5 leading-tight">Masuk via QRIS / transfer</p>
+          </div>
         </div>
 
-        {/* Card 2: Saldo Digital (QRIS) */}
-        <div className={`border rounded-2xl p-3.5 space-y-1 ${
-          isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/10 shadow-lg'
-        }`}>
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-500">
-              <ScanLine className="w-3.5 h-3.5" />
-            </div>
-            <span className={`text-[9px] font-black uppercase tracking-wider ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>Saldo QRIS/TF</span>
-          </div>
-          <div className={`text-sm font-black ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'}`}>Rp {totalQrisToday.toLocaleString('id-ID')}</div>
-          <p className={`text-[8px] font-bold leading-tight ${isLight ? 'text-slate-600 dark:text-slate-400' : 'text-slate-600 dark:text-slate-400'}`}>Total dana masuk lewat Jual Cepat (Non-Tunai).</p>
-        </div>
-
-        {/* Card 3: Voucher Terlaris Today (Full Width) */}
+        {/* Produk Terlaris Hari Ini */}
         {topSoldVoucher && (
-          <div className="col-span-2 bg-white dark:bg-slate-800 border border-indigo-500/10 rounded-2xl p-3 flex items-center justify-between shadow-lg">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/10">
-                <Flame className="w-5 h-5" />
+          <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 flex items-center justify-between gap-2.5 shadow-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 border border-amber-200/70 dark:border-amber-800/50 flex items-center justify-center shrink-0">
+                <Flame className="w-4 h-4" />
               </div>
-              <div className="min-w-0">
-                <div className="text-[9px] font-black text-amber-500/80 uppercase tracking-widest">Produk Terlaris Hari Ini</div>
-                <h5 className="text-xs font-black text-slate-900 dark:text-white truncate">{topSoldVoucher.name}</h5>
+              <div className="min-w-0 leading-tight">
+                <div className="text-[9.5px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Terlaris Hari Ini</div>
+                <h5 className="text-xs font-extrabold text-slate-900 dark:text-white truncate mt-0.5">{topSoldVoucher.name}</h5>
               </div>
             </div>
-            <div className="shrink-0 bg-amber-500/10 px-3 py-1 rounded-lg border border-amber-500/20 text-center">
-              <div className="text-xs font-black text-amber-500 font-black dark:text-amber-400">{topSoldVoucher.qty}</div>
-              <div className="text-[8px] font-black text-amber-600 uppercase tracking-tighter">Pcs</div>
+            <div className="shrink-0 bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-amber-800/50 text-center leading-tight">
+              <div className="text-xs font-black tabular-nums text-amber-600 dark:text-amber-400">{topSoldVoucher.qty} <span className="text-[9.5px] font-bold">pcs</span></div>
             </div>
           </div>
         )}
@@ -1131,74 +1134,70 @@ export default function DashboardTab({
 
       {/* 2 Stats Grid (Kasir View) */}
       <div className="grid grid-cols-2 gap-2" id="dashboard-stats-grid">
-        {/* Total Stock */}
-        <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent border border-slate-200 dark:border-white/10 rounded-2xl p-3 text-center flex flex-col justify-between" id="stat-total-stock">
-          <span className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide line-clamp-1">Total Stok</span>
-          <div className="text-xl font-black text-slate-900 dark:text-white my-1">{totalStock.toLocaleString('id-ID')}</div>
-          <span className="text-[8px] text-slate-600 dark:text-slate-400 font-bold">Voucher</span>
+        <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 text-center shadow-xs leading-tight" id="stat-total-stock">
+          <span className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Stok Fisik</span>
+          <div className="text-lg font-black tabular-nums text-slate-900 dark:text-white mt-0.5">{totalStock.toLocaleString('id-ID')}</div>
+          <span className="text-[9.5px] text-slate-400 dark:text-slate-500 font-medium">Voucher tersedia</span>
         </div>
 
-        {/* Penjualan Hari Ini */}
-        <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent border border-slate-200 dark:border-white/10 rounded-2xl p-3 text-center flex flex-col justify-between" id="stat-sales-today">
-          <span className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wide line-clamp-1">Penjualan</span>
-          <div className="text-xl font-black text-indigo-600 dark:text-indigo-400 my-1">{todaySalesCount} Pcs</div>
-          <span className="text-[8px] text-slate-600 dark:text-slate-400 font-bold">Hari Ini</span>
+        <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-2.5 text-center shadow-xs leading-tight" id="stat-sales-today">
+          <span className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Terjual Hari Ini</span>
+          <div className="text-lg font-black tabular-nums text-indigo-600 dark:text-indigo-400 mt-0.5">{todaySalesCount} Pcs</div>
+          <span className="text-[9.5px] text-slate-400 dark:text-slate-500 font-medium">Total keluar</span>
         </div>
       </div>
 
-      {/* Stok Rendah Panel with "Semua >" */}
-      <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent border border-slate-200 dark:border-white/10 rounded-2xl p-5 space-y-3" id="dashboard-low-stock-panel">
+      {/* Stok Menipis Panel */}
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-3 space-y-2 shadow-xs" id="dashboard-low-stock-panel">
         <div className="flex justify-between items-center">
-          <h4 className="text-xs font-extrabold uppercase tracking-widest text-slate-600 dark:text-slate-300 flex items-center gap-3">
+          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100 flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-500" />
-            Stok Rendah
+            Stok Menipis
           </h4>
-          <button 
+          <button
+            type="button"
             onClick={() => onNavigate('produk')}
-            className="text-[10px] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-900 dark:hover:text-white flex items-center gap-0.5 font-bold"
+            className="text-[10.5px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-0.5 font-bold cursor-pointer"
           >
-            Semua <ChevronRight className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" />
+            Lihat Semua <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
         {lowStockProducts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-4 text-slate-600 dark:text-slate-400 text-center bg-slate-50 dark:bg-slate-950/20 rounded-xl border border-slate-200 dark:border-white/5">
-            <CheckCircle className="h-6 w-6 text-emerald-500 mb-1" />
-            <p className="text-[10px] font-bold">Semua Stok Aman!</p>
+          <div className="flex flex-col items-center justify-center py-3 text-slate-500 dark:text-slate-400 text-center bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-100 dark:border-slate-700/60">
+            <CheckCircle className="h-5 w-5 text-emerald-500 mb-1" />
+            <p className="text-[10.5px] font-bold">Semua Stok Aman</p>
           </div>
         ) : (
-          <div className="space-y-2.5" id="low-stock-list">
+          <div className="space-y-1.5" id="low-stock-list">
             {lowStockProducts.slice(0, 3).map((p) => {
-              const opStyle = OPERATOR_STYLES[p.operator] || { bg: 'bg-slate-500/10', text: 'text-slate-600 dark:text-slate-400', border: 'border-slate-500/10', logoBg: 'bg-slate-500' };
               const isEmpty = p.currentStock === 0;
-              
+
               return (
-                <div 
+                <div
                   key={p.id}
                   onClick={() => onSelectProduct(p)}
-                  className={`border rounded-xl p-2.5 flex items-center justify-between transition cursor-pointer ${
-                    isEmpty 
-                      ? 'bg-rose-500/15 border-rose-500/30 animate-pulse-slow' 
-                      : 'bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border-slate-200 dark:border-white/5 hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent'
-                  }`}
+                  className={`border rounded-xl p-2 flex items-center justify-between gap-2.5 transition cursor-pointer ${isEmpty
+                    ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/30'
+                    : 'bg-slate-50/80 dark:bg-slate-900/50 border-slate-100 dark:border-slate-700/60 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
                 >
-                  <div className="flex items-center gap-4 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <ProviderLogo operator={p.operator} category={p.category} size="sm" />
-                    <div className="min-w-0">
-                      <h5 className={`text-xs font-bold truncate ${isEmpty ? 'text-rose-300' : 'text-slate-900 dark:text-white'}`}>{p.name}</h5>
-                      <p className="text-[9px] text-slate-600 dark:text-slate-400 truncate">
-                        {isEmpty ? '⚠️ SEGERA RESTOCK!' : `Rp ${p.sellingPrice.toLocaleString('id-ID')}`}
+                    <div className="min-w-0 leading-tight">
+                      <h5 className={`text-xs font-bold truncate ${isEmpty ? 'text-rose-700 dark:text-rose-300' : 'text-slate-900 dark:text-white'}`}>{p.name}</h5>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {isEmpty ? 'Stok habis — segera isi ulang' : `Rp ${p.sellingPrice.toLocaleString('id-ID')}`}
                       </p>
                     </div>
                   </div>
-                  
+
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                      isEmpty 
-                        ? 'bg-rose-600/30 text-rose-500 font-black dark:text-rose-400 border-rose-500/40' 
-                        : 'bg-red-500/10 text-red-500 font-black dark:text-red-400 border-red-500/15'
-                    }`}>
-                      {p.currentStock} STOK
+                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border tabular-nums ${isEmpty
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25'
+                      }`}>
+                      {p.currentStock} pcs
                     </span>
                   </div>
                 </div>
@@ -1208,44 +1207,43 @@ export default function DashboardTab({
         )}
       </div>
 
-      {/* Aktivitas Terbaru (Transparency audit feed) */}
-      <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent border border-slate-200 dark:border-white/10 rounded-2xl p-5 space-y-3" id="recent-activities-panel">
+      {/* Aktivitas Terbaru */}
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-3 space-y-2 shadow-xs" id="recent-activities-panel">
         <div className="flex items-center justify-between">
-          <h4 className="text-xs font-extrabold uppercase tracking-widest text-slate-600 dark:text-slate-300">
+          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
             Aktivitas Terbaru
           </h4>
           <button
             type="button"
             onClick={() => onNavigate('riwayat')}
-            className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 uppercase flex items-center gap-0.5 cursor-pointer transition-colors"
+            className="text-[10.5px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-0.5 cursor-pointer transition-colors"
           >
-            semua <ChevronRight className="w-3 h-3" />
+            Lihat Semua <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1" id="activity-log-list">
+        <div className="space-y-1.5 max-h-48 overflow-y-auto" id="activity-log-list">
           {transactions.length === 0 ? (
-            <p className="text-[10px] text-slate-600 dark:text-slate-400 py-3 text-center italic">Belum ada transaksi hari ini.</p>
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 py-3 text-center">Belum ada transaksi hari ini.</p>
           ) : (
             transactions.slice(0, 3).map((trx) => (
-              <div 
+              <div
                 key={trx.id}
-                className="p-2.5 rounded-xl bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border border-slate-200 dark:border-white/5 flex items-start gap-4 justify-between"
+                className="p-2 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 flex items-center gap-2.5 justify-between"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 leading-tight">
                   <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{trx.productName}</p>
-                  <p className="text-[9px] text-slate-600 dark:text-slate-400 mt-0.5 font-bold">Oleh: {trx.cashierName}</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">Kasir: {trx.cashierName}</p>
                 </div>
-                <div className="text-right shrink-0">
-                  <p className={`text-[10px] font-black ${
-                    trx.type === 'PENJUALAN' ? 'text-red-500 font-black dark:text-red-400' : 
-                    (trx.type === 'RESTOCK' || trx.type === 'TAMBAH_STOK') ? 'text-emerald-500 font-black dark:text-emerald-400' : 
-                    trx.type === 'EDIT_STOK' ? (trx.notes?.includes('bertambah') ? 'text-emerald-500 font-black dark:text-emerald-400' : 'text-amber-500 font-black dark:text-amber-400') : 
-                    'text-indigo-600 dark:text-indigo-400'
-                  }`}>
-                    {trx.type === 'PENJUALAN' ? '-' : 
-                     (trx.type === 'RESTOCK' || trx.type === 'TAMBAH_STOK') ? '+' : 
-                     trx.type === 'EDIT_STOK' ? (trx.notes?.includes('bertambah') ? '+' : '-') : ''}{trx.quantity} Pcs
+                <div className="text-right shrink-0 leading-tight">
+                  <p className={`text-[11px] font-extrabold tabular-nums ${trx.type === 'PENJUALAN' ? 'text-rose-600 dark:text-rose-400' :
+                    (trx.type === 'RESTOCK' || trx.type === 'TAMBAH_STOK') ? 'text-emerald-600 dark:text-emerald-400' :
+                      trx.type === 'EDIT_STOK' ? (trx.notes?.includes('bertambah') ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400') :
+                        'text-indigo-600 dark:text-indigo-400'
+                    }`}>
+                    {trx.type === 'PENJUALAN' ? '-' :
+                      (trx.type === 'RESTOCK' || trx.type === 'TAMBAH_STOK') ? '+' :
+                        trx.type === 'EDIT_STOK' ? (trx.notes?.includes('bertambah') ? '+' : '-') : ''}{trx.quantity} pcs
                   </p>
                   <p className="text-[7px] text-slate-600 dark:text-slate-400 font-bold uppercase tracking-tighter mt-0.5">
                     {trx.notes}
@@ -1261,13 +1259,13 @@ export default function DashboardTab({
       <AnimatePresence>
         {showScanner && (
           <div className="fixed inset-0 bg-slate-900/40 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" id="modal-barcode-checker">
-            <motion.div 
+            <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               className="bg-white border-slate-200 shadow-sm dark:bg-slate-900 border border-slate-200 dark:border-white/10 w-full max-w-xs rounded-2xl p-5 shadow-2xl relative overflow-hidden"
             >
-              <button 
+              <button
                 onClick={() => {
                   setShowScanner(false);
                   setScannedCode('');
@@ -1285,8 +1283,8 @@ export default function DashboardTab({
 
               <form onSubmit={handleMockScanSubmit} className="space-y-3.5">
                 <div>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={scannedCode}
                     onChange={(e) => setScannedCode(e.target.value)}
                     placeholder="Barcode atau Nama..."
@@ -1364,13 +1362,13 @@ export default function DashboardTab({
       <AnimatePresence>
         {showAturStokModal && (
           <div className="fixed inset-0 bg-slate-900/40 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" id="modal-atur-stok">
-            <motion.div 
+            <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/15 w-full max-w-sm rounded-3xl p-5 shadow-2xl relative overflow-hidden"
             >
-              <button 
+              <button
                 onClick={() => setShowAturStokModal(false)}
                 className="absolute top-4 right-4 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-900 dark:hover:text-white p-1 rounded-lg hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent transition cursor-pointer"
               >
@@ -1457,19 +1455,17 @@ export default function DashboardTab({
       <AnimatePresence>
         {showNotificationModal && (
           <div className="fixed inset-0 bg-slate-900/40 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" id="modal-notifikasi-dashboard">
-            <motion.div 
+            <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className={`w-full max-w-md rounded-3xl p-5 shadow-2xl relative overflow-hidden border ${
-                isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white'
-              }`}
-            >
-              <button 
-                onClick={() => setShowNotificationModal(false)}
-                className={`absolute top-4 right-4 p-1.5 rounded-xl transition cursor-pointer ${
-                  isLight ? 'text-slate-600 dark:text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-900 dark:hover:text-white hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent'
+              className={`w-full max-w-md rounded-3xl p-5 shadow-2xl relative overflow-hidden border ${isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white'
                 }`}
+            >
+              <button
+                onClick={() => setShowNotificationModal(false)}
+                className={`absolute top-4 right-4 p-1.5 rounded-xl transition cursor-pointer ${isLight ? 'text-slate-600 dark:text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-900 dark:hover:text-white hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent'
+                  }`}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1486,11 +1482,10 @@ export default function DashboardTab({
                 </div>
 
                 {unreadNotificationsCount > 0 && onMarkNotificationsRead && (
-                  <button 
+                  <button
                     onClick={onMarkNotificationsRead}
-                    className={`text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer ${
-                      isLight ? 'text-indigo-600 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100' : 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 border border-indigo-500/20'
-                    }`}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer ${isLight ? 'text-indigo-600 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100' : 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 border border-indigo-500/20'
+                      }`}
                   >
                     Tandai Dibaca
                   </button>
@@ -1505,21 +1500,20 @@ export default function DashboardTab({
                   </div>
                 ) : (
                   notifications.map((n) => (
-                    <div 
+                    <div
                       key={n.id}
-                      className={`p-3.5 rounded-2xl border transition ${
-                        isLight
-                          ? n.type === 'warning' 
-                            ? 'bg-red-50 border-red-200 text-red-950 shadow-xs' 
-                            : n.type === 'transfer' 
-                            ? 'bg-indigo-50 border-indigo-200 text-indigo-950 shadow-xs' 
+                      className={`p-3.5 rounded-2xl border transition ${isLight
+                        ? n.type === 'warning'
+                          ? 'bg-red-50 border-red-200 text-red-950 shadow-xs'
+                          : n.type === 'transfer'
+                            ? 'bg-indigo-50 border-indigo-200 text-indigo-950 shadow-xs'
                             : 'bg-slate-50 border-slate-200 text-slate-900 shadow-xs'
-                          : n.type === 'warning' 
-                            ? 'bg-red-500/15 border-red-500/30 text-red-100' 
-                            : n.type === 'transfer' 
-                            ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-100' 
+                        : n.type === 'warning'
+                          ? 'bg-red-500/15 border-red-500/30 text-red-100'
+                          : n.type === 'transfer'
+                            ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-100'
                             : 'bg-slate-50 dark:bg-slate-900/80 border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className={`text-xs font-black flex items-center gap-3 ${isLight ? 'text-slate-900' : 'text-slate-900 dark:text-white'}`}>
@@ -1543,9 +1537,8 @@ export default function DashboardTab({
                     setShowNotificationModal(false);
                     onNavigate('notif');
                   }}
-                  className={`w-full py-2.5 px-4 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer ${
-                    isLight ? 'bg-indigo-600 hover:bg-indigo-700 text-slate-900 dark:text-white keep-white shadow-xs' : 'bg-indigo-600 hover:bg-indigo-500 text-white keep-white'
-                  }`}
+                  className={`w-full py-2.5 px-4 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer ${isLight ? 'bg-indigo-600 hover:bg-indigo-700 text-slate-900 dark:text-white keep-white shadow-xs' : 'bg-indigo-600 hover:bg-indigo-500 text-white keep-white'
+                    }`}
                 >
                   <Bell className="w-4 h-4" />
                   Buka Halaman Notifikasi & Audit

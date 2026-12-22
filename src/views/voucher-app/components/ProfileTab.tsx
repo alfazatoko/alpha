@@ -142,13 +142,10 @@ export default function ProfileTab({
   };
 
   return (
-    <div className="space-y-4 pb-32 sm:pb-36" id="profile-tab-container">
+    <div className="max-w-3xl mx-auto space-y-2.5 pb-28" id="profile-tab-container">
       
       {/* Profil Header Card */}
-      <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl p-5 relative overflow-hidden flex items-center gap-4 shadow-xl" id="profile-header-card">
-        {/* Glow accent */}
-        <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/10 rounded-full blur-2xl pointer-events-none" />
-        
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-4 relative overflow-hidden flex items-center gap-3.5 shadow-xs" id="profile-header-card">
         {/* Profile Avatar — klik untuk zoom */}
         <div className="relative shrink-0">
           <button
@@ -157,221 +154,222 @@ export default function ProfileTab({
             className="relative group cursor-pointer focus:outline-none"
             title="Klik untuk perbesar foto"
           >
-            <img 
-              src={activeCashier.avatar} 
-              alt={activeCashier.name} 
-              className="w-20 h-20 rounded-full object-cover border-2 border-indigo-500/30 shadow-lg transition-all duration-200 group-hover:border-indigo-400/70 group-hover:scale-105 group-hover:shadow-indigo-500/20 group-hover:shadow-xl"
+            <img
+              src={activeCashier.avatar}
+              alt={activeCashier.name}
+              className="w-16 h-16 rounded-full object-cover border-2 border-indigo-500/30 shadow-sm transition-transform duration-200 group-hover:scale-105"
             />
-            {/* Hover overlay hint */}
-            <span className="absolute inset-0 rounded-full bg-black/0 group-hover:bg-black/20 transition-all duration-200 flex items-end justify-center pb-1 opacity-0 group-hover:opacity-100">
-              <span className="text-[7px] font-black text-white uppercase tracking-widest bg-black/50 px-1.5 py-0.5 rounded-full">Zoom</span>
-            </span>
           </button>
-          <span className="absolute bottom-0.5 right-0.5 bg-emerald-500 border-2 border-slate-950 w-4 h-4 rounded-full flex items-center justify-center">
-            <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 opacity-75" />
-          </span>
+          <span className="absolute bottom-0 right-0 bg-emerald-500 border-2 border-white dark:border-slate-800 w-3.5 h-3.5 rounded-full" />
         </div>
 
         {/* Profile details */}
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 leading-tight">
           <h3 className="text-base font-black text-slate-900 dark:text-white truncate">{activeCashier.name}</h3>
-          <p className="text-[11px] text-indigo-700 dark:text-indigo-300 font-semibold uppercase tracking-wider mt-0.5">{activeCashier.role}</p>
-          <p className="text-[10px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">{activeCashier.email}</p>
+          <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-wider mt-0.5">{activeCashier.role}</p>
+          <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">{activeCashier.email}</p>
         </div>
       </div>
 
 
-      {/* Tim & Peran Standby list */}
-      <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-lg">
-        <button 
+      {/* Daftar Kasir & Status Shift */}
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs">
+        <button
+          type="button"
           onClick={() => toggleSection('roster')}
-          className="w-full flex justify-between items-center p-4 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:bg-white/2 transition"
+          className="w-full flex justify-between items-center p-3.5 text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200 hover:bg-slate-50/70 dark:hover:bg-slate-700/20 transition cursor-pointer"
         >
           <span className="flex items-center gap-2">
             <Users className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            Tim & Peran Kasir Standby
+            Daftar Kasir &amp; Status Shift
           </span>
-          {expandedSection === 'roster' ? <ChevronDown className="h-4 w-4 text-slate-600 dark:text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-600 dark:text-slate-400" />}
+          {expandedSection === 'roster' ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
         </button>
 
         {expandedSection === 'roster' && (
-          <div className="px-4 pb-5 pt-1.5 space-y-3 border-t border-slate-200 dark:border-white/5">
+          <div className="px-3.5 pb-3.5 pt-2.5 space-y-2 border-t border-slate-100 dark:border-slate-700/70">
             {/* Active Cashier */}
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border border-slate-200 dark:border-white/5">
-              <div className="flex items-center gap-3">
-                <img src={activeCashier.avatar} className="w-8 h-8 rounded-full object-cover" />
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">{activeCashier.name} (Anda)</h4>
-                  <p className="text-[9px] text-slate-600 dark:text-slate-400">Sedang Bertugas • Shift Aktif</p>
+            <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img src={activeCashier.avatar} alt={activeCashier.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
+                <div className="min-w-0 leading-tight">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{activeCashier.name} (Anda)</h4>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Kasir aktif • Shift berjalan</p>
                 </div>
               </div>
-              <span className="text-[9px] font-bold text-emerald-500 font-black dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 shrink-0">
                 Bertugas
               </span>
             </div>
 
             {/* Standby Cashier */}
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border border-slate-200 dark:border-white/5">
-              <div className="flex items-center gap-3">
-                <img src={nextCashier.avatar} className="w-8 h-8 rounded-full object-cover" />
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">{nextCashier.name}</h4>
-                  <p className="text-[9px] text-slate-600 dark:text-slate-400">Standby</p>
+            <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img src={nextCashier.avatar} alt={nextCashier.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
+                <div className="min-w-0 leading-tight">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{nextCashier.name}</h4>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Penerima shift berikutnya</p>
                 </div>
               </div>
-              <span className="text-[9px] font-bold text-slate-600 dark:text-slate-400 bg-slate-500/10 px-2 py-0.5 rounded-full border border-slate-200 dark:border-white/5">
-                Standby
+              <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-600 shrink-0">
+                Siap Giliran
               </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* Laporan Saya section */}
-      <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-lg">
-        <button 
+      {/* Ringkasan Shift Saya */}
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs">
+        <button
+          type="button"
           onClick={() => toggleSection('reports')}
-          className="w-full flex justify-between items-center p-4 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:bg-white/2 transition"
+          className="w-full flex justify-between items-center p-3.5 text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200 hover:bg-slate-50/70 dark:hover:bg-slate-700/20 transition cursor-pointer"
         >
           <span className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            Laporan Kerja Saya (Shift Ini)
+            Ringkasan Shift Saya
           </span>
-          {expandedSection === 'reports' ? <ChevronDown className="h-4 w-4 text-slate-600 dark:text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-600 dark:text-slate-400" />}
+          {expandedSection === 'reports' ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
         </button>
 
         {expandedSection === 'reports' && (
-          <div className="px-4 pb-5 pt-1.5 space-y-4 border-t border-slate-200 dark:border-white/5">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border border-slate-200 dark:border-white/5 p-3 rounded-xl space-y-1">
-                <span className="text-[9px] text-slate-600 dark:text-slate-400 uppercase font-bold tracking-wider">Voucher Terjual</span>
-                <p className="text-lg font-black text-slate-900 dark:text-white">{totalSalesCount} Pcs</p>
+          <div className="px-3.5 pb-3.5 pt-2.5 space-y-2.5 border-t border-slate-100 dark:border-slate-700/70">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 p-3 rounded-xl leading-tight">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Voucher Terjual</span>
+                <p className="text-base font-black tabular-nums text-slate-900 dark:text-white mt-1">{totalSalesCount} pcs</p>
               </div>
-              <div className="bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border border-slate-200 dark:border-white/5 p-3 rounded-xl space-y-1">
-                <span className="text-[9px] text-slate-600 dark:text-slate-400 uppercase font-bold tracking-wider">Pendapatan Kasir</span>
-                <p className="text-lg font-black text-emerald-500 font-black dark:text-emerald-400">Rp {totalSalesRevenue.toLocaleString('id-ID')}</p>
+              <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 p-3 rounded-xl leading-tight">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Total Penjualan</span>
+                <p className="text-base font-black tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">Rp {totalSalesRevenue.toLocaleString('id-ID')}</p>
               </div>
             </div>
 
-            <button 
+            <button
+              type="button"
               onClick={onOpenHandoverModal}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-slate-900 dark:text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
             >
-              Tutup Shift & Serah Terima
+              Tutup Shift &amp; Serah Terima
             </button>
           </div>
         )}
       </div>
 
-      {/* Pengaturan Aplikasi collapsible block */}
-      <div className="bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-lg">
-        <button 
+      {/* Pengaturan & Cadangan Data */}
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs">
+        <button
+          type="button"
           onClick={() => toggleSection('appSettings')}
-          className="w-full flex justify-between items-center p-4 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:bg-white/2 transition"
+          className="w-full flex justify-between items-center p-3.5 text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200 hover:bg-slate-50/70 dark:hover:bg-slate-700/20 transition cursor-pointer"
         >
           <span className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            Pengaturan Aplikasi
+            Pengaturan &amp; Cadangan Data
           </span>
-          {expandedSection === 'appSettings' ? <ChevronDown className="h-4 w-4 text-slate-600 dark:text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-600 dark:text-slate-400" />}
+          {expandedSection === 'appSettings' ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
         </button>
 
         {expandedSection === 'appSettings' && (
-          <div className="px-4 pb-5 pt-1.5 space-y-5 border-t border-slate-200 dark:border-white/5">
-            {/* Notifications sub-list */}
-            <div className="space-y-3.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-600 dark:text-slate-400">Notifikasi & Peringatan</p>
+          <div className="px-3.5 pb-4 pt-2.5 space-y-4 border-t border-slate-100 dark:border-slate-700/70">
+            {/* Notifikasi & Peringatan */}
+            <div className="space-y-2.5">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Notifikasi &amp; Peringatan</p>
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-600 dark:text-slate-300">Notifikasi Push</span>
+                <span className="font-medium text-slate-700 dark:text-slate-200">Notifikasi Layar</span>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input type="checkbox" checked={pushNotif} onChange={() => setPushNotif(!pushNotif)} className="sr-only peer" />
-                  <div className="w-9 h-5 bg-white border-slate-200 dark:bg-slate-950 border border-slate-200 dark:border-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                  <div className="w-9 h-5 bg-slate-200 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
                 </label>
               </div>
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-600 dark:text-slate-300">Suara Alert</span>
+                <span className="font-medium text-slate-700 dark:text-slate-200">Suara Peringatan</span>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input type="checkbox" checked={soundNotif} onChange={() => setSoundNotif(!soundNotif)} className="sr-only peer" />
-                  <div className="w-9 h-5 bg-white border-slate-200 dark:bg-slate-950 border border-slate-200 dark:border-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                  <div className="w-9 h-5 bg-slate-200 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
                 </label>
               </div>
             </div>
 
-            {/* Backup & seed database - Visible only for Owner */}
+            {/* Cadangan & Pemulihan Data (Owner) */}
             {userRole === 'owner' && (
-              <div className="space-y-3.5 pt-3.5 border-t border-slate-200 dark:border-white/5">
-                <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-600 dark:text-slate-400">Pencadangan Data</p>
+              <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-700/70">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Cadangan &amp; Pemulihan Data</p>
                 {backupMsg && (
-                  <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-500/10 p-2.5 rounded-lg border border-indigo-500/25">
+                  <p className="text-[10.5px] text-indigo-700 dark:text-indigo-300 font-bold bg-indigo-50 dark:bg-indigo-500/10 p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-500/25">
                     {backupMsg}
                   </p>
                 )}
                 <div className="grid grid-cols-2 gap-2">
-                  <button 
+                  <button
+                    type="button"
                     onClick={handleDownloadBackup}
-                    className="flex items-center justify-center gap-1.5 py-2 bg-white border-slate-200 dark:bg-slate-950 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-[10px] font-bold rounded-xl hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent transition cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 py-2 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/60 transition cursor-pointer"
                   >
-                    <Download className="h-3.5 w-3.5" /> Backup JSON
+                    <Download className="h-3.5 w-3.5" /> Unduh Cadangan
                   </button>
-                  <label className="flex items-center justify-center gap-1.5 py-2 bg-white border-slate-200 dark:bg-slate-950 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-[10px] font-bold rounded-xl hover:bg-white border border-slate-200 shadow-sm dark:bg-white/5 dark:border-transparent transition cursor-pointer text-center">
-                    <Upload className="h-3.5 w-3.5" /> Restore
+                  <label className="flex items-center justify-center gap-1.5 py-2 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/60 transition cursor-pointer text-center">
+                    <Upload className="h-3.5 w-3.5" /> Pulihkan Data
                     <input type="file" onChange={handleRestoreImport} accept=".json" className="hidden" />
                   </label>
                 </div>
-                <div className="flex gap-2">
-                  <button 
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
                     onClick={() => {
-                      if(confirm('Reset database & gunakan data bawaan?')) {
+                      if (confirm('Reset database & gunakan data contoh bawaan?')) {
                         onSeedDemoData();
-                        setBackupMsg('🎉 Demo data berhasil dimuat!');
+                        setBackupMsg('Data contoh berhasil dimuat.');
                         setTimeout(() => setBackupMsg(''), 4000);
                       }
                     }}
-                    className="flex-1 py-1.5 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 text-[10px] font-bold rounded-lg transition cursor-pointer"
+                    className="py-2 bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/25 text-[10.5px] font-bold rounded-xl transition cursor-pointer"
                   >
-                    Reset & Seed Demo
+                    Isi Data Contoh
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => {
-                      if(confirm('PENTING: Seluruh data produk dan transaksi akan hilang permanently. Lanjutkan?')) {
+                      if (confirm('PERHATIAN: Seluruh data produk dan transaksi akan dihapus permanen. Lanjutkan?')) {
                         onClearAllData();
-                        setBackupMsg('🚨 Semua data telah dihapus!');
+                        setBackupMsg('Semua data telah dihapus.');
                         setTimeout(() => setBackupMsg(''), 4000);
                       }
                     }}
-                    className="flex-1 py-1.5 bg-red-600/10 hover:bg-red-600/20 text-red-500 font-black dark:text-red-400 border border-red-500/20 text-[10px] font-bold rounded-lg transition cursor-pointer"
+                    className="py-2 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/25 text-[10.5px] font-bold rounded-xl transition cursor-pointer"
                   >
-                    Clear Database
+                    Hapus Semua Data
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Payment integrations */}
-            <div className="space-y-3.5 pt-3.5 border-t border-slate-200 dark:border-white/5">
-              <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                <CreditCard className="h-4 w-4" /> Metode Pembayaran (Integrasi)
+            {/* Metode Pembayaran */}
+            <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-700/70">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <CreditCard className="h-3.5 w-3.5" /> Metode Pembayaran
               </p>
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-600 dark:text-slate-300">QRIS Mandiri & BCA</span>
+                <span className="font-medium text-slate-700 dark:text-slate-200">QRIS / Transfer</span>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input type="checkbox" checked={qrisActive} onChange={() => setQrisActive(!qrisActive)} className="sr-only peer" />
-                  <div className="w-9 h-5 bg-white border-slate-200 dark:bg-slate-950 border border-slate-200 dark:border-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                  <div className="w-9 h-5 bg-slate-200 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
                 </label>
               </div>
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-600 dark:text-slate-300">Uang Tunai (Laci Kasir)</span>
+                <span className="font-medium text-slate-700 dark:text-slate-200">Pembayaran Tunai</span>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input type="checkbox" checked={cashActive} onChange={() => setCashActive(!cashActive)} className="sr-only peer" />
-                  <div className="w-9 h-5 bg-white border-slate-200 dark:bg-slate-950 border border-slate-200 dark:border-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                  <div className="w-9 h-5 bg-slate-200 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
                 </label>
               </div>
             </div>
 
-            {/* About VoucherKu */}
-            <div className="p-3.5 bg-slate-50 border-slate-200 shadow-sm dark:bg-slate-950/40 border border-slate-200 dark:border-white/5 rounded-xl text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
-              <p className="font-extrabold text-slate-700 dark:text-slate-200">Tentang VoucherKu v1.4.0</p>
-              <p className="leading-relaxed">Sistem pembukuan stok voucher, SN, dan penutupan shift otomatis terintegrasi real-time. Didesain khusus untuk mobilitas counter pulsa.</p>
+            {/* Tentang Modul Voucher */}
+            <div className="p-3 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 rounded-xl text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+              <p className="font-extrabold text-slate-800 dark:text-slate-100">Tentang Modul Voucher</p>
+              <p className="leading-relaxed">Sistem pencatatan stok voucher, penjualan cepat, dan serah terima shift kasir secara real-time.</p>
             </div>
           </div>
         )}

@@ -6911,90 +6911,99 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             <div onClick={() => document.getElementById('blue-carousel')?.scrollTo({left: 9999, behavior:'smooth'})} className={cn("h-1 rounded-full cursor-pointer transition-all", blueCardIndex === 1 ? "w-3.5 bg-white" : "w-1.5 bg-white/40")}></div>
           </div>
 
-          <div id="blue-carousel" onScroll={(e) => { const el = e.currentTarget; setBlueCardIndex(Math.round(el.scrollLeft / el.clientWidth)); }} className="flex overflow-x-auto snap-x snap-mandatory hide-scrollbar w-full h-full pb-4 pt-6 px-4 gap-4" style={{ scrollBehavior: 'smooth' }}>
+          <div id="blue-carousel" onScroll={(e) => { const el = e.currentTarget; if (el.clientWidth > 0) setBlueCardIndex(Math.round(el.scrollLeft / el.clientWidth)); }} className="flex overflow-x-auto snap-x snap-mandatory hide-scrollbar w-full" style={{ scrollBehavior: 'smooth' }}>
             {/* Slide 1: Aset Bank & Laci Kasir */}
-            <div className="snap-center min-w-full flex justify-between items-start gap-2.5">
+            <div className="snap-start shrink-0 w-full box-border px-3.5 pt-5 pb-3.5 flex justify-between items-stretch gap-2.5 overflow-hidden">
+              {/* Kolom 1: Aset Bank */}
               <div
                 onClick={() => berandaWalletMode && setShowWalletBreakdownModal(true)}
-                className={cn("flex-1 min-w-0 flex items-start gap-2", berandaWalletMode && "cursor-pointer active:opacity-80")}
+                className={cn("flex-1 min-w-0 flex flex-col justify-between gap-1.5", berandaWalletMode && "cursor-pointer active:opacity-90")}
               >
-                <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
-                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center">
-                    <i className="fa-solid fa-building-columns text-[12px] text-white"></i>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-6 h-6 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
+                      <i className="fa-solid fa-building-columns text-[10px] text-white"></i>
+                    </div>
+                    <p className="text-[11px] font-bold text-white leading-tight whitespace-nowrap">Aset Bank</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      props.setActiveView('view-isi-saldo');
-                    }}
-                    title="Buka Kelola Aset"
-                    className="w-7 h-5 rounded-md bg-white/20 hover:bg-white/30 border border-white/35 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shadow-2xs"
-                  >
-                    <i className="fa-solid fa-arrow-right text-[9px]"></i>
-                  </button>
-                </div>
-                <div className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
-                  <p className="text-[11px] font-bold text-white truncate min-h-[28px] flex items-center gap-1">
-                    <span className="truncate">Aset Bank</span>
-                    {berandaWalletMode && <span className="text-[8px] opacity-80 shrink-0">▾</span>}
-                  </p>
-                  <p className="text-base sm:text-lg font-black text-white leading-tight truncate">{formatRupiah(props.saldoBank)}</p>
-                  <p className="text-[8.5px] font-medium text-blue-100/85 leading-tight truncate mt-0.5">
-                    {berandaWalletMode ? 'Sisa saldo aplikasi (klik rincian)' : 'Sisa saldo di aplikasi & rekening'}
-                  </p>
-                </div>
-              </div>
-              
-              <div className="w-[1px] h-14 bg-white/20 shrink-0 rounded-full mt-1"></div>
-              
-              <div className="flex-1 min-w-0 flex items-start gap-2 pl-1">
-                <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
-                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center">
-                    <i className="fa-solid fa-cash-register text-[12px] text-white"></i>
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <p className="text-[14px] min-[375px]:text-[15px] sm:text-lg font-black text-white leading-tight tabular-nums whitespace-nowrap">
+                      {formatRupiah(props.saldoBank)}
+                    </p>
+                    {berandaWalletMode && (
+                      <i className="fa-solid fa-chevron-down text-[12px] text-white/90 shrink-0"></i>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowRincian(true)}
-                    title="Buka Rincian Laci"
-                    className="w-7 h-5 rounded-md bg-white/20 hover:bg-white/30 border border-white/35 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shadow-2xs"
-                  >
-                    <i className="fa-solid fa-arrow-right text-[9px]"></i>
-                  </button>
                 </div>
-                <div className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
-                  <p className="text-[11px] font-bold text-white truncate min-h-[28px] flex items-center">Laci Kasir</p>
-                  <p className="text-base sm:text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalLaci)}</p>
-                  <p className="text-[8.5px] font-medium text-blue-100/85 leading-tight truncate mt-0.5">Uang tunai fisik di laci kasir</p>
-                </div>
-              </div>
-            </div>
-            {/* Slide 2: Total Aset Likuid & Total Modal Disetor */}
-            <div className="snap-center min-w-full flex justify-between items-center gap-3">
-              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
-                    <i className="fa-solid fa-vault text-[12px] text-white"></i>
-                  </div>
-                  <p className="text-[11px] font-bold text-white truncate">Total Aset Likuid</p>
-                </div>
-                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalAsetLikuid)}</p>
-                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">
-                  {berandaWalletMode ? 'Bank + tunai laci + dompet owner' : 'Gabungan saldo bank + tunai laci'}
+                <p className="text-[10px] font-medium text-blue-100/90 leading-snug">
+                  Sisa saldo di aplikasi &amp; rekening
                 </p>
               </div>
-              
-              <div className="w-[1px] h-14 bg-white/20 shrink-0 rounded-full"></div>
-              
-              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 pl-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
-                    <i className="fa-solid fa-hand-holding-dollar text-[12px] text-white"></i>
+
+              <div className="w-[1px] bg-white/20 shrink-0 rounded-full my-1"></div>
+
+              {/* Kolom 2: Laci Kasir */}
+              <div
+                onClick={() => setShowRincian(true)}
+                title="Klik untuk lihat rincian uang laci kasir"
+                className="flex-1 min-w-0 flex flex-col justify-between gap-1.5 cursor-pointer active:opacity-90"
+              >
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-6 h-6 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
+                      <i className="fa-solid fa-cash-register text-[10px] text-white"></i>
+                    </div>
+                    <p className="text-[11px] font-bold text-white leading-tight whitespace-nowrap">Laci Kasir</p>
                   </div>
-                  <p className="text-[11px] font-bold text-white truncate">Total Modal Disetor</p>
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <p className="text-[14px] min-[375px]:text-[15px] sm:text-lg font-black text-white leading-tight tabular-nums whitespace-nowrap">
+                      {formatRupiah(ownerTotalLaci)}
+                    </p>
+                    <i className="fa-solid fa-chevron-down text-[12px] text-white/90 shrink-0"></i>
+                  </div>
                 </div>
-                <p className="text-lg font-black text-white leading-tight truncate">{formatRupiah(ownerTotalModalDisetor)}</p>
-                <p className="text-[9px] font-medium text-blue-100/85 leading-tight truncate">Modal awal + tambah saldo hari ini</p>
+                <p className="text-[10px] font-medium text-blue-100/90 leading-snug">
+                  Uang tunai fisik di laci kasir
+                </p>
+              </div>
+            </div>
+
+            {/* Slide 2: Total Aset Likuid & Total Modal Disetor */}
+            <div className="snap-start shrink-0 w-full box-border px-3.5 pt-5 pb-3.5 flex justify-between items-stretch gap-2.5 overflow-hidden">
+              <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-6 h-6 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
+                      <i className="fa-solid fa-vault text-[10px] text-white"></i>
+                    </div>
+                    <p className="text-[11px] font-bold text-white leading-tight">Total Aset Likuid</p>
+                  </div>
+                  <p className="text-[14px] min-[375px]:text-[15px] sm:text-lg font-black text-white leading-tight tabular-nums whitespace-nowrap mt-1.5">
+                    {formatRupiah(ownerTotalAsetLikuid)}
+                  </p>
+                </div>
+                <p className="text-[10px] font-medium text-blue-100/90 leading-snug">
+                  {berandaWalletMode ? 'Bank + laci + dompet owner' : 'Gabungan saldo bank + laci'}
+                </p>
+              </div>
+
+              <div className="w-[1px] bg-white/20 shrink-0 rounded-full my-1"></div>
+
+              <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-6 h-6 rounded-full border border-white/40 bg-white/10 flex items-center justify-center shrink-0">
+                      <i className="fa-solid fa-hand-holding-dollar text-[10px] text-white"></i>
+                    </div>
+                    <p className="text-[11px] font-bold text-white leading-tight">Total Modal Disetor</p>
+                  </div>
+                  <p className="text-[14px] min-[375px]:text-[15px] sm:text-lg font-black text-white leading-tight tabular-nums whitespace-nowrap mt-1.5">
+                    {formatRupiah(ownerTotalModalDisetor)}
+                  </p>
+                </div>
+                <p className="text-[10px] font-medium text-blue-100/90 leading-snug">
+                  Modal awal + tambah saldo
+                </p>
               </div>
             </div>
           </div>
@@ -7595,7 +7604,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
         {/* Grid Menu */}
         <div className="p-5 grid grid-cols-4 gap-y-6 gap-x-2 text-center bg-[#F9FBFF]">
           {[
-            { id: 'view-isi-saldo', label: 'Deposit', icon: 'fa-wallet', color: 'bg-[#007AFF]', shadow: 'shadow-blue-500/40' },
+            { id: 'view-isi-saldo', label: 'Aset Bank', icon: 'fa-wallet', color: 'bg-[#007AFF]', shadow: 'shadow-blue-500/40' },
             { id: 'view-jurnal', label: 'Jurnal', icon: 'fa-book-open', color: 'bg-[#A03EFA]', shadow: 'shadow-purple-500/40', isJurnal: true },
             { id: 'view-nota', label: 'Print', icon: 'fa-print', color: 'bg-[#00C875]', shadow: 'shadow-green-500/40' },
             { id: 'view-kalender', label: 'Kalender', icon: 'fa-calendar-days', color: 'bg-[#6F42C1]', shadow: 'shadow-purple-700/40' },
