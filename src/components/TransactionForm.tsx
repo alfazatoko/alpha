@@ -323,6 +323,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   const [isSumberModalOpen, setIsSumberModalOpen] = useState(false)
   const [isTujuanModalOpen, setIsTujuanModalOpen] = useState(false)
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false)
+  const [showMultiPayInfo, setShowMultiPayInfo] = useState(false)
   const [orderKuotaMode, setOrderKuotaMode] = useState<'MODAL_JUAL' | 'NOMINAL_ADMIN'>(() => {
     const username = localStorage.getItem('alphaPro_username') || 'unknown';
     const isExplicit = localStorage.getItem(`app_order_kuota_explicit_${username}`) === 'true';
@@ -1129,6 +1130,222 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     );
   };
 
+  // Preview terpadu Tema 1 & Tema 2: 1 kotak ringkasan di dalam kartu utama (Total Jual | Laba | Pot. Bank + Estimasi Sisa)
+  const renderUnifiedProfitAndWalletPreview = () => {
+    const m = parseInt(nominal.replace(/[^0-9]/g, '')) || 0;
+    const a = parseInt(admin.replace(/[^0-9]/g, '')) || 0;
+
+    if (activeMode === 'AKSESORIS') {
+      if (m <= 0) return null;
+      return (
+        <div className="pt-0.5 animate-in fade-in duration-200">
+          <div className="bg-emerald-50/90 border border-emerald-200/80 px-2.5 py-1 rounded-xl flex items-center justify-between">
+            <span className="text-[10px] font-black text-emerald-800 tracking-tight tabular-nums">
+              Total Bayar: Rp {m.toLocaleString('id-ID')}
+            </span>
+            <span className="text-[9.5px] font-black text-emerald-600">
+              Aksesoris ✓
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    const activeChannelSysId: TransferSystemId | null = (() => {
+      if (activeMode !== 'DIGITAL') return null;
+      const raw = (sumberAplikasi || '').trim();
+      if (raw === 'BANK' || raw === 'ewallet' || raw === 'BANK_2' || raw === 'PPOB' || raw === 'PPOB_2') {
+        return raw;
+      }
+      const upper = raw.toUpperCase();
+      if (upper === 'DANA') return 'ewallet';
+      if (upper === 'FLIP') return 'BANK_2';
+      if (upper === 'ORDER KUOTA') return 'PPOB';
+      if (upper === 'SINERGI PULSA') return 'PPOB_2';
+      return null;
+    })();
+
+    const renderUnifiedWalletRow = (embedded: boolean) => {
+      if (!walletMode || activeMode !== 'DIGITAL' || !activeChannelSysId || !walletBalances) return null;
+      const sisaSaldo = walletBalances[activeChannelSysId] ?? 0;
+      const appLabel = getChannelDisplayLabel(activeChannelSysId, customLabels);
+      const modalKeluar = m > 0 ? m + (selectedTujuanFee || 0) : 0;
+      const sisaSetelah = sisaSaldo - modalKeluar;
+      const isKurang = m > 0 && modalKeluar > sisaSaldo;
+
+      if (isKurang) {
+        return (
+          <div className={cn(
+            "bg-amber-50/90 px-2.5 py-1 flex items-center justify-between gap-2",
+            embedded ? "border-t border-amber-200/80" : "rounded-xl border border-amber-200/90"
+          )}>
+            <div className="min-w-0 flex items-center gap-1">
+              <i className="fa-solid fa-triangle-exclamation text-amber-500 text-[9.5px] shrink-0"></i>
+              <span className="text-[9.5px] font-black text-amber-950 truncate tabular-nums">
+                Saldo {appLabel}: {formatRupiah(sisaSaldo)}
+              </span>
+            </div>
+            <div className="w-px h-3 bg-amber-300/80 shrink-0"></div>
+            <span className="text-[9.5px] font-black text-amber-700 whitespace-nowrap shrink-0 tabular-nums">
+              Kurang {formatRupiah(modalKeluar - sisaSaldo)}
+            </span>
+          </div>
+        );
+      }
+
+      if (m > 0) {
+        return (
+          <div className={cn(
+            "bg-white px-2.5 py-1 flex items-center justify-between gap-2",
+            embedded ? "border-t border-slate-200/80" : "rounded-xl border border-slate-200/90"
+          )}>
+            <span className="text-[9.5px] font-bold text-slate-600 truncate tabular-nums">
+              Saldo {appLabel}: <b className="text-slate-800">{formatRupiah(sisaSaldo)}</b>
+            </span>
+            <div className="w-px h-3 bg-slate-200 shrink-0"></div>
+            <span className="text-[9.5px] font-black text-blue-700 whitespace-nowrap shrink-0 tabular-nums">
+              Estimasi sisa: {formatRupiah(sisaSetelah)}
+            </span>
+          </div>
+        );
+      }
+
+      return (
+        <div className="bg-white/90 border border-blue-200/80 px-2.5 py-1 rounded-xl flex items-center justify-between gap-2">
+          <span className="text-[9.5px] font-black text-blue-800 uppercase tracking-wide truncate">
+            Sisa Saldo {appLabel}
+          </span>
+          <span className={cn("text-[10px] font-black tabular-nums shrink-0", sisaSaldo < 0 ? "text-rose-600" : "text-blue-700")}>
+            {formatRupiah(sisaSaldo)}
+          </span>
+        </div>
+      );
+    };
+
+    if (m <= 0 || a <= 0) {
+      const standaloneWallet = renderUnifiedWalletRow(false);
+      if (!standaloneWallet) return null;
+      return <div className="pt-0.5 animate-in fade-in duration-200">{standaloneWallet}</div>;
+    }
+
+    const isTarikAdminDalam = activeMode === 'TARIK' && isAdminNonTunai;
+    let totalJual = 0;
+    let labaBersih = 0;
+
+    if (kategori === 'Order Kuota' && !isCurrentNominalAdmin) {
+      totalJual = a;
+      labaBersih = a - (m + selectedTujuanFee);
+    } else if (isTarikAdminDalam) {
+      totalJual = m;
+      labaBersih = a;
+    } else {
+      totalJual = m + a;
+      labaBersih = a - (activeMode === 'TARIK' ? 0 : selectedTujuanFee);
+    }
+
+    const labelTotal = activeMode === 'TARIK' ? 'Total Transaksi' : 'Total Jual';
+    const isLoss = labaBersih <= 0;
+    const isPurple = !isLoss && isAdminNonTunai;
+
+    return (
+      <div className="relative pt-1.5 animate-in fade-in duration-200">
+        <span className="absolute top-[1.5px] left-2.5 z-10 bg-[#eef5ff] px-1.5 rounded-full text-[8.5px] font-black text-[#0066ff] tracking-wide leading-none">
+          Ringkasan Transaksi Ini
+        </span>
+        <div className="rounded-xl border border-blue-200/90 bg-white overflow-hidden">
+          <div className="flex items-stretch divide-x divide-slate-200/80">
+            {/* Kolom 1: Total Jual */}
+            <div className="flex-1 min-w-0 px-2 pt-2.5 pb-1.5 flex flex-col justify-center leading-tight bg-blue-50/45">
+              <div className="flex items-center gap-1 mb-0.5 min-w-0">
+                <i className="fa-solid fa-sack-dollar text-[8.5px] text-[#0066ff] shrink-0"></i>
+                <span className="text-[8.5px] font-bold text-slate-500 truncate">{labelTotal}</span>
+              </div>
+              <span className="text-[11.5px] sm:text-[12px] font-black text-[#0057e7] tabular-nums whitespace-nowrap">
+                Rp {totalJual.toLocaleString('id-ID')}
+              </span>
+            </div>
+
+            {/* Kolom 2: Laba */}
+            <div className={cn(
+              "flex-1 min-w-0 px-2 pt-2.5 pb-1.5 flex flex-col justify-center leading-tight",
+              isLoss ? "bg-red-50/70" : isPurple ? "bg-purple-50/70" : "bg-emerald-50/55"
+            )}>
+              <div className="flex items-center gap-1 mb-0.5 min-w-0">
+                <i className={cn(
+                  "fa-solid text-[8.5px] shrink-0",
+                  isLoss
+                    ? "fa-triangle-exclamation text-red-600"
+                    : isPurple
+                      ? "fa-arrow-trend-up text-purple-600"
+                      : "fa-arrow-trend-up text-emerald-600"
+                )}></i>
+                <span className="text-[8.5px] font-bold text-slate-500 truncate">
+                  {labaBersih < 0 ? 'Rugi' : 'Laba'}
+                </span>
+              </div>
+              <span className={cn(
+                "text-[11.5px] sm:text-[12px] font-black tabular-nums whitespace-nowrap",
+                isLoss ? "text-red-600" : isPurple ? "text-purple-700" : "text-emerald-700"
+              )}>
+                Rp {Math.abs(labaBersih).toLocaleString('id-ID')}
+              </span>
+              {isTarikAdminDalam && (
+                <span className="text-[7.5px] font-bold text-purple-600/90 whitespace-nowrap truncate">
+                  Kasih Tunai: Rp {Math.max(0, m - a).toLocaleString('id-ID')}
+                </span>
+              )}
+            </div>
+
+            {/* Kolom 3: Pot. Bank (editable langsung -> selectedTujuanFee) */}
+            {activeMode === 'DIGITAL' && (
+              <div className="shrink-0 px-2 pt-2 pb-1 flex flex-col justify-center items-end gap-0.5 bg-amber-50/45">
+                <div className="flex items-center gap-1 leading-none">
+                  <span className="text-[8px] font-black text-amber-800 whitespace-nowrap">Pot. Bank</span>
+                  {selectedTujuanFee > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTujuanFee(0);
+                        setErrorMsg(null);
+                      }}
+                      title="Hapus Pot. Bank"
+                      className="w-3 h-3 rounded-full bg-amber-200/90 hover:bg-amber-300 text-amber-900 flex items-center justify-center transition-colors"
+                    >
+                      <i className="fa-solid fa-xmark text-[7px]"></i>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center bg-white border border-amber-300/90 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-200/60 rounded-md px-1 h-[21px] w-[66px] sm:w-[74px] transition-all">
+                  <span className="text-[8.5px] font-black text-amber-800 select-none shrink-0">-Rp</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
+                    aria-label="Potongan Bank"
+                    value={selectedTujuanFee > 0 ? selectedTujuanFee.toLocaleString('id-ID') : ''}
+                    onFocus={(e) => {
+                      handleInputFocus(e);
+                      e.target.select();
+                    }}
+                    onChange={(e) => {
+                      const cleanDigits = e.target.value.replace(/[^0-9]/g, '');
+                      setSelectedTujuanFee(cleanDigits === '' ? 0 : parseInt(cleanDigits, 10));
+                      setErrorMsg(null);
+                    }}
+                    className="w-full min-w-0 bg-transparent outline-none text-[10px] font-black text-amber-950 tabular-nums text-right placeholder:text-amber-400"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Baris 2 (menyatu di bawah): Saldo & Estimasi sisa / Kurang */}
+          {renderUnifiedWalletRow(true)}
+        </div>
+      </div>
+    );
+  };
+
   // Auto Admin Logic
   const [isAdminManuallyEdited, setIsAdminManuallyEdited] = useState(false);
 
@@ -1665,8 +1882,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   }, [isSaving, prevSaving])
 
   return (
-    <div className="relative w-full pb-4 pt-3 outline-none font-sans rounded-3xl overflow-hidden" onKeyDown={handleGlobalKeyDown} tabIndex={0}>
-      <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10" style={{background: '#ffffff'}}>
+    <div className={cn("relative w-full outline-none font-sans rounded-3xl overflow-hidden", activeTheme !== 'TEMA_3' ? "pb-3 pt-2.5" : "pb-4 pt-3")} onKeyDown={handleGlobalKeyDown} tabIndex={0}>
+      <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10" style={{background: activeTheme !== 'TEMA_3' ? '#f4f7fb' : '#ffffff'}}>
       </div>
       
       {/* HEADER ACTION BUTTONS */}
@@ -1976,11 +2193,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           </div>
         )}
 
-        <div className="relative group px-2 mb-1.5">
-          <div className="bg-[#f4f7ff] rounded-xl border border-blue-100 px-2 py-1.5">
-            <div className="flex justify-between items-center mb-1 px-0.5">
-              <label className="text-[10px] font-black text-slate-800 flex items-center gap-1.5">
-                <div className="w-4 h-4 rounded-full bg-[#0066ff] flex items-center justify-center shadow-sm">
+        {/* KARTU UTAMA TEMA 1: KETERANGAN + NOMINAL/ADMIN + MULTI PAY + SIMPAN + RINGKASAN */}
+        <div className="mx-1.5 sm:mx-2 mb-2 bg-[#eef5ff] rounded-[24px] border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-2.5 py-2.5 space-y-2">
+        <div className="relative group">
+          <div className="rounded-xl px-0.5">
+            <div className="flex justify-between items-center mb-1.5">
+              <label className="text-[11px] font-black text-[#0c1f44] flex items-center gap-1.5">
+                <div className="w-4 h-4 rounded-full bg-[#0066ff] flex items-center justify-center shadow-xs">
                   <i className="fa-solid fa-file-lines text-white text-[8px]"></i>
                 </div>
                 <span>Keterangan Transaksi</span>
@@ -1990,19 +2209,19 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   </span>
                 )}
               </label>
-              <label className="flex items-center gap-1 cursor-pointer">
-                <input type="checkbox" checked={isKetAuto} onChange={(e) => setIsKetAuto(e.target.checked)} className="w-3 h-3 accent-[#0066ff] rounded-sm cursor-pointer" />
-                <span className="text-[9px] font-black text-[#0066ff] uppercase tracking-widest">OTOMATIS</span>
+              <label className="flex items-center gap-1 cursor-pointer bg-[#0066ff] px-2 py-0.5 rounded-md shadow-xs hover:bg-blue-700 transition-colors">
+                <input type="checkbox" checked={isKetAuto} onChange={(e) => setIsKetAuto(e.target.checked)} className="w-2.5 h-2.5 accent-white rounded-sm cursor-pointer" />
+                <span className="text-[8.5px] font-bold text-white uppercase tracking-wider">OTOMATIS</span>
               </label>
             </div>
             <div className={cn(
-              "bg-white rounded-lg border px-2 py-1 transition-all flex flex-col",
+              "bg-white rounded-xl border px-2.5 py-1.5 transition-all flex flex-col",
               isLainnyaActive && !keterangan.trim()
                 ? "border-amber-400 ring-2 ring-amber-200/60 bg-amber-50/20"
-                : "border-gray-100 focus-within:ring-2 focus-within:ring-blue-100"
+                : "border-blue-200/80 focus-within:ring-2 focus-within:ring-blue-100 focus-within:border-[#0066ff]"
             )}>
               {isKetAuto && autoTextPrefix && (
-                <div className="text-[11px] font-bold text-[#0066ff] mb-1 pb-1 border-b border-gray-100">
+                <div className="text-[10.5px] font-black text-[#0066ff] mb-1 pb-1 border-b border-slate-100">
                   {autoTextPrefix}
                 </div>
               )}
@@ -2026,7 +2245,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     }, 10);
                   }
                 }}
-                className="w-full resize-none text-[10.5px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[20px]"
+                className="w-full resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[20px]"
               ></textarea>
             </div>
           </div>
@@ -2089,7 +2308,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* PAYMENT MODE TOGGLE FOR AKSESORIS */}
         {activeMode === 'AKSESORIS' && (
-          <div className="flex gap-2 mb-2 animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex gap-2 animate-in fade-in slide-in-from-top-2 duration-300">
             <button
               onClick={() => setAksesorisPayMode('TUNAI')}
               className={cn(
@@ -2121,9 +2340,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* INPUT MODE TOGGLE (ORDER KUOTA ONLY) */}
         {kategori === 'Order Kuota' && (
-          <div className="flex items-center justify-between px-3 mb-2 bg-blue-50/50 rounded-xl p-2 border border-blue-100">
-             <span className="text-[10px] font-black text-blue-800 uppercase tracking-widest">Mode Input:</span>
-             <div className="flex gap-1 bg-white rounded-lg p-1 border border-blue-100 shadow-sm">
+          <div className="flex items-center justify-between bg-white/90 rounded-xl px-2.5 py-1.5 border border-blue-200/80">
+             <span className="text-[9.5px] font-black text-blue-800 uppercase tracking-wider">Mode Input:</span>
+             <div className="flex gap-1 bg-slate-100/80 rounded-lg p-0.5 border border-blue-100">
                 <button 
                   onClick={() => { 
                     setOrderKuotaMode('NOMINAL_ADMIN'); 
@@ -2132,7 +2351,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     setNominal(''); 
                     setAdmin(''); 
                   }}
-                  className={cn("px-3 py-1 rounded-md text-[9px] font-black uppercase transition-all", orderKuotaMode === 'NOMINAL_ADMIN' ? "bg-[#0066ff] text-white shadow-sm" : "text-gray-500 hover:bg-gray-50")}
+                  className={cn("px-2.5 py-1 rounded-md text-[9px] font-black uppercase transition-all", orderKuotaMode === 'NOMINAL_ADMIN' ? "bg-[#0066ff] text-white shadow-xs" : "text-gray-500 hover:bg-white")}
                 >Nominal & Admin</button>
                 <button 
                   onClick={() => { 
@@ -2142,35 +2361,51 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     setNominal(''); 
                     setAdmin(''); 
                   }}
-                  className={cn("px-3 py-1 rounded-md text-[9px] font-black uppercase transition-all", orderKuotaMode === 'MODAL_JUAL' ? "bg-[#0066ff] text-white shadow-sm" : "text-gray-500 hover:bg-gray-50")}
+                  className={cn("px-2.5 py-1 rounded-md text-[9px] font-black uppercase transition-all", orderKuotaMode === 'MODAL_JUAL' ? "bg-[#0066ff] text-white shadow-xs" : "text-gray-500 hover:bg-white")}
                 >Jual & Modal</button>
              </div>
           </div>
         )}
 
-        <div className="flex gap-2 flex-nowrap px-2">
+        <div className="flex gap-2 flex-nowrap">
           <div className="relative group flex-1 min-w-0">
-            <div className="flex justify-between items-center mb-1.5 px-1">
-              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-widest gap-1.5 whitespace-nowrap">
-                <i className={cn("fa-solid", kategori === 'Order Kuota' ? "fa-box text-blue-500" : "fa-coins text-blue-500")}></i>
+            <div className="flex justify-between items-center mb-1 px-0.5 gap-1">
+              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-wider gap-1 whitespace-nowrap">
+                <i className={cn("fa-solid", kategori === 'Order Kuota' ? "fa-box text-[#0066ff]" : "fa-coins text-[#0066ff]")}></i>
                 {kategori === 'Order Kuota' ? (orderKuotaMode === 'NOMINAL_ADMIN' ? 'Nominal' : 'Modal') : 'Nominal'}
               </label>
-              {true && (
+              <div className="flex items-center gap-1 ml-auto shrink-0">
                 <label
-                  className={`flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-sm transition-colors ml-auto ${tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-[#0066ff] hover:bg-blue-700'}`}
+                  className={cn(
+                    "flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-xs transition-colors",
+                    tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-[#0066ff] hover:bg-blue-700'
+                  )}
                   onClick={e => e.stopPropagation()}
                 >
                   <input type="checkbox" checked={tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)'} onChange={e => {
                     e.stopPropagation();
                     if (e.target.checked) setTujuanMasuk('2X BAYAR (TUNAI & NON TUNAI)')
                     else setTujuanMasuk('TUNAI LACI KASIR')
-                  }} className="w-3 h-3 accent-white rounded-sm" />
-                  <span className="text-[9px] font-bold text-white whitespace-nowrap">2x Pay</span>
+                  }} className="w-2.5 h-2.5 accent-white rounded-sm" />
+                  <span className="text-[9px] font-bold text-white whitespace-nowrap">Multi Pay</span>
                 </label>
-              )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowMultiPayInfo(true);
+                  }}
+                  title="Apa itu Multi Pay?"
+                  aria-label="Penjelasan Multi Pay"
+                  className="w-4 h-4 rounded-full bg-slate-200 hover:bg-blue-100 text-slate-600 hover:text-[#0066ff] flex items-center justify-center text-[9px] font-black leading-none transition-colors shrink-0"
+                >
+                  !
+                </button>
+              </div>
             </div>
             <div className="relative">
-              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xs pointer-events-none">Rp</div>
+              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">Rp</div>
               <input 
                 ref={nominalRef}
                 type="text" 
@@ -2192,30 +2427,30 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     }, 10);
                   }
                 }}
-                className="w-full text-[14px] font-black h-[36px] pl-9 pr-3 rounded-xl border border-gray-200 bg-gray-50/50 focus:bg-white focus:border-yellow-400 focus:ring-4 focus:ring-yellow-50 outline-none transition-all shadow-sm"
+                className="w-full text-[15px] font-black h-[40px] pl-9 pr-3 rounded-xl border border-blue-200/80 bg-white focus:bg-white focus:border-yellow-400 focus:ring-3 focus:ring-yellow-50 outline-none transition-all tabular-nums"
               />
             </div>
           </div>
 
           {activeMode !== 'AKSESORIS' && (
           <div className="relative group flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1.5 px-1">
-              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-widest gap-1.5 whitespace-nowrap">
-                <i className={cn("fa-solid text-[10px]", kategori === 'Order Kuota' ? "fa-tag text-blue-500" : "fa-hand-holding-dollar text-blue-500")}></i>
+            <div className="flex items-center gap-1.5 mb-1 px-0.5">
+              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-wider gap-1 whitespace-nowrap">
+                <i className={cn("fa-solid text-[10px]", kategori === 'Order Kuota' ? "fa-tag text-[#0066ff]" : "fa-hand-holding-dollar text-[#0066ff]")}></i>
                 {kategori === 'Order Kuota' ? (orderKuotaMode === 'NOMINAL_ADMIN' ? 'Admin Kasir' : 'Jual') : 'Admin'}
               </label>
-              <label className={`flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-sm transition-colors ml-auto ${isAdminNonTunai ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0066ff] hover:bg-blue-700'}`}>
+              <label className={`flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-xs transition-colors ml-auto shrink-0 ${isAdminNonTunai ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0066ff] hover:bg-blue-700'}`}>
                 <input
                   type="checkbox"
                   checked={isAdminNonTunai}
                   onChange={(e) => setIsAdminNonTunai(e.target.checked)}
-                  className="w-3 h-3 accent-white rounded-sm"
+                  className="w-2.5 h-2.5 accent-white rounded-sm"
                 />
                 <span className="text-[9px] font-bold text-white whitespace-nowrap">Non Tunai</span>
               </label>
             </div>
             <div className="relative">
-              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xs pointer-events-none">Rp</div>
+              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">Rp</div>
               <input 
                 ref={adminRef}
                 type="text" 
@@ -2234,14 +2469,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   }
                 }}
                 className={cn(
-                  "w-full text-[14px] font-black h-[36px] pl-9 pr-3 rounded-xl border outline-none transition-all shadow-sm focus:ring-4",
+                  "w-full text-[15px] font-black h-[40px] pl-9 pr-9 rounded-xl border outline-none transition-all focus:ring-3 tabular-nums",
                   (() => {
                     const m = parseInt(nominal.replace(/[^0-9]/g, '')) || 0;
                     const a = parseInt(admin.replace(/[^0-9]/g, '')) || 0;
                     if (m <= 0 || a <= 0) {
                       return isAdminNonTunai 
-                        ? "bg-purple-50/80 text-purple-700 border-purple-300 focus:border-purple-400 focus:ring-purple-100" 
-                        : "bg-gray-50/50 border-gray-200 text-gray-900 focus:bg-white focus:border-blue-400 focus:ring-blue-50";
+                        ? "bg-purple-50 text-purple-700 border-purple-300 focus:border-purple-400 focus:ring-purple-100" 
+                        : "bg-white border-blue-200/80 text-gray-900 focus:bg-white focus:border-blue-400 focus:ring-blue-50";
                     }
                     const laba = (kategori === 'Order Kuota' && !isCurrentNominalAdmin)
                       ? a - (m + selectedTujuanFee)
@@ -2250,7 +2485,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                       ? "bg-red-50 text-red-700 border-red-300 focus:border-red-400 focus:ring-red-100"
                       : (isAdminNonTunai
                           ? "bg-purple-50 text-purple-700 border-purple-300 focus:border-purple-400 focus:ring-purple-100"
-                          : "bg-emerald-50 text-emerald-700 border-emerald-300 focus:border-emerald-400 focus:ring-emerald-100");
+                          : "bg-emerald-50 text-emerald-800 border-emerald-300 focus:border-emerald-400 focus:ring-emerald-100");
                   })()
                 )}
               />
@@ -2264,14 +2499,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   : a - selectedTujuanFee;
                 if (laba > 0) {
                   return (
-                    <div className={cn("absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center shadow", isAdminNonTunai ? "bg-purple-600" : "bg-emerald-500")}>
-                      <i className="fa-solid fa-check text-white text-[10px]"></i>
+                    <div className={cn("absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center shadow-xs", isAdminNonTunai ? "bg-purple-600" : "bg-emerald-500")}>
+                      <i className="fa-solid fa-check text-white text-[9.5px]"></i>
                     </div>
                   );
                 } else {
                   return (
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-red-500 flex items-center justify-center shadow animate-pulse">
-                      <i className="fa-solid fa-xmark text-white text-[10px]"></i>
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-red-500 flex items-center justify-center shadow-xs animate-pulse">
+                      <i className="fa-solid fa-xmark text-white text-[9.5px]"></i>
                     </div>
                   );
                 }
@@ -2282,14 +2517,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         </div>
 
         {tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)' && (
-          <div className="flex gap-2 w-full mb-3 px-3 animate-in fade-in slide-in-from-top-2">
+          <div className="flex gap-2 w-full animate-in fade-in slide-in-from-top-2">
             <div className="relative flex-1">
               <input 
                 type="text" inputMode="numeric"
                 placeholder="Tunai"
                 value={nominalCashSplit}
                 onChange={handleNominalCashChange}
-                className="w-full text-[13px] font-black h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 focus:border-emerald-500 outline-none appearance-none transition-all text-emerald-900 placeholder:text-emerald-300"
+                className="w-full text-[13px] font-black h-[36px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 focus:border-emerald-500 outline-none appearance-none transition-all text-emerald-900 placeholder:text-emerald-400 tabular-nums"
               />
             </div>
             <div className="relative flex-1">
@@ -2298,19 +2533,16 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 placeholder="Non Tunai"
                 value={nominalNonTunaiSplit}
                 onChange={handleNominalNonTunaiChange}
-                className="w-full text-[13px] font-black h-[38px] px-3 rounded-xl border border-blue-200 bg-blue-50 focus:border-[#0066ff] outline-none appearance-none transition-all text-[#0066ff] placeholder:text-blue-300"
+                className="w-full text-[13px] font-black h-[36px] px-3 rounded-xl border border-blue-200 bg-blue-50 focus:border-[#0066ff] outline-none appearance-none transition-all text-[#0066ff] placeholder:text-blue-400 tabular-nums"
               />
             </div>
           </div>
         )}
 
-        {/* Preview Total Jual & Laba Bersih untuk SEMUA Kategori di Tema 1 */}
-        {renderRealtimeProfitPreview("-mt-1 mb-2 px-3 animate-in fade-in duration-200")}
-
         {errorMsg && (
-          <div className="bg-red-50/80 border border-red-200 p-2.5 rounded-xl animate-in fade-in slide-in-from-bottom-2 duration-300 backdrop-blur-sm shadow-sm">
-            <p className="text-[10px] font-black text-red-600 uppercase text-center tracking-widest flex items-center justify-center gap-2">
-              <i className="fa-solid fa-triangle-exclamation text-red-500 text-lg"></i> {errorMsg}
+          <div className="bg-red-50/90 border border-red-200 p-2 rounded-xl animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <p className="text-[10.5px] font-black text-red-600 uppercase text-center flex items-center justify-center gap-1.5">
+              <i className="fa-solid fa-triangle-exclamation text-red-500"></i> {errorMsg}
             </p>
           </div>
         )}
@@ -2320,15 +2552,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           onClick={onSaveInternal} 
           disabled={isSaving || (activeMode === 'DIGITAL' && !kategori)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
-          className="group relative w-full overflow-hidden bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white text-[13px] font-black py-3 rounded-2xl shadow-[0_8px_20px_-6px_rgba(79,70,229,0.5)] transition-all duration-300 hover:shadow-[0_12px_25px_-6px_rgba(79,70,229,0.6)] active:scale-[0.98] focus:ring-4 focus:ring-indigo-300 outline-none uppercase tracking-widest flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="group relative w-full overflow-hidden bg-[#0066ff] hover:bg-blue-700 text-white text-[12.5px] font-black py-2.5 rounded-full shadow-[0_6px_16px_-6px_rgba(0,102,255,0.55)] transition-all duration-200 active:scale-[0.985] focus:ring-4 focus:ring-blue-200 outline-none uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <div className="absolute inset-0 bg-white/20 translate-y-[-100%] group-hover:translate-y-[100%] transition-transform duration-700 ease-in-out"></div>
+          <div className="absolute inset-0 bg-white/15 translate-y-[-100%] group-hover:translate-y-[100%] transition-transform duration-700 ease-in-out"></div>
           {isSaving ? (
-            <i className="fa-solid fa-circle-notch fa-spin text-lg"></i>
+            <i className="fa-solid fa-circle-notch fa-spin text-sm"></i>
           ) : (
-            <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center backdrop-blur-sm group-hover:scale-110 transition-transform">
-              <i className="fa-solid fa-paper-plane text-sm"></i>
-            </div>
+            <i className="fa-solid fa-paper-plane text-[13px]"></i>
           )}
           {isSaving ? 'MEMPROSES...' : `SIMPAN TRANSAKSI${(() => {
             const n = parseInt(nominal.replace(/[^0-9]/g,'')) || 0;
@@ -2346,12 +2576,16 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             return (n + a) > 0 ? ` (Rp ${(n + a).toLocaleString('id-ID')})` : (n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '');
           })()}`}
         </button>
+
+        {/* Real-time Preview Tema 1: Ringkasan Transaksi Ini menyatu di bawah tombol Simpan */}
+        {renderUnifiedProfitAndWalletPreview()}
+        </div>
       </div>
       </>
       ) : activeTheme === 'TEMA_2' ? (
       <>
         {/* 4 TOMBOL LAYANAN */}
-        <div className="grid grid-cols-4 gap-1.5 mb-2 px-3">
+        <div className="grid grid-cols-4 gap-1.5 mb-1.5 px-3">
           {([
             { id: 'DIGITAL',   label: (customLabels['DIGITAL'] || 'TRANSFER').toUpperCase(),     icon: 'fa-paper-plane',        iconBg: '#0066ff' },
             { id: 'TARIK',     label: (customLabels['TARIK'] || 'TARIK TUNAI').toUpperCase(),  icon: 'fa-money-bill-transfer', iconBg: '#10b981' },
@@ -2379,17 +2613,17 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   else setKategori(getKategoriForSumber(sumberAplikasi));
                 }}
                 className={cn(
-                  "flex flex-col items-center justify-center py-2 px-1 rounded-xl border-2 bg-white transition-all duration-200 outline-none",
+                  "flex flex-col items-center justify-center py-2 px-1 rounded-2xl border-2 bg-white transition-all duration-200 outline-none shadow-[0_2px_8px_-3px_rgba(15,23,42,0.08)]",
                   isAct 
-                    ? "border-[#0066ff] bg-[#f0f7ff] shadow-sm scale-[1.02]" 
-                    : "border-gray-100 bg-white shadow-xs hover:border-blue-100"
+                    ? "border-[#0066ff] bg-[#f8fbff] shadow-[0_3px_10px_-3px_rgba(0,102,255,0.28)] scale-[1.01]" 
+                    : "border-white hover:border-blue-100"
                 )}
               >
                 <div 
-                  className="w-7 h-7 rounded-full flex items-center justify-center mb-1 transition-transform"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center mb-1 transition-transform"
                   style={{backgroundColor: mode.iconBg}}
                 >
-                  <i className={cn("fa-solid text-white text-[11.5px]", mode.icon)}></i>
+                  <i className={cn("fa-solid text-white text-[12px]", mode.icon)}></i>
                 </div>
                 <span className={cn("text-[8.5px] font-black uppercase tracking-tight text-center leading-tight", isAct ? "text-[#0040cc]" : "text-[#374151]")}>{mode.label}</span>
               </button>
@@ -2399,8 +2633,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* SUMBER / METODE */}
         {activeMode === 'DIGITAL' && (
-          <div className="mb-2 px-3">
-            <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).length)}, minmax(0, 1fr))` }}>
+          <div className="mb-1.5 px-3">
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).length)}, minmax(0, 1fr))` }}>
               {SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).map(src => {
                 const isSel = (sumberAplikasi === src.id) || (src.id === 'ewallet' && sumberAplikasi === 'DANA') || (src.id === 'PPOB' && sumberAplikasi === 'ORDER KUOTA') || (src.id === 'BANK_2' && sumberAplikasi === 'FLIP') || (src.id === 'PPOB_2' && sumberAplikasi === 'SINERGI PULSA');
                 // Warna icon per sumber
@@ -2421,8 +2655,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     onClick={() => handleTransferCategoryClick(src.id, false)}
                     onDoubleClick={() => handleTransferCategoryClick(src.id, true)}
                     className={cn(
-                      "relative flex flex-col items-center justify-center gap-0.5 sm:gap-1 py-1.5 px-0.5 rounded-xl border-2 transition-all duration-300 bg-white overflow-hidden min-w-0",
-                      isSel ? "border-emerald-500 shadow-[0_4px_12px_-4px_rgba(16,185,129,0.4)] scale-[1.03]" : "border-gray-100 shadow-sm hover:border-emerald-200 hover:bg-emerald-50/50"
+                      "relative flex flex-col items-center justify-center gap-0.5 sm:gap-1 py-1.5 px-0.5 rounded-2xl border-2 transition-all duration-200 bg-white overflow-hidden min-w-0 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.08)]",
+                      isSel ? "border-emerald-500 shadow-[0_3px_10px_-3px_rgba(16,185,129,0.3)] scale-[1.01]" : "border-white hover:border-emerald-200 hover:bg-emerald-50/40"
                     )}
                   >
                     {isSel && (
@@ -2432,9 +2666,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     )}
                     <div className={cn(
                       "w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-all shrink-0",
-                      isSel ? (iconColors[src.id] || "bg-emerald-500 text-white") : 'bg-gray-100 text-gray-400'
+                      isSel ? (iconColors[src.id] || "bg-emerald-500 text-white") : 'bg-slate-100 text-slate-400'
                     )}>
-                      <i className={cn("fa-solid text-[10px] sm:text-[11px]", src.icon, isSel ? "text-white" : "text-gray-500")}></i>
+                      <i className={cn("fa-solid text-[10px] sm:text-[11px]", src.icon, isSel ? "text-white" : "text-slate-500")}></i>
                     </div>
                     <span className={cn("text-[7.5px] sm:text-[8px] font-black uppercase tracking-tight text-center leading-tight truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-gray-600")}>{getChannelDisplayLabel(src.id, customLabels)}</span>
                   </button>
@@ -2491,36 +2725,47 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* SUMBER KELUAR & MASUK ROW */}
         {activeMode === 'DIGITAL' && (
-          <div className="mx-4 grid grid-cols-2 gap-2 mb-2">
+          <div className="px-3 grid grid-cols-2 gap-2 mb-2">
             {/* KOLOM 1: UANG KELUAR */}
             <div 
-              className="flex items-center gap-2 bg-white rounded-xl px-2.5 py-1.5 shadow-sm border border-red-100 cursor-pointer hover:border-red-400 hover:shadow-md transition-all"
+              className="flex items-center gap-2 bg-white rounded-full px-1.5 py-1 pr-2.5 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.1)] border border-slate-100 cursor-pointer hover:border-red-300 transition-all"
               onClick={() => setIsSumberModalOpen(true)}
             >
-              <div className="w-6 h-6 rounded-lg bg-red-500 text-white flex items-center justify-center shrink-0">
+              <div className="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center shrink-0">
                 <i className="fa-solid fa-arrow-up text-[10px]"></i>
               </div>
               <div className="flex-1 min-w-0 flex items-center justify-between gap-1">
                 <span className="text-[10px] font-black text-[#0c1f44] uppercase leading-tight truncate">
-                  {sumberAplikasi || selectedSumber || 'Pilih Keluar'}
+                  {(() => {
+                    const raw = (sumberAplikasi || selectedSumber || '').trim();
+                    if (!raw) return 'Pilih Keluar';
+                    if (raw === 'BANK' || raw === 'ewallet' || raw === 'PPOB' || raw === 'BANK_2' || raw === 'PPOB_2') {
+                      return getChannelDisplayLabel(raw, customLabels);
+                    }
+                    const sysId = resolveSystemId(raw, customLabels);
+                    if (sysId === 'BANK' || sysId === 'ewallet' || sysId === 'PPOB' || sysId === 'BANK_2' || sysId === 'PPOB_2') {
+                      return getChannelDisplayLabel(sysId, customLabels);
+                    }
+                    return raw;
+                  })()}
                 </span>
-                <i className="fa-solid fa-chevron-down text-[8px] text-red-400 shrink-0"></i>
+                <i className="fa-solid fa-chevron-down text-[8.5px] text-red-400 shrink-0"></i>
               </div>
             </div>
 
             {/* KOLOM 2: UANG MASUK */}
             <div 
-              className="flex items-center gap-2 bg-white rounded-xl px-2.5 py-1.5 shadow-sm border border-emerald-100 cursor-pointer hover:border-emerald-400 hover:shadow-md transition-all"
+              className="flex items-center gap-2 bg-white rounded-full px-1.5 py-1 pr-2.5 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.1)] border border-slate-100 cursor-pointer hover:border-emerald-300 transition-all"
               onClick={() => setIsTujuanModalOpen(true)}
             >
-              <div className="w-6 h-6 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
+              <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
                 <i className="fa-solid fa-arrow-down text-[10px]"></i>
               </div>
               <div className="flex-1 min-w-0 flex items-center justify-between gap-1">
                 <span className="text-[10px] font-black text-[#0c1f44] uppercase leading-tight truncate">
                   {tujuanMasuk || 'Pilih Masuk'}
                 </span>
-                <i className="fa-solid fa-chevron-down text-[8px] text-emerald-400 shrink-0"></i>
+                <i className="fa-solid fa-chevron-down text-[8.5px] text-emerald-500 shrink-0"></i>
               </div>
             </div>
           </div>
@@ -2528,10 +2773,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* Banner Aksesoris Tema 2 */}
         {activeMode === 'AKSESORIS' && (
-          <div className="mb-2 px-4 animate-in fade-in slide-in-from-top-2">
+          <div className="mb-2 px-3 animate-in fade-in slide-in-from-top-2">
             <div 
               onClick={() => setClassicPopupMode('AKSESORIS')}
-              className="flex items-center justify-between bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-xl px-3 py-2 cursor-pointer hover:border-purple-400 hover:shadow-sm transition-all"
+              className="flex items-center justify-between bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl px-3 py-1.5 cursor-pointer hover:border-purple-400 hover:shadow-sm transition-all"
             >
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-purple-600 text-white flex items-center justify-center shadow-xs">
@@ -2552,13 +2797,15 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           </div>
         )}
 
+        {/* KARTU UTAMA TERPADU: KETERANGAN + NOMINAL/ADMIN + MULTI PAY + SIMPAN */}
+        <div className="mx-1.5 sm:mx-2 mb-2 bg-[#eef5ff] rounded-[24px] border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-2.5 py-2.5 space-y-2">
         {/* KETERANGAN */}
-        <div className="mb-1 px-5">
-          <div className="flex justify-between items-center mb-1">
-            <div className="flex items-center gap-1.5">
-              <label className="text-[11px] font-black text-[#0c1f44]">Keterangan</label>
+        <div>
+          <div className="flex justify-between items-center mb-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <label className="text-[11.5px] font-black text-[#0c1f44] shrink-0">Keterangan</label>
               {isLainnyaActive && (
-                <span className="text-[8px] font-black text-amber-600 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded uppercase">
+                <span className="text-[8px] font-black text-amber-600 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded uppercase shrink-0">
                   Wajib Diisi
                 </span>
               )}
@@ -2569,34 +2816,34 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     const mode = getPopupMode(sumberAplikasi) || 'BANK';
                     setClassicPopupMode(mode);
                   }}
-                  className="bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded-md text-[8px] font-bold hover:bg-blue-100 transition-colors flex items-center gap-1 shadow-sm border border-blue-100"
+                  className="bg-white text-[#0066ff] px-2 py-0.5 rounded-lg text-[8.5px] font-black hover:bg-blue-50 transition-colors flex items-center gap-1 border border-blue-200/90 shadow-xs shrink-0"
                 >
-                  <i className="fa-solid fa-list text-[7px]"></i> PILIH TUJUAN
+                  <i className="fa-solid fa-list text-[7.5px]"></i> PILIH TUJUAN
                 </button>
               )}
               {activeMode === 'AKSESORIS' && (
                 <button
                   type="button"
                   onClick={() => setClassicPopupMode('AKSESORIS')}
-                  className="bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded-md text-[8px] font-black hover:bg-purple-100 transition-colors flex items-center gap-1 shadow-sm border border-purple-200"
+                  className="bg-white text-purple-700 px-2 py-0.5 rounded-lg text-[8.5px] font-black hover:bg-purple-50 transition-colors flex items-center gap-1 border border-purple-200 shadow-xs shrink-0"
                 >
-                  <i className="fa-solid fa-list text-[7px]"></i> PILIH AKSESORIS
+                  <i className="fa-solid fa-list text-[7.5px]"></i> PILIH AKSESORIS
                 </button>
               )}
             </div>
-            <label className="flex items-center gap-1 cursor-pointer bg-[#0066ff] px-1 py-0.5 rounded-md shadow-sm hover:bg-blue-700 transition-colors">
+            <label className="flex items-center gap-1 cursor-pointer bg-[#0066ff] px-2 py-0.5 rounded-md shadow-xs hover:bg-blue-700 transition-colors shrink-0">
               <input type="checkbox" checked={isKetAuto} onChange={e => setIsKetAuto(e.target.checked)} className="w-2.5 h-2.5 accent-white rounded-sm" />
-              <span className="text-[8px] font-bold text-white uppercase tracking-widest">OTOMATIS</span>
+              <span className="text-[8.5px] font-bold text-white uppercase tracking-wider">OTOMATIS</span>
             </label>
           </div>
           <div className={cn(
-            "bg-white rounded-xl border px-2 py-1.5 transition-all flex flex-col shadow-sm",
+            "bg-white rounded-xl border px-2.5 py-1.5 transition-all flex flex-col",
             isLainnyaActive && !keterangan.trim()
               ? "border-amber-400 ring-2 ring-amber-200/60 bg-amber-50/20"
-              : "border-gray-200 focus-within:ring-2 focus-within:ring-[#0066ff]"
+              : "border-slate-200/90 focus-within:ring-2 focus-within:ring-blue-100 focus-within:border-[#0066ff]"
           )}>
             {isKetAuto && autoTextPrefix && (
-              <div className="text-[10px] font-bold text-[#0066ff] mb-1 pb-1 border-b border-gray-100">
+              <div className="text-[10.5px] font-black text-[#0066ff] mb-1 pb-1 border-b border-slate-100">
                 {autoTextPrefix}
               </div>
             )}
@@ -2661,7 +2908,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => handleSelectPresetItem(p)}
-                      className="bg-[#faf5ff] hover:bg-purple-100 border border-purple-100 text-purple-700 text-[11px] font-black uppercase tracking-wide px-3 py-1.5 rounded-xl transition-all text-left shadow-sm cursor-pointer"
+                      className="bg-[#faf5ff] hover:bg-purple-100 border border-purple-100 text-purple-700 text-[10px] font-black uppercase tracking-wide px-2.5 py-1 rounded-xl transition-all text-left shadow-xs cursor-pointer"
                     >
                       {isOrderKuota
                         ? `${pKet} (Nom:${pModal / 1000}k Adm:${Math.max(0, pJual - pModal) / 1000}k)` 
@@ -2676,7 +2923,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* AKSESORIS PAY MODE */}
         {activeMode === 'AKSESORIS' && (
-          <div className="flex gap-2 mb-2 px-5 animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex gap-2 animate-in fade-in slide-in-from-top-2 duration-300">
             <button
               onClick={() => setAksesorisPayMode('TUNAI')}
               className={cn(
@@ -2705,16 +2952,19 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         )}
 
         {/* NOMINAL & ADMIN */}
-        <div className="flex gap-2 flex-nowrap mb-2 px-4">
+        <div className="flex gap-2 flex-nowrap">
           <div className="relative group flex-1 min-w-0">
-            <div className="flex justify-between items-center mb-1.5 px-1">
-              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-widest gap-1.5 whitespace-nowrap">
-                <i className="fa-solid fa-coins text-blue-500"></i>
+            <div className="flex justify-between items-center mb-1 px-0.5 gap-1">
+              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-wider gap-1 whitespace-nowrap">
+                <i className="fa-solid fa-coins text-[#0066ff]"></i>
                 Nominal
               </label>
-              {true && (
+              <div className="flex items-center gap-1 ml-auto shrink-0">
                 <label
-                  className={`flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-sm transition-colors ml-auto ${tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-[#0066ff] hover:bg-blue-700'}`}
+                  className={cn(
+                    "flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-xs transition-colors",
+                    tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-[#0066ff] hover:bg-blue-700'
+                  )}
                   onClick={e => e.stopPropagation()}
                 >
                   <input
@@ -2724,14 +2974,27 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                       e.stopPropagation();
                       setTujuanMasuk(e.target.checked ? '2X BAYAR (TUNAI & NON TUNAI)' : 'TUNAI LACI KASIR');
                     }}
-                    className="w-3 h-3 accent-white rounded-sm"
+                    className="w-2.5 h-2.5 accent-white rounded-sm"
                   />
-                  <span className="text-[9px] font-bold text-white whitespace-nowrap">2x Pay</span>
+                  <span className="text-[9px] font-bold text-white whitespace-nowrap">Multi Pay</span>
                 </label>
-              )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowMultiPayInfo(true);
+                  }}
+                  title="Apa itu Multi Pay?"
+                  aria-label="Penjelasan Multi Pay"
+                  className="w-4 h-4 rounded-full bg-slate-200 hover:bg-blue-100 text-slate-600 hover:text-[#0066ff] flex items-center justify-center text-[9px] font-black leading-none transition-colors shrink-0"
+                >
+                  !
+                </button>
+              </div>
             </div>
             <div className="relative">
-              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xs pointer-events-none">Rp</div>
+              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">Rp</div>
               <input 
                 ref={nominalRef}
                 type="text" 
@@ -2752,29 +3015,29 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     }, 10);
                   }
                 }}
-                className="w-full text-[14px] font-black h-[36px] pl-9 pr-3 rounded-xl border border-gray-200 bg-gray-50/50 focus:bg-white focus:border-yellow-400 focus:ring-4 focus:ring-yellow-50 outline-none transition-all shadow-sm"
+                className="w-full text-[15px] font-black h-[40px] pl-9 pr-3 rounded-xl border border-blue-200/80 bg-white focus:bg-white focus:border-yellow-400 focus:ring-3 focus:ring-yellow-50 outline-none transition-all tabular-nums"
               />
             </div>
           </div>
           {activeMode !== 'AKSESORIS' && (
           <div className="relative group flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1.5 px-1">
-              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-widest gap-1.5 whitespace-nowrap">
-                <i className="fa-solid fa-hand-holding-dollar text-blue-500 text-[10px]"></i>
+            <div className="flex items-center gap-1.5 mb-1 px-0.5">
+              <label className="flex items-center text-[10px] font-black text-gray-700 uppercase tracking-wider gap-1 whitespace-nowrap">
+                <i className="fa-solid fa-hand-holding-dollar text-[#0066ff] text-[10px]"></i>
                 Admin
               </label>
-              <label className={`flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-sm transition-colors ml-auto ${isAdminNonTunai ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0066ff] hover:bg-blue-700'}`}>
+              <label className={`flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded-md shadow-xs transition-colors ml-auto shrink-0 ${isAdminNonTunai ? 'bg-purple-600 hover:bg-purple-700' : 'bg-[#0066ff] hover:bg-blue-700'}`}>
                 <input
                   type="checkbox"
                   checked={isAdminNonTunai}
                   onChange={(e) => setIsAdminNonTunai(e.target.checked)}
-                  className="w-3 h-3 accent-white rounded-sm"
+                  className="w-2.5 h-2.5 accent-white rounded-sm"
                 />
                 <span className="text-[9px] font-bold text-white whitespace-nowrap">Non Tunai</span>
               </label>
             </div>
             <div className="relative">
-              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xs pointer-events-none">Rp</div>
+              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">Rp</div>
               <input 
                 ref={adminRef}
                 type="text" 
@@ -2793,21 +3056,21 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   }
                 }}
                 className={cn(
-                  "w-full text-[14px] font-black h-[36px] pl-9 pr-3 rounded-xl border outline-none transition-all shadow-sm focus:ring-4",
+                  "w-full text-[15px] font-black h-[40px] pl-9 pr-9 rounded-xl border outline-none transition-all focus:ring-3 tabular-nums",
                   (() => {
                     const m = parseInt(nominal.replace(/[^0-9]/g, '')) || 0;
                     const a = parseInt(admin.replace(/[^0-9]/g, '')) || 0;
                     if (m <= 0 || a <= 0) {
                       return isAdminNonTunai 
-                        ? "bg-purple-50/80 text-purple-700 border-purple-300 focus:border-purple-400 focus:ring-purple-100" 
-                        : "bg-gray-50/50 border-gray-200 text-gray-900 focus:bg-white focus:border-purple-400 focus:ring-purple-50";
+                        ? "bg-purple-50 text-purple-700 border-purple-300 focus:border-purple-400 focus:ring-purple-100" 
+                        : "bg-white border-blue-200/80 text-gray-900 focus:bg-white focus:border-purple-400 focus:ring-purple-50";
                     }
                     const laba = a - (activeMode === 'TARIK' ? 0 : selectedTujuanFee);
                     return laba <= 0
                       ? "bg-red-50 text-red-700 border-red-300 focus:border-red-400 focus:ring-red-100"
                       : (isAdminNonTunai
                           ? "bg-purple-50 text-purple-700 border-purple-300 focus:border-purple-400 focus:ring-purple-100"
-                          : "bg-emerald-50 text-emerald-700 border-emerald-300 focus:border-emerald-400 focus:ring-emerald-100");
+                          : "bg-emerald-50 text-emerald-800 border-emerald-300 focus:border-emerald-400 focus:ring-emerald-100");
                   })()
                 )}
               />
@@ -2819,14 +3082,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 const laba = a - (activeMode === 'TARIK' ? 0 : selectedTujuanFee);
                 if (laba > 0) {
                   return (
-                    <div className={cn("absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center shadow", isAdminNonTunai ? "bg-purple-600" : "bg-emerald-500")}>
-                      <i className="fa-solid fa-check text-white text-[10px]"></i>
+                    <div className={cn("absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center shadow-xs", isAdminNonTunai ? "bg-purple-600" : "bg-emerald-500")}>
+                      <i className="fa-solid fa-check text-white text-[9.5px]"></i>
                     </div>
                   );
                 } else {
                   return (
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-red-500 flex items-center justify-center shadow animate-pulse">
-                      <i className="fa-solid fa-xmark text-white text-[10px]"></i>
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-red-500 flex items-center justify-center shadow-xs animate-pulse">
+                      <i className="fa-solid fa-xmark text-white text-[9.5px]"></i>
                     </div>
                   );
                 }
@@ -2836,20 +3099,16 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           )}
         </div>
 
-        {/* Real-time Preview: Total Jual & Laba Bersih untuk SEMUA Kategori di Tema 2 */}
-        {renderRealtimeProfitPreview("-mt-1 mb-2 px-4 animate-in fade-in duration-200")}
-
-
-
+        {/* Input Split Multi Pay */}
         {tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)' && (
-          <div className="flex gap-2 w-full mb-3 px-5 animate-in fade-in slide-in-from-top-2">
+          <div className="flex gap-2 w-full animate-in fade-in slide-in-from-top-2">
             <div className="relative flex-1">
               <input 
                 type="text" inputMode="numeric"
                 placeholder="Tunai"
                 value={nominalCashSplit}
                 onChange={handleNominalCashChange}
-                className="w-full text-[13px] font-black h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 focus:border-emerald-500 outline-none appearance-none transition-all text-emerald-900 placeholder:text-emerald-300"
+                className="w-full text-[13px] font-black h-[36px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 focus:border-emerald-500 outline-none appearance-none transition-all text-emerald-900 placeholder:text-emerald-400 tabular-nums"
               />
             </div>
             <div className="relative flex-1">
@@ -2858,48 +3117,47 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 placeholder="Non Tunai"
                 value={nominalNonTunaiSplit}
                 onChange={handleNominalNonTunaiChange}
-                className="w-full text-[13px] font-black h-[38px] px-3 rounded-xl border border-blue-200 bg-blue-50 focus:border-[#0066ff] outline-none appearance-none transition-all text-[#0066ff] placeholder:text-blue-300"
+                className="w-full text-[13px] font-black h-[36px] px-3 rounded-xl border border-blue-200 bg-blue-50 focus:border-[#0066ff] outline-none appearance-none transition-all text-[#0066ff] placeholder:text-blue-400 tabular-nums"
               />
             </div>
           </div>
         )}
 
         {errorMsg && (
-          <div className="mb-3 mx-5 bg-red-50 border border-red-200 p-2.5 rounded-xl">
-            <p className="text-[11px] font-black text-red-600 uppercase text-center flex items-center justify-center gap-1.5">
+          <div className="bg-red-50 border border-red-200 p-2 rounded-xl">
+            <p className="text-[10.5px] font-black text-red-600 uppercase text-center flex items-center justify-center gap-1.5">
               <i className="fa-solid fa-triangle-exclamation"></i> {errorMsg}
             </p>
           </div>
         )}
 
-        <div className="px-5">
-          <button 
-            ref={btnSimpanRef}
-            onClick={onSaveInternal} 
-            disabled={isSaving || (activeMode === 'DIGITAL' && !kategori)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
-            className="group relative w-full overflow-hidden bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white text-[12px] font-black py-2 rounded-xl shadow-[0_4px_12px_-4px_rgba(79,70,229,0.5)] transition-all duration-300 hover:shadow-[0_8px_20px_-6px_rgba(79,70,229,0.6)] active:scale-[0.98] focus:ring-4 focus:ring-indigo-300 outline-none uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <div className="absolute inset-0 bg-white/20 translate-y-[-100%] group-hover:translate-y-[100%] transition-transform duration-700 ease-in-out"></div>
-            {isSaving ? (
-              <i className="fa-solid fa-circle-notch fa-spin text-lg"></i>
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center backdrop-blur-sm group-hover:scale-110 transition-transform">
-                <i className="fa-solid fa-paper-plane text-sm"></i>
-              </div>
-            )}
-            {isSaving ? 'MEMPROSES...' : `SIMPAN TRANSAKSI${(() => {
-              const n = parseInt(nominal.replace(/[^0-9]/g,'')) || 0;
-              if (activeMode === 'AKSESORIS') {
-                return n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '';
-              }
-              if (activeMode === 'TARIK' && isAdminNonTunai) {
-                return n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '';
-              }
-              const a = parseInt(admin.replace(/[^0-9]/g,'')) || 0;
-              return (n + a) > 0 ? ` (Rp ${(n + a).toLocaleString('id-ID')})` : (n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '');
-            })()}`}
-          </button>
+        <button 
+          ref={btnSimpanRef}
+          onClick={onSaveInternal} 
+          disabled={isSaving || (activeMode === 'DIGITAL' && !kategori)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
+          className="group relative w-full overflow-hidden bg-[#0066ff] hover:bg-blue-700 text-white text-[12.5px] font-black py-2.5 rounded-full shadow-[0_6px_16px_-6px_rgba(0,102,255,0.55)] transition-all duration-200 active:scale-[0.985] focus:ring-4 focus:ring-blue-200 outline-none uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <div className="absolute inset-0 bg-white/15 translate-y-[-100%] group-hover:translate-y-[100%] transition-transform duration-700 ease-in-out"></div>
+          {isSaving ? (
+            <i className="fa-solid fa-circle-notch fa-spin text-sm"></i>
+          ) : (
+            <i className="fa-solid fa-paper-plane text-[13px]"></i>
+          )}
+          {isSaving ? 'MEMPROSES...' : `SIMPAN TRANSAKSI${(() => {
+            const n = parseInt(nominal.replace(/[^0-9]/g,'')) || 0;
+            if (activeMode === 'AKSESORIS') {
+              return n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '';
+            }
+            if (activeMode === 'TARIK' && isAdminNonTunai) {
+              return n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '';
+            }
+            const a = parseInt(admin.replace(/[^0-9]/g,'')) || 0;
+            return (n + a) > 0 ? ` (Rp ${(n + a).toLocaleString('id-ID')})` : (n > 0 ? ` (Rp ${n.toLocaleString('id-ID')})` : '');
+          })()}`}
+        </button>
+        {/* Real-time Preview Tema 2: 1 kotak ringkas menyatu di dalam kartu utama */}
+        {renderUnifiedProfitAndWalletPreview()}
         </div>
       </>
       ) : (
@@ -3351,24 +3609,32 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       )}
 
       {lastTx && (
-        <div className="mt-4 bg-white border border-gray-200 rounded-[1.25rem] p-3 shadow-sm relative overflow-hidden animate-in slide-in-from-bottom-4 fade-in">
-          <div className="flex items-center justify-between mb-2">
+        <div className={cn(
+          "bg-white relative overflow-hidden animate-in slide-in-from-bottom-4 fade-in",
+          activeTheme !== 'TEMA_3'
+            ? "mx-1.5 sm:mx-2 mt-2.5 border border-slate-200/90 rounded-2xl p-2.5 px-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]"
+            : "mt-4 border border-gray-200 rounded-[1.25rem] p-3 shadow-sm"
+        )}>
+          <div className={cn("flex items-center justify-between", activeTheme !== 'TEMA_3' ? "mb-1.5" : "mb-2")}>
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-inner">
-                <i className="fa-solid fa-bolt text-[10px]"></i>
+              <div className={cn(
+                "rounded-full bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-inner",
+                activeTheme !== 'TEMA_3' ? "w-5 h-5" : "w-6 h-6"
+              )}>
+                <i className={cn("fa-solid fa-bolt", activeTheme !== 'TEMA_3' ? "text-[9px]" : "text-[10px]")}></i>
               </div>
-              <p className="text-[10px] text-black font-black uppercase tracking-tighter">TERAKHIR</p>
+              <p className="text-[10px] text-slate-800 font-black uppercase tracking-tight">TERAKHIR</p>
             </div>
             {onOpenRiwayatDetail && (
               <button 
                 onClick={() => onOpenRiwayatDetail(lastTx)}
-                className="text-[10px] text-blue-600 font-black uppercase tracking-tighter hover:underline"
+                className="text-[10px] text-[#0066ff] font-black uppercase tracking-tight hover:underline"
               >
                 Detail Riwayat <i className="fa-solid fa-chevron-right text-[8px] ml-0.5"></i>
               </button>
             )}
           </div>
-          <div className="w-full h-px bg-gray-100 mb-2"></div>
+          <div className={cn("w-full h-px bg-slate-100", activeTheme !== 'TEMA_3' ? "mb-1.5" : "mb-2")}></div>
           <div className="flex justify-between items-start">
             <div className="min-w-0 pr-2">
               {(() => {
@@ -4466,6 +4732,41 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      {showMultiPayInfo && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setShowMultiPayInfo(false)}
+        >
+          <div
+            className="w-full max-w-[300px] bg-white rounded-2xl border border-slate-100 shadow-2xl p-4 space-y-2.5 animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-blue-100 text-[#0066ff] flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-circle-info text-[14px]"></i>
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-[13.5px] font-black text-slate-900 leading-tight">Multi Pay (Bayar 2x)</h3>
+                <p className="text-[10px] font-bold text-slate-500 leading-tight">Pembayaran campuran</p>
+              </div>
+            </div>
+            <p className="text-[11.5px] font-medium text-slate-700 leading-relaxed">
+              Gunakan jika pelanggan membayar dengan <b>2 cara sekaligus</b>: sebagian <b>Tunai</b> dan sebagian <b>Transfer / Non-Tunai</b>.
+            </p>
+            <div className="bg-blue-50/80 border border-blue-100 rounded-xl px-2.5 py-2 text-[10.5px] font-bold text-blue-900 leading-snug">
+              Contoh: Total <b>Rp 500.000</b> — dibayar Tunai <b>Rp 200.000</b> dan Transfer <b>Rp 300.000</b>.
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMultiPayInfo(false)}
+              className="w-full py-2 rounded-full bg-[#0066ff] hover:bg-blue-700 text-white text-[11px] font-black uppercase tracking-wider transition-colors active:scale-[0.98]"
+            >
+              Mengerti
+            </button>
           </div>
         </div>,
         document.body

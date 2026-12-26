@@ -106,16 +106,15 @@ jobs:
           name: "ALFAZA ALPHA POS v1.7.6"
           body: |
             ### Pembaruan Aplikasi v1.7.6
-            - **Pusat Pengaturan Kasir & Biaya Admin (4 Tab Terpusat):**
-              - Kelompok **Pengaturan Kasir & Biaya Admin** di halaman Akun berisi **Harga Modal & Ket Otomatis**, **Biaya Admin Otomatis**, **Setting Fee Aplikasi**, dan **Custom Nama Aplikasi** (khusus Owner).
-              - Keempatnya terhubung ke 1 halaman pengaturan 4 tab terpusat (Kasir dapat kelola Harga Modal & Ket, Biaya Admin, dan Fee Aplikasi/Tujuan; Owner juga bisa kelola Custom Nama Tombol), tanpa menghapus tombol pensil di Form Transaksi.
-              - Pintasan **Setting Teks & Biaya Admin Otomatis** dipindahkan ke bawah header modal Kustomisasi Nama Tombol di Form Transaksi.
-            - **Tata Letak Beranda Owner, Kasir & Mode Tablet:**
-              - Kartu **Pengaturan Switch** (*Nama Toko & Nama Kasir*) yang ringkas dan jelas menggantikan posisi tombol bawah Kartu Biru Owner, sementara tombol panah **Kelola Aset** & **Rincian Laci** diletakkan rapi di bawah ikon logo masing-masing.
-              - Kartu biru Beranda saat Mode Kasir tampil lebih ringkas tanpa tombol bawah tambahan, dan header *Kategori Layanan* tampil bersih.
-              - Perbaikan responsivitas kartu **Identitas Toko** agar kolom *Nama Toko* & *Slogan Utama* terbaca lega di mode tablet.
-            - **Penyempurnaan Ringkasan Saldo Beranda & Akurasi Mode Dompet:**
-              - **Total Modal Disetor** menggantikan *Total Aset Masuk* lengkap dengan sub-teks fungsi di ke-4 nominal, serta penyelarasan **Total Aset Likuid** (ikut Dompet Owner saat Mode Dompet `ON`, Bank + Laci saat `OFF`) dan sinkronisasi **Laci Kasir**.
+            - **Pembaruan Tata Letak Form Transaksi (Tema 1 Classic & Tema 2 Utama):**
+              - Wadah isian form utama berlatar soft (`#eef5ff`, `rounded-[24px]`) membungkus **Keterangan**, **Nominal & Admin**, **Multi Pay**, tombol **Simpan Transaksi** pill biru, dan kotak **Ringkasan Transaksi Ini** tepat di bawah tombol simpan.
+              - Kotak **Ringkasan Transaksi Ini** menyatu dalam 1 wadah terpadu: menampilkan **Total Jual**, **Laba/Rugi**, kolom edit **Pot. Bank** (`-Rp`, terhubung langsung ke `selectedTujuanFee` + tombol hapus `×`), serta **Saldo & Estimasi sisa** / peringatan **Kurang**.
+              - Perubahan **`2x Pay`** → **`Multi Pay`** dilengkapi ikon info **`!`** bulat yang menampilkan popup penjelasan pembayaran campuran Tunai & Transfer/Non-Tunai.
+              - Dropdown **Uang Keluar** di Tema 2 otomatis menampilkan nama luar/display label channel (mis. Bank UOB, DANA, GoPay, Order Kuota, Flip, Sinergi Pulsa), bukan ID internal.
+              - Kartu **TERAKHIR / Detail Riwayat** dirapikan dan dipisahkan jelas dari ringkasan transaksi yang sedang diisi.
+            - **Pusat Pengaturan Kasir, Beranda & Nota 58mm:**
+              - Pengaturan Kasir 4 tab terpusat, kartu Switch Toko/Kasir di Beranda Owner, perbaikan halaman Voucher, serta cetak nota 58mm.
+              - Penyelarasan **Total Modal Disetor**, **Total Aset Likuid**, dan sinkronisasi **Laci Kasir**.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:
