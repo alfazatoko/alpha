@@ -57,6 +57,8 @@ import IsiSaldoView from './views/IsiSaldoView'
 import KasbonView from './views/KasbonView'
 import KontakView from './views/KontakView'
 import VoucherView from './views/VoucherView'
+import PaketDataView from './views/paket-data/PaketDataView'
+import { markPaketDataAbsenPendingOpen } from './views/paket-data/storage'
 import KalenderView from './views/KalenderView'
 import NotaView from './views/NotaView'
 import OtomatisView from './views/OtomatisView'
@@ -495,6 +497,11 @@ const App: React.FC = () => {
     }
     if (shiftName) {
       localStorage.setItem('alphaPro_temp_shift', shiftName)
+      if (account.role !== 'owner' && username.toLowerCase() !== 'owner') {
+        const storedId = localStorage.getItem('alphaPro_active_store_id') || 'default'
+        const safeStoreId = storedId && storedId !== 'all' ? storedId : 'default'
+        markPaketDataAbsenPendingOpen(safeStoreId, account.name, shiftName)
+      }
     }
     setIsLoggedIn(true)
     setCurrentUsername(username)
@@ -792,6 +799,7 @@ const MainApp: React.FC<MainAppProps> = ({
       'view-owner-gaji': 'owner-gaji',
       'view-owner-backup': 'owner-backup',
       'view-owner-saldo': 'owner-saldo',
+      'view-owner-paket-data': 'owner-paket-data',
       'view-input-transaksi': 'input-transaksi',
       'view-laporan-pos': 'laporan-pos'
     }
@@ -835,6 +843,7 @@ const MainApp: React.FC<MainAppProps> = ({
       'view-owner-gaji': 'owner-gaji',
       'view-owner-backup': 'owner-backup',
       'view-owner-saldo': 'owner-saldo',
+      'view-owner-paket-data': 'owner-paket-data',
       'view-input-transaksi': 'input-transaksi',
       'view-laporan-pos': 'laporan-pos'
     }
@@ -847,8 +856,8 @@ const MainApp: React.FC<MainAppProps> = ({
   const [screenSize, setScreenSize] = useState(localStorage.getItem('screen') || 'tablet')
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   
-  const [appMode, setAppMode] = useState<'BRILINK' | 'POS'>(() => {
-    return (localStorage.getItem('global_app_mode') as 'BRILINK' | 'POS') || 'BRILINK'
+  const [appMode, setAppMode] = useState<'BRILINK' | 'POS' | 'PAKET_DATA'>(() => {
+    return (localStorage.getItem('global_app_mode') as 'BRILINK' | 'POS' | 'PAKET_DATA') || 'BRILINK'
   })
 
   // Sync appMode with cashier_settings in Supabase
@@ -892,7 +901,7 @@ const MainApp: React.FC<MainAppProps> = ({
     localStorage.setItem('theme', theme)
   }, [theme])
 
-  const isOwnerView = activeView.startsWith('view-owner-') && activeView !== 'view-owner-performa'
+  const isOwnerView = activeView.startsWith('view-owner-') && activeView !== 'view-owner-performa' && activeView !== 'view-owner-paket-data'
 
   // Persist screen size to localStorage
   useEffect(() => {
@@ -4617,7 +4626,49 @@ const MainApp: React.FC<MainAppProps> = ({
 
   return (
     <div className={cn("app-container", `theme-${theme}`, screenSize !== 'auto' && screenSize)}>
-      {appMode === 'POS' ? (
+      {appMode === 'PAKET_DATA' ? (
+         <div className="absolute inset-0 overflow-y-auto overflow-x-hidden w-full max-w-full bg-slate-50 dark:bg-slate-900 flex flex-col animate-in fade-in duration-300">
+            <PaketDataView
+              active={true}
+              isPc={screenSize === 'pc'}
+              screenSize={screenSize}
+              setActiveView={(v) => {
+                setAppMode('BRILINK')
+                setActiveView(v)
+              }}
+              onResetAppMode={() => setAppMode('BRILINK')}
+              onOpenSidePanel={() => setIsSidePanelOpen(true)}
+              showToast={showToast}
+              onConfirm={handleConfirm}
+              activeStoreId={activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId}
+              storeName={storeName}
+              storeSubtext={storeSubtext}
+              storePhoto={storePhoto}
+              kasirName={account?.name}
+              kasirRole={activeRole}
+              kasirList={kasirList}
+              filterKasir={filterKasir}
+              setFilterKasir={setFilterKasir}
+              pantauStoreId={pantauStoreId}
+              setPantauStoreId={setPantauStoreId}
+              stores={stores}
+            />
+            <SidePanel 
+              isOpen={isSidePanelOpen}
+              setIsOpen={setIsSidePanelOpen}
+              theme={theme}
+              setTheme={setTheme}
+              screenSize={screenSize}
+              setScreenSize={setScreenSize}
+              appMode={appMode}
+              setAppMode={setAppMode}
+              jamAbsen={todayAbsen}
+              kasirName={account?.name}
+              storeName={storeName}
+              storeSubtext={storeSubtext}
+            />
+         </div>
+      ) : appMode === 'POS' ? (
          <div className="absolute inset-0 overflow-y-auto overflow-x-hidden w-full max-w-full bg-[#F7F7F7] dark:bg-slate-900 pb-24 flex flex-col animate-in fade-in duration-300">
             {activeView === 'view-laporan-pos' ? (
                <LaporanPosView storeId={activeStoreId} onBack={() => setActiveView('view-beranda')} />
@@ -5181,6 +5232,31 @@ const MainApp: React.FC<MainAppProps> = ({
                       targetStoreId={targetStoreId}
                     />
                   );
+                case 'view-owner-paket-data':
+                  return (
+                    <PaketDataView
+                      active={true}
+                      isPc={true}
+                      screenSize={screenSize}
+                      setActiveView={setActiveView}
+                      onResetAppMode={() => setAppMode('BRILINK')}
+                      onOpenSidePanel={() => setIsSidePanelOpen(true)}
+                      showToast={showToast}
+                      onConfirm={handleConfirm}
+                      activeStoreId={targetStoreId}
+                      storeName={storeName}
+                      storeSubtext={storeSubtext}
+                      storePhoto={storePhoto}
+                      kasirName={account.name}
+                      kasirRole={activeRole}
+                      kasirList={kasirList}
+                      filterKasir={filterKasir}
+                      setFilterKasir={setFilterKasir}
+                      pantauStoreId={pantauStoreId}
+                      setPantauStoreId={setPantauStoreId}
+                      stores={stores}
+                    />
+                  );
                 case 'view-beranda':
                 case 'view-owner-monitor':
                 case 'view-owner-laporan':
@@ -5470,6 +5546,7 @@ const MainApp: React.FC<MainAppProps> = ({
           <KasbonView active={activeView === 'view-kasbon'} setActiveView={setActiveView} kasirName={account.name} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} />
           <KontakView active={activeView === 'view-kontak'} setActiveView={setActiveView} kasirName={account.name} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} />
           <VoucherView active={activeView === 'view-stok-voucher'} isPc={false} setActiveView={setActiveView} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} kasirRole={activeRole} kasirName={account.name} googleUid={googleUid} currentUsername={username} kasirList={kasirList} externalSearchQuery={botSearchQuery} externalTab={botActiveTab} />
+          <PaketDataView active={activeView === 'view-owner-paket-data'} isPc={false} screenSize={screenSize} setActiveView={setActiveView} onResetAppMode={() => setAppMode('BRILINK')} onOpenSidePanel={() => setIsSidePanelOpen(true)} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} storeName={storeName} storeSubtext={storeSubtext} storePhoto={storePhoto} kasirName={account.name} kasirRole={activeRole} kasirList={kasirList} filterKasir={filterKasir} setFilterKasir={setFilterKasir} pantauStoreId={pantauStoreId} setPantauStoreId={setPantauStoreId} stores={stores} />
           <KalenderView active={activeView === 'view-kalender'} setActiveView={setActiveView} showToast={showToast} onConfirm={handleConfirm} />
           <NotaView active={activeView === 'view-nota'} setActiveView={setActiveView} showToast={showToast} onConfirm={handleConfirm} storeName={storeName} storeSubtext={storeSubtext} kasirName={account.name} />
           <OtomatisView 
@@ -5561,7 +5638,7 @@ const MainApp: React.FC<MainAppProps> = ({
           </div>
           )}
 
-          {activeView !== 'view-stok-voucher' && (
+          {activeView !== 'view-stok-voucher' && activeView !== 'view-owner-paket-data' && (
             <Navigation activeView={activeView} setActiveView={setActiveView} />
           )}
         </>

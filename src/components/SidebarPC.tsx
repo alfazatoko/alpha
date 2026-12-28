@@ -82,6 +82,7 @@ const SidebarPC: React.FC<SidebarPCProps> = ({
 
   const fiturTambahanItems = [
     { id: 'view-pos-kasir', label: 'POS Kasir', icon: 'fa-store' },
+    { id: 'view-owner-paket-data', label: 'Paket Data', icon: 'fa-box-open' },
     { id: 'view-nota', label: 'Nota Kasir', icon: 'fa-receipt' },
     { id: 'view-stok-voucher', label: 'Voucher & Kartu', icon: 'fa-ticket' },
     { id: 'view-kasbon', label: 'Kasbon Pelanggan', icon: 'fa-file-invoice' },

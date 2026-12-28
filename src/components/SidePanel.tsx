@@ -13,8 +13,8 @@ interface SidePanelProps {
   setTheme: (theme: string) => void
   screenSize: string
   setScreenSize: (size: string) => void
-  appMode?: 'BRILINK' | 'POS'
-  setAppMode?: (mode: 'BRILINK' | 'POS') => void
+  appMode?: 'BRILINK' | 'POS' | 'PAKET_DATA'
+  setAppMode?: (mode: 'BRILINK' | 'POS' | 'PAKET_DATA') => void
   jamAbsen?: string
   kasirName?: string
   storeName?: string
@@ -92,28 +92,48 @@ const SidePanel: React.FC<SidePanelProps> = ({
           <h4 className="text-[10px] font-black text-gray-700 mb-4 uppercase tracking-[0.2em] flex items-center gap-2">
             <i className="fa-solid fa-layer-group text-blue-500"></i> Mode Aplikasi
           </h4>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-2">
             <button 
-              onClick={() => setAppMode?.('BRILINK')} 
+              onClick={() => {
+                setAppMode?.('BRILINK')
+                setIsOpen(false)
+              }} 
               className={cn(
-                "relative flex flex-col items-center justify-center p-4 rounded-2xl border-2 transition-all shadow-sm active:scale-95",
+                "relative flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all shadow-sm active:scale-95",
                 appMode === 'BRILINK' ? "bg-blue-600 text-white border-blue-700 ring-4 ring-blue-500/30 scale-105 z-10" : "bg-white text-gray-600 border-gray-200 hover:border-blue-300 hover:text-blue-500"
               )}
             >
-              <i className="fa-solid fa-money-bill-transfer text-2xl mb-2"></i>
-              <span className="text-[10px] font-black uppercase tracking-widest leading-none">BRILINK</span>
-              {appMode === 'BRILINK' && <i className="fa-solid fa-check-circle absolute top-2 right-2 text-white text-xs shadow-sm"></i>}
+              <i className="fa-solid fa-money-bill-transfer text-lg mb-1.5"></i>
+              <span className="text-[9px] font-black uppercase tracking-wider leading-tight text-center">BRILINK</span>
+              {appMode === 'BRILINK' && <i className="fa-solid fa-check-circle absolute top-1.5 right-1.5 text-white text-[10px] shadow-sm"></i>}
             </button>
             <button 
-              onClick={() => setAppMode?.('POS')} 
+              onClick={() => {
+                setAppMode?.('POS')
+                setIsOpen(false)
+              }} 
               className={cn(
-                "relative flex flex-col items-center justify-center p-4 rounded-2xl border-2 transition-all shadow-sm active:scale-95",
+                "relative flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all shadow-sm active:scale-95",
                 appMode === 'POS' ? "bg-purple-600 text-white border-purple-700 ring-4 ring-purple-500/30 scale-105 z-10" : "bg-white text-gray-600 border-gray-200 hover:border-purple-300 hover:text-purple-500"
               )}
             >
-              <i className="fa-solid fa-cart-shopping text-2xl mb-2"></i>
-              <span className="text-[10px] font-black uppercase tracking-widest leading-none">POS KASIR</span>
-              {appMode === 'POS' && <i className="fa-solid fa-check-circle absolute top-2 right-2 text-white text-xs shadow-sm"></i>}
+              <i className="fa-solid fa-cart-shopping text-lg mb-1.5"></i>
+              <span className="text-[9px] font-black uppercase tracking-wider leading-tight text-center">POS KASIR</span>
+              {appMode === 'POS' && <i className="fa-solid fa-check-circle absolute top-1.5 right-1.5 text-white text-[10px] shadow-sm"></i>}
+            </button>
+            <button 
+              onClick={() => {
+                setAppMode?.('PAKET_DATA')
+                setIsOpen(false)
+              }} 
+              className={cn(
+                "relative flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all shadow-sm active:scale-95",
+                appMode === 'PAKET_DATA' ? "bg-sky-600 text-white border-sky-700 ring-4 ring-sky-500/30 scale-105 z-10" : "bg-white text-gray-600 border-gray-200 hover:border-sky-300 hover:text-sky-500"
+              )}
+            >
+              <i className="fa-solid fa-box-open text-lg mb-1.5"></i>
+              <span className="text-[9px] font-black uppercase tracking-wider leading-tight text-center">PAKET DATA</span>
+              {appMode === 'PAKET_DATA' && <i className="fa-solid fa-check-circle absolute top-1.5 right-1.5 text-white text-[10px] shadow-sm"></i>}
             </button>
           </div>
         </div>

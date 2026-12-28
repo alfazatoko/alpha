@@ -5409,7 +5409,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   const [analyticsRawData, setAnalyticsRawData] = useState<any[]>([])
   const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(false)
 
-  const activeOwnerSubView = props.activeView?.startsWith('view-owner-') ? props.activeView.replace('view-owner-', '') : null
+  const activeOwnerSubView = (props.activeView?.startsWith('view-owner-') && props.activeView !== 'view-owner-paket-data') ? props.activeView.replace('view-owner-', '') : null
   const isOwnerSubView = !!activeOwnerSubView
 
   useEffect(() => {
@@ -7686,12 +7686,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
       {props.kasirRole === 'owner' && !props.isPc && (() => {
         // Menu Section 1: Pengaturan Owner (HR - berlaku untuk semua toko, dengan filter toko di atas)
-        const OWNER_HR_IDS = ['view-owner-absen', 'view-owner-gaji', 'view-owner-izin', 'view-owner-catatan'];
+        const OWNER_HR_IDS = ['view-owner-absen', 'view-owner-gaji', 'view-owner-izin', 'view-owner-catatan', 'view-owner-paket-data'];
         const OWNER_HR_MENU = [
-          { id: 'view-owner-absen',   title: 'Absen',   desc: 'Kehadiran kasir',  icon: 'fa-fingerprint',    color: 'bg-teal-500' },
-          { id: 'view-owner-gaji',    title: 'Gajih',   desc: 'Data gaji kasir',  icon: 'fa-dollar-sign',    color: 'bg-green-600' },
-          { id: 'view-owner-izin',    title: 'Izin',    desc: 'Kelola izin',      icon: 'fa-calendar-day',   color: 'bg-orange-500' },
-          { id: 'view-owner-catatan', title: 'Catatan', desc: 'Catatan & belanja', icon: 'fa-clipboard-list', color: 'bg-amber-500' },
+          { id: 'view-owner-absen',      title: 'Absen',      desc: 'Kehadiran kasir',   icon: 'fa-fingerprint',    color: 'bg-teal-500' },
+          { id: 'view-owner-gaji',       title: 'Gajih',      desc: 'Data gaji kasir',   icon: 'fa-dollar-sign',    color: 'bg-green-600' },
+          { id: 'view-owner-izin',       title: 'Izin',       desc: 'Kelola izin',       icon: 'fa-calendar-day',   color: 'bg-orange-500' },
+          { id: 'view-owner-catatan',    title: 'Catatan',    desc: 'Catatan & belanja', icon: 'fa-clipboard-list', color: 'bg-amber-500' },
+          { id: 'view-owner-paket-data', title: 'Paket Data', desc: 'Stok paket data',   icon: 'fa-box-open',       color: 'bg-indigo-600' },
         ];
         // Menu Section 2: Pengaturan Toko (semua menu selain HR di atas)
         const TOKO_MENU_IDS = menuOrder.filter(id => !OWNER_HR_IDS.includes(id));
@@ -7731,18 +7732,18 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 </div>
               </div>
 
-              {/* Grid Menu Pengaturan Owner */}
-              <div className="grid grid-cols-4 gap-y-6 gap-x-2 text-center py-2">
+              {/* Grid Menu Pengaturan Owner (5 Kolom Khusus Owner) */}
+              <div className="grid grid-cols-5 gap-y-4 gap-x-1.5 text-center py-2">
                 {OWNER_HR_MENU.map((item) => (
                   <div
                     key={item.id}
                     onClick={() => props.setActiveView(item.id)}
-                    className="cursor-pointer group flex flex-col items-center"
+                    className="cursor-pointer group flex flex-col items-center min-w-0"
                   >
-                    <div className={cn("w-[50px] h-[50px] rounded-[18px] flex items-center justify-center text-white shadow-lg active:scale-90 transition-transform mb-2", item.color)}>
-                      <i className={`fa-solid ${item.icon} text-xl`}></i>
+                    <div className={cn("w-[44px] h-[44px] sm:w-[50px] sm:h-[50px] rounded-[16px] sm:rounded-[18px] flex items-center justify-center text-white shadow-lg active:scale-90 transition-transform mb-1.5", item.color)}>
+                      <i className={`fa-solid ${item.icon} text-lg sm:text-xl`}></i>
                     </div>
-                    <p className="text-[10px] font-bold text-gray-800 tracking-tight">{item.title}</p>
+                    <p className="text-[9.5px] sm:text-[10px] font-bold text-gray-800 tracking-tight leading-tight text-center">{item.title}</p>
                   </div>
                 ))}
               </div>
