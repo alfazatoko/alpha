@@ -1146,7 +1146,8 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
           {/* FILTER KASIR & TANGGAL DI DALAM HEADER BIRU */}
           <div className="flex flex-col gap-2 relative z-10">
             
-            {/* 2 KOLOM (FILTER PERTOKO & FILTER PERKASIR) */}
+            {/* 2 KOLOM (FILTER PERTOKO & FILTER PERKASIR — KHUSUS OWNER) */}
+            {props.kasirRole === 'owner' && (
             <div className="grid grid-cols-2 gap-2">
               {/* Kolom 1: Filter per Toko */}
               <div className="bg-white/15 border border-white/25 backdrop-blur-md rounded-2xl px-3 py-2 flex items-center gap-2 shadow-xs transition-all min-w-0">
@@ -1187,6 +1188,7 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                 </div>
               </div>
             </div>
+            )}
 
             {/* FILTER TANGGAL & NAVIGASI PANAH */}
             <div className="flex items-center gap-2">

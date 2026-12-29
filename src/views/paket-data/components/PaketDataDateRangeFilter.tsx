@@ -127,34 +127,34 @@ export const PaketDataDateRangeFilter: React.FC<PaketDataDateRangeFilterProps> =
 
       {showPopup && (
         <div
-          className="fixed inset-0 z-[135] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3"
+          className="fixed inset-0 z-[135] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowPopup(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-[88vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                  <Calendar className="w-3.5 h-3.5" />
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 flex items-center justify-between gap-2 text-white shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                  <Calendar className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
                     Pilih Rentang Tanggal
                   </h3>
-                  <p className="text-[9.5px] font-medium text-slate-400">
-                    Pilih cepat atau tentukan dari tanggal sampai tanggal
+                  <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
+                    Pilih cepat atau tentukan rentang tanggal
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPopup(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 aria-label="Tutup Filter Tanggal"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 

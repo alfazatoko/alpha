@@ -828,6 +828,7 @@ export interface WalletBalancesResult {
     tarikTunaiMasuk: number;
     nonTunaiMasuk: number;
     adminDalamMasuk: number;
+    qrisMasuk: number;
     pindahKeluar: number;
     biayaAdminPindah: number;
     saldoAkhir: number;
@@ -993,10 +994,13 @@ export const calculateWalletBalances = (
     kasir_id?: string;
   }> = [],
   customLabels?: Record<string, any>,
-  options?: { voucherTunai?: number }
+  options?: { voucherTunai?: number; paketDataQris?: number; posQris?: number }
 ): WalletBalancesResult => {
   const labels = customLabels || getStoredCustomLabels();
   const voucherTunai = Number(options?.voucherTunai || 0) || 0;
+  const paketDataQris = Number(options?.paketDataQris || 0) || 0;
+  const posQris = Number(options?.posQris || 0) || 0;
+  const qrisMasuk = paketDataQris + posQris;
 
   const createChannel = (id: WalletChannelKey, label: string, icon: string, hidden: boolean): WalletChannelBalance => ({
     id,
@@ -1033,11 +1037,31 @@ export const calculateWalletBalances = (
     tarikTunaiMasuk: 0,
     nonTunaiMasuk: 0,
     adminDalamMasuk: 0,
+    qrisMasuk,
     pindahKeluar: 0,
     biayaAdminPindah: 0,
     saldoAkhir: 0,
     mutations: [] as WalletMutationItem[]
   };
+
+  if (paketDataQris > 0) {
+    dompetOwner.mutations.push({
+      id: 'virtual-pd-qris',
+      timestamp: '',
+      type: 'NON_TUNAI_MASUK',
+      label: 'Penjualan Paket Data (QRIS)',
+      amount: paketDataQris
+    });
+  }
+  if (posQris > 0) {
+    dompetOwner.mutations.push({
+      id: 'virtual-pos-qris',
+      timestamp: '',
+      type: 'NON_TUNAI_MASUK',
+      label: 'Penjualan POS Kasir (QRIS)',
+      amount: posQris
+    });
+  }
 
   const laciKasir = {
     modalTunaiMasuk: 0,
@@ -1304,7 +1328,8 @@ export const calculateWalletBalances = (
   dompetOwner.saldoAkhir =
     dompetOwner.tarikTunaiMasuk +
     dompetOwner.nonTunaiMasuk +
-    dompetOwner.adminDalamMasuk -
+    dompetOwner.adminDalamMasuk +
+    dompetOwner.qrisMasuk -
     dompetOwner.pindahKeluar -
     dompetOwner.biayaAdminPindah;
 

@@ -7,10 +7,10 @@ import {
   BellRing,
   Calendar,
   ChevronRight,
-  ClipboardCheck,
   Clock,
   Flame,
   Layers,
+  Lock,
   Moon,
   Package,
   QrCode,
@@ -41,6 +41,9 @@ interface PaketDataBerandaTabProps {
   qrisSales: PaketDataQrisSale[];
   afterClosingSales: PaketDataAfterClosingSale[];
   activeShift?: PaketDataActiveShift | null;
+  isCashierMode?: boolean;
+  actorName?: string;
+  loginShiftName?: string;
   kasirList?: Record<string, { name?: string; role?: string }>;
   selectedCashier?: string;
   onSelectCashier?: (name: string) => void;
@@ -54,7 +57,7 @@ interface PaketDataBerandaTabProps {
   onOpenQuickSusulan?: () => void;
   onNavigateTab: (
     tab: 'produk' | 'stok' | 'riwayat' | 'laporan' | 'notifikasi',
-    stokModal?: 'awal' | 'tambah' | 'akhir'
+    stokModal?: 'awal' | 'buka' | 'tambah' | 'akhir'
   ) => void;
 }
 
@@ -89,6 +92,9 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
   qrisSales,
   afterClosingSales,
   activeShift = null,
+  isCashierMode = false,
+  actorName = '',
+  loginShiftName = '',
   kasirList = {},
   selectedCashier: propSelectedCashier,
   onSelectCashier,
@@ -486,17 +492,21 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
               <div className="min-w-0">
                 <span className="inline-block px-2 py-0.5 rounded-full bg-white/20 text-[9px] font-black uppercase tracking-wider mb-1">
                   {pendingAbsen
-                    ? `Absen Baru (${pendingAbsen.shiftName})`
-                    : isShiftClosed
-                      ? 'Shift Sebelumnya Tutup'
-                      : 'Siap Operasional'}
+                    ? `Absen ${loginShiftName || pendingAbsen.shiftName}`
+                    : isCashierMode && loginShiftName
+                      ? `${loginShiftName} • ${actorName || 'Kasir'}`
+                      : isShiftClosed
+                        ? 'Shift Sebelumnya Tutup'
+                        : 'Siap Operasional'}
                 </span>
                 <h3 className="text-sm sm:text-base font-black text-white leading-tight">
                   {pendingAbsen
-                    ? `Halo ${pendingAbsen.cashierName}, Wajib Buka Toko Dulu`
-                    : isShiftClosed
-                      ? 'Toko Sudah Closing • Buka Shift Baru'
-                      : 'Toko Belum Dibuka'}
+                    ? `Halo ${isCashierMode && actorName ? actorName : pendingAbsen.cashierName}, Wajib Buka Toko Dulu`
+                    : isCashierMode && actorName
+                      ? `Halo ${actorName}, Buka Toko Sekarang`
+                      : isShiftClosed
+                        ? 'Toko Sudah Closing • Buka Shift Baru'
+                        : 'Toko Belum Dibuka'}
                 </h3>
                 <p className="text-[10.5px] font-medium text-emerald-50/90 mt-0.5 tabular-nums">
                   {activeProducts.length} produk aktif • {assetStats.totalPhysicalPcs} pcs stok siap dicek
@@ -508,7 +518,7 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
           <div className={cn('grid gap-2', allowPascaClosing ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1')}>
             <button
               type="button"
-              onClick={() => onNavigateTab('stok', 'awal')}
+              onClick={() => onNavigateTab('stok', 'buka')}
               className="py-2.5 px-3.5 rounded-xl bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-[0.99] transition-all"
             >
               <Unlock className="w-4 h-4 shrink-0" />
@@ -535,10 +545,10 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                {activeShift?.shiftName}
+                {isCashierMode && loginShiftName ? loginShiftName : activeShift?.shiftName}
               </p>
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-black shrink-0">
-                {activeShift?.openedBy}
+                {isCashierMode && actorName ? actorName : activeShift?.openedBy}
               </span>
             </div>
             {selectedCashier !== 'Semua' && (
@@ -548,7 +558,7 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
             )}
           </div>
 
-          {/* 3 Tombol Aksi Cepat Gaya Kolom Ikon Beranda Owner (Jual Cepat, Tambah Stok, Stok Akhir) */}
+          {/* 3 Tombol Aksi Cepat Gaya Kolom Ikon Beranda Owner (Jual Cepat, Tambah Stok, TUTUP TOKO) */}
           <div className="grid grid-cols-3 gap-2 text-center pt-1 pb-0.5">
             <button
               type="button"
@@ -582,13 +592,13 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
               className="group flex flex-col items-center justify-start cursor-pointer min-w-0 focus:outline-none"
             >
               <div className="relative w-[46px] h-[46px] sm:w-[52px] sm:h-[52px] rounded-[16px] sm:rounded-[18px] bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30 flex items-center justify-center group-active:scale-90 transition-transform mb-1.5">
-                <ClipboardCheck className="w-5 h-5" />
+                <Lock className="w-5 h-5" />
                 <span className="absolute -top-1.5 -right-2 px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-[8.5px] font-black text-indigo-700 dark:text-indigo-300 shadow-xs tabular-nums leading-none">
                   {filledEndStockCount}/{activeProducts.length}
                 </span>
               </div>
-              <p className="text-[10px] sm:text-[11px] font-bold text-slate-800 dark:text-slate-100 tracking-tight leading-tight text-center">
-                Stok Akhir
+              <p className="text-[10px] sm:text-[11px] font-black text-slate-800 dark:text-slate-100 tracking-tight leading-tight text-center uppercase">
+                TUTUP TOKO
               </p>
             </button>
           </div>
@@ -1041,23 +1051,23 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
       {/* MODAL RINGKASAN PENJUALAN QRIS SAJA (+ FILTER KASIR) */}
       {showQrisSummaryModal && (
         <div
-          className="fixed inset-0 z-[125] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3"
+          className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowQrisSummaryModal(false)}
         >
           <div
-            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+            className="w-full max-w-md h-[90vh] max-h-[90vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl flex flex-col shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+            <div className="bg-gradient-to-r from-sky-600 to-indigo-700 px-4 py-3.5 flex items-center justify-between gap-2 text-white shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
                   <QrCode className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
                     Ringkasan Penjualan QRIS Saja
                   </h3>
-                  <p className="text-[10px] font-semibold text-slate-500 truncate">
+                  <p className="text-[10px] font-bold text-sky-100 mt-0.5 truncate">
                     Kasir: {selectedCashier} • {todayQrisDetail.totalQty} pcs • {formatRupiah(todayQrisDetail.totalAmount).replace(',00', '')}
                   </p>
                 </div>
@@ -1065,7 +1075,7 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowQrisSummaryModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1162,19 +1172,25 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
 
       {/* Modal Rincian Aset & Stok Fisik */}
       {showAssetDetailModal && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md max-h-[82vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">Rincian Aset &amp; Stok Fisik</h3>
-                <p className="text-[10px] font-semibold text-slate-500">
+        <div
+          className="fixed inset-0 z-[120] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
+          onClick={() => setShowAssetDetailModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md h-[90vh] max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+          >
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 flex items-center justify-between gap-2 text-white shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">Rincian Aset &amp; Stok Fisik</h3>
+                <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
                   Total {assetStats.totalPhysicalPcs} pcs • Valuasi {formatRupiah(assetStats.totalAssetRupiah).replace(',00', '')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAssetDetailModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1213,19 +1229,25 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
 
       {/* Modal Rincian Voucher Terjual Hari Ini */}
       {showSoldDetailModal && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md max-h-[82vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">Rincian Terjual Hari Ini</h3>
-                <p className="text-[10px] font-semibold text-slate-500">
+        <div
+          className="fixed inset-0 z-[120] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
+          onClick={() => setShowSoldDetailModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md h-[90vh] max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+          >
+            <div className="bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-3.5 flex items-center justify-between gap-2 text-white shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">Rincian Terjual Hari Ini</h3>
+                <p className="text-[10px] font-bold text-emerald-100 mt-0.5 truncate">
                   Kasir: {selectedCashier} • {todayStats.totalSoldPcs} pcs • Omset {formatRupiah(todayStats.totalOmset).replace(',00', '')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSoldDetailModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1264,26 +1286,23 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
       {/* Modal Rincian Produk Mau Habis */}
       {showLowStockDetailModal && (
         <div
-          className="fixed inset-0 z-[125] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-3"
+          className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowLowStockDetailModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={cn(
-              'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden',
-              useWideModal ? 'max-w-2xl' : 'max-w-md'
-            )}
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md h-[90vh] max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+            <div className="bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-3.5 flex items-center justify-between gap-2 text-white shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase truncate">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
                     Rincian Produk Mau Habis
                   </h3>
-                  <p className="text-[10px] font-semibold text-slate-500 truncate">
+                  <p className="text-[10px] font-bold text-amber-100 mt-0.5 truncate">
                     {lowStockProducts.length} produk perlu segera direstok
                   </p>
                 </div>
@@ -1291,7 +1310,7 @@ export const PaketDataBerandaTab: React.FC<PaketDataBerandaTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowLowStockDetailModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 aria-label="Tutup Rincian Produk Mau Habis"
               >
                 <X className="w-4 h-4" />

@@ -50,10 +50,11 @@ interface TransactionFormProps {
   onOpenTeksOtomatis?: () => void
   walletMode?: boolean
   walletBalances?: Record<string, number>
+  onOpenWalletModal?: () => void
 }
 
 const TransactionForm: React.FC<TransactionFormProps> = ({
-  onSave, isSaving, presets = [], onOpenVoucherJualCepat, activeStoreId, adminRules, initialMode, onModeChange, hideModeTabs, hideHeader, lastTx, onOpenRiwayatDetail, isOwner, onOpenTeksOtomatis, walletMode = false, walletBalances
+  onSave, isSaving, presets = [], onOpenVoucherJualCepat, activeStoreId, adminRules, initialMode, onModeChange, hideModeTabs, hideHeader, lastTx, onOpenRiwayatDetail, isOwner, onOpenTeksOtomatis, walletMode = false, walletBalances, onOpenWalletModal
 }) => {
   const userRole = isOwner !== undefined 
     ? (isOwner ? 'owner' : 'kasir') 
@@ -1887,14 +1888,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       </div>
       
       {/* HEADER ACTION BUTTONS */}
-      <div className={cn("flex items-center mb-3 px-3", hideHeader ? "justify-end" : "justify-between")}>
+      <div className={cn("flex items-center gap-1.5 sm:gap-2 mb-3 px-2.5 sm:px-3", hideHeader ? "justify-end" : "justify-between")}>
         {!hideHeader && (
-          <div className="flex flex-col">
-            <h2 className="text-[22px] font-black text-[#1a1a1a] leading-none tracking-tight">Form Transaksi</h2>
-            <p className="text-[12px] font-bold text-[#666666] leading-tight mt-0.5">Kategori Layanan</p>
+          <div className="flex flex-col min-w-0 flex-1">
+            <h2 className="text-[16px] sm:text-[21px] font-black text-[#1a1a1a] leading-none tracking-tight truncate">Form Transaksi</h2>
+            <p className="text-[10px] sm:text-[12px] font-bold text-[#666666] leading-tight mt-0.5 truncate">Kategori Layanan</p>
           </div>
         )}
-        <div className="flex items-center gap-1.5 p-1 bg-white border border-gray-200 rounded-full shadow-sm">
+        <div className="flex items-start gap-1 sm:gap-1.5 px-1.5 py-1 bg-white border border-gray-200 rounded-2xl shadow-sm shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1905,29 +1906,48 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 onOpenTeksOtomatis?.();
               }
             }}
-            className="w-8 h-8 rounded-full bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shadow-sm hover:scale-105 transition-all active:scale-95"
+            className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
             title={isActualOwner ? "Kustomisasi Nama Tombol & Teks Otomatis" : "Setting Keterangan Otomatis"}
           >
-            <i className="fa-solid fa-pencil text-[13px]"></i>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shadow-sm">
+              <i className="fa-solid fa-pencil text-[11px] sm:text-[13px]"></i>
+            </span>
+            <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+              {isActualOwner ? 'Edit' : 'Teks'}
+            </span>
           </button>
 
           <button
+            type="button"
             onClick={() => { setShowCalc(v => !v); setIsThemeMenuOpen(false); }}
-            className="w-8 h-8 rounded-full bg-[#0066ff] text-white flex items-center justify-center shadow-sm hover:bg-blue-700 transition-all"
+            className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+            title="Kalkulator"
           >
-            <i className="fa-solid fa-calculator text-[14px]"></i>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
+              <i className="fa-solid fa-calculator text-[12px] sm:text-[13px]"></i>
+            </span>
+            <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+              Hitung
+            </span>
           </button>
 
           <div className="relative z-50">
             <button 
+              type="button"
               onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-              className="w-8 h-8 rounded-full bg-[#0066ff] text-white flex items-center justify-center shadow-sm hover:scale-105 transition-all"
+              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+              title="Pilih Tema"
             >
-              <i className="fa-solid fa-palette text-[14px]"></i>
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-palette text-[12px] sm:text-[13px]"></i>
+              </span>
+              <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+                Tema
+              </span>
             </button>
           
             {isThemeMenuOpen && (
-              <div className="absolute right-0 top-10 w-40 bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.1)] border border-gray-100 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="absolute right-0 top-11 w-40 bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.1)] border border-gray-100 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                 <p className="px-3 pb-1.5 text-[9px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 mb-1">Pilih Tema</p>
                 <button onClick={() => { setActiveTheme('TEMA_1'); setIsThemeMenuOpen(false); }} className={cn("w-full text-left px-3 py-2 text-[11px] font-bold transition-colors", activeTheme === 'TEMA_1' ? "text-blue-600 bg-blue-50" : "text-slate-700 hover:bg-blue-50 hover:text-blue-600")}>Tema 1 (Classic)</button>
                 <button onClick={() => { setActiveTheme('TEMA_2'); setIsThemeMenuOpen(false); }} className={cn("w-full text-left px-3 py-2 text-[11px] font-bold transition-colors", activeTheme === 'TEMA_2' ? "text-blue-600 bg-blue-50" : "text-slate-700 hover:bg-blue-50 hover:text-blue-600")}>Tema 2 (Utama)</button>
@@ -1935,6 +1955,25 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
               </div>
             )}
           </div>
+
+          {onOpenWalletModal && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsThemeMenuOpen(false);
+                onOpenWalletModal();
+              }}
+              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+              title={walletMode ? "Rincian Dompet Aset Bank (+ Tambah / Pindah Saldo)" : "Buka Pengaturan Isi Saldo"}
+            >
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-wallet text-[12px] sm:text-[13px]"></i>
+              </span>
+              <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+                Dompet
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -2002,7 +2041,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           { id: 'DIGITAL', label: customLabels['DIGITAL'] || 'Transfer', icon: 'fa-paper-plane', key: 'Q', ref: btnDigitalRef, active: 'from-blue-500 to-blue-700 shadow-blue-500/40', ic: 'text-blue-500', hov: 'hover:bg-blue-50 hover:border-blue-200' },
           { id: 'TARIK', label: customLabels['TARIK'] || 'Tarik Tunai', icon: 'fa-money-bill-transfer', key: 'W', ref: btnTarikRef, active: 'from-red-500 to-red-700 shadow-red-500/40', ic: 'text-red-500', hov: 'hover:bg-red-50 hover:border-red-200' },
           { id: 'AKSESORIS', label: customLabels['AKSESORIS'] || 'Aksesoris', icon: 'fa-headset', key: 'E', ref: btnAksesorisRef, active: 'from-emerald-500 to-emerald-700 shadow-emerald-500/40', ic: 'text-emerald-500', hov: 'hover:bg-emerald-50 hover:border-emerald-200' },
-          { id: 'VOUCHER', label: customLabels['VOUCHER'] || 'Voucher', icon: 'fa-ticket', key: 'R', ref: btnVoucherRef, active: 'from-orange-500 to-orange-700 shadow-orange-500/40', ic: 'text-orange-500', hov: 'hover:bg-orange-50 hover:border-orange-200' },
+          { id: 'VOUCHER', label: (customLabels['VOUCHER'] && customLabels['VOUCHER'].toLowerCase() !== 'voucher' ? customLabels['VOUCHER'] : 'Paket Data'), icon: 'fa-box-open', key: 'R', ref: btnVoucherRef, active: 'from-orange-500 to-orange-700 shadow-orange-500/40', ic: 'text-orange-500', hov: 'hover:bg-orange-50 hover:border-orange-200' },
         ] as const).map((mode) => {
           const isAct = activeMode === mode.id
           return (
@@ -2590,7 +2629,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             { id: 'DIGITAL',   label: (customLabels['DIGITAL'] || 'TRANSFER').toUpperCase(),     icon: 'fa-paper-plane',        iconBg: '#0066ff' },
             { id: 'TARIK',     label: (customLabels['TARIK'] || 'TARIK TUNAI').toUpperCase(),  icon: 'fa-money-bill-transfer', iconBg: '#10b981' },
             { id: 'AKSESORIS', label: (customLabels['AKSESORIS'] || 'AKSESORIS').toUpperCase(),    icon: 'fa-headset',             iconBg: '#7c3aed' },
-            { id: 'VOUCHER',   label: (customLabels['VOUCHER'] || 'VOUCHER').toUpperCase(),       icon: 'fa-ticket',              iconBg: '#f97316' },
+            { id: 'VOUCHER',   label: (customLabels['VOUCHER'] && customLabels['VOUCHER'].toLowerCase() !== 'voucher' ? customLabels['VOUCHER'] : 'PAKET DATA').toUpperCase(), icon: 'fa-box-open', iconBg: '#f97316' },
           ] as const).map((mode) => {
             const isAct = activeMode === mode.id;
             return (
@@ -3191,7 +3230,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   activeMode === 'TARIK' && selectedSumber ? `TARIK TUNAI - ${selectedSumber}` : 
                   activeMode === 'TARIK' ? 'TARIK TUNAI' :
                   activeMode === 'AKSESORIS' ? 'AKSESORIS' : 
-                  activeMode === 'VOUCHER' ? 'JUAL VOUCHER' : 'PILIH LAYANAN'}
+                  activeMode === 'VOUCHER' ? 'JUAL PAKET DATA (QRIS)' : 'PILIH LAYANAN'}
                </span>
              </div>
            </div>
@@ -3824,7 +3863,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     { id: 'DIGITAL', label: (customLabels['DIGITAL'] || 'TRANSFER').toUpperCase(), subtext: 'Transfer, Ewallet dan PPOB', icon: 'fa-paper-plane', color: 'text-blue-500', bg: 'bg-blue-50' },
                     { id: 'TARIK', label: (customLabels['TARIK'] || 'TARIK TUNAI').toUpperCase(), subtext: '', icon: 'fa-money-bill-transfer', color: 'text-red-500', bg: 'bg-red-50' },
                     { id: 'AKSESORIS', label: (customLabels['AKSESORIS'] || 'AKSESORIS').toUpperCase(), subtext: '', icon: 'fa-headset', color: 'text-emerald-500', bg: 'bg-emerald-50' },
-                    { id: 'VOUCHER', label: (customLabels['VOUCHER'] || 'VOUCHER').toUpperCase(), subtext: '', icon: 'fa-ticket', color: 'text-orange-500', bg: 'bg-orange-50' },
+                    { id: 'VOUCHER', label: (customLabels['VOUCHER'] && customLabels['VOUCHER'].toLowerCase() !== 'voucher' ? customLabels['VOUCHER'] : 'PAKET DATA').toUpperCase(), subtext: 'Jual Cepat QRIS Paket Data', icon: 'fa-box-open', color: 'text-orange-500', bg: 'bg-orange-50' },
                   ].map(m => {
                     const isSelected = activeMode === m.id;
                     return (
@@ -4509,12 +4548,12 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Voucher (Default: Voucher)</label>
+                    <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Paket Data (Default: Paket Data)</label>
                     <input
                       type="text"
                       value={tempLabels['VOUCHER'] ?? ''}
                       onChange={(e) => setTempLabels(prev => ({ ...prev, 'VOUCHER': e.target.value }))}
-                      placeholder="Voucher"
+                      placeholder="Paket Data"
                       className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-blue-500 outline-none"
                     />
                   </div>

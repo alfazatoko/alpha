@@ -1,24 +1,29 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowRight,
   Banknote,
+  Box,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Clock,
   Database,
+  History,
   Lock,
   Minus,
   Moon,
+  Package,
   Pencil,
   Play,
   Plus,
   QrCode,
   Search,
   ShieldCheck,
+  Sparkles,
+  Store,
   Trash2,
   Unlock,
   X,
@@ -42,14 +47,16 @@ import type {
   PaketDataPendingAbsen,
   PaketDataProduct,
   PaketDataQrisSale,
+  PaketDataStockEntry,
 } from '../types';
 
 interface PaketDataStokTabProps {
   isPc?: boolean;
   isWideLayout?: boolean;
-  requestedModal?: 'awal' | 'tambah' | 'akhir' | null;
+  requestedModal?: 'awal' | 'buka' | 'tambah' | 'akhir' | null;
   onClearRequestedModal?: () => void;
   products: PaketDataProduct[];
+  stockEntries?: PaketDataStockEntry[];
   activeShift: PaketDataActiveShift | null;
   qrisSales: PaketDataQrisSale[];
   closings: PaketDataClosingRecord[];
@@ -58,6 +65,10 @@ interface PaketDataStokTabProps {
   pendingShift2Qris?: PaketDataQrisSale[];
   kasirList?: Record<string, { name?: string; role?: string }>;
   actorName: string;
+  isCashierMode?: boolean;
+  loginShiftNumber?: 1 | 2 | 3;
+  loginShiftName?: string;
+  onNavigateToRiwayat?: () => void;
   onOpenShift: (
     shiftName: string,
     shiftNumber: number,
@@ -116,6 +127,7 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
   requestedModal = null,
   onClearRequestedModal,
   products,
+  stockEntries = [],
   activeShift,
   qrisSales,
   closings,
@@ -124,6 +136,10 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
   pendingShift2Qris = [],
   kasirList = {},
   actorName,
+  isCashierMode = false,
+  loginShiftNumber = 1,
+  loginShiftName = 'Shift 1 (Pagi)',
+  onNavigateToRiwayat,
   onOpenShift,
   onUpdateFinalInput,
   onAddStockEntry,
@@ -140,6 +156,20 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
   const isShiftOpen = Boolean(activeShift && activeShift.status === 'OPEN');
   const isShiftClosed = Boolean(activeShift && activeShift.status === 'CLOSED');
   const latestClosing = closings[0] || null;
+  const [storeAnimPhase, setStoreAnimPhase] = useState<'opening-app' | 'opened-celebrate' | null>(null);
+  const [activityTab, setActivityTab] = useState<'restok' | 'qris'>('restok');
+  const animTimerRef = useRef<number | null>(null);
+
+  const todayStockEntries = useMemo(
+    () => stockEntries.filter(e => e.date === todayStr),
+    [stockEntries, todayStr]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (animTimerRef.current) window.clearTimeout(animTimerRef.current);
+    };
+  }, []);
 
   // Modal utama KELOLA STOK
   const [activeModal, setActiveModal] = useState<KelolaModalType>(null);
@@ -147,11 +177,12 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
   const [modalOperatorFilter, setModalOperatorFilter] = useState<string>('Semua');
   const [modalCategoryFilter, setModalCategoryFilter] = useState<'Semua' | PaketDataCategory>('Semua');
 
-  // State khusus Popup 1: Atur Stok Awal + Kunci Stok & Buka Toko
+  // State khusus Popup 1: Atur Stok Awal + Detail Per Produk + Kunci Stok & Buka Toko
+  const [selectedInitialProductId, setSelectedInitialProductId] = useState<string | null>(null);
   const [initialDraftStocks, setInitialDraftStocks] = useState<Record<string, number>>({});
   const [initialAdjustReason, setInitialAdjustReason] = useState('');
   const [showConfirmOpenShift, setShowConfirmOpenShift] = useState(false);
-  const [openShiftNum, setOpenShiftNum] = useState<1 | 2>(1);
+  const [openShiftNum, setOpenShiftNum] = useState<1 | 2 | 3>(loginShiftNumber || 1);
   const [openCashierName, setOpenCashierName] = useState(actorName || 'Owner');
 
   // State khusus Popup 2: Tambah Stok Baru
@@ -339,6 +370,45 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
     }));
   }, [filteredModalRows]);
 
+  // Detail produk di dalam Popup 1 (Atur Stok Awal) + navigasi kiri/kanan + keyboard PC
+  const selectedInitialIndex = useMemo(() => {
+    if (!selectedInitialProductId) return -1;
+    return filteredModalRows.findIndex(r => r.product.id === selectedInitialProductId);
+  }, [filteredModalRows, selectedInitialProductId]);
+
+  const selectedInitialRow = selectedInitialIndex >= 0 ? filteredModalRows[selectedInitialIndex] : null;
+
+  const navigateInitialDetail = (dir: -1 | 1) => {
+    if (selectedInitialIndex < 0 || filteredModalRows.length === 0) return;
+    const nextIdx = selectedInitialIndex + dir;
+    if (nextIdx >= 0 && nextIdx < filteredModalRows.length) {
+      setSelectedInitialProductId(filteredModalRows[nextIdx].product.id);
+    }
+  };
+
+  useEffect(() => {
+    if (activeModal !== 'awal' || !selectedInitialProductId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        navigateInitialDetail(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        navigateInitialDetail(1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedInitialProductId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeModal, selectedInitialProductId, selectedInitialIndex, filteredModalRows]);
+
   // Detail produk di dalam Popup 3 (Atur Stok Akhir) + navigasi kiri/kanan + keyboard PC
   const selectedEndIndex = useMemo(() => {
     if (!selectedEndProductId) return -1;
@@ -425,19 +495,24 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
           ? (activeShift.initialStocks[p.id] ?? p.currentStock)
           : Math.max(0, Number(p.currentStock) || 0);
       });
+      setSelectedInitialProductId(null);
       setInitialDraftStocks(draft);
       setInitialAdjustReason('');
       setShowConfirmOpenShift(false);
       setOpenShiftNum(
-        pendingAbsen
-          ? /2|siang|sore|malam/i.test(pendingAbsen.shiftName)
-            ? 2
-            : 1
-          : activeShift?.shiftNumber === 1 && activeShift?.date === todayStr
-            ? 2
-            : 1
+        isCashierMode
+          ? (loginShiftNumber || 1)
+          : pendingAbsen
+            ? (/malam|3/i.test(pendingAbsen.shiftName) ? 3 : /2|siang|sore/i.test(pendingAbsen.shiftName) ? 2 : 1)
+            : activeShift?.shiftNumber === 1 && activeShift?.date === todayStr
+              ? 2
+              : (loginShiftNumber || 1)
       );
-      setOpenCashierName(pendingAbsen?.cashierName || actorName || cashierOptions[0] || 'Owner');
+      setOpenCashierName(
+        isCashierMode
+          ? (actorName || 'Kasir')
+          : (pendingAbsen?.cashierName || actorName || cashierOptions[0] || 'Owner')
+      );
     } else if (type === 'tambah') {
       if (!isShiftOpen) {
         showToast?.('Shift belum dibuka. Buka toko dulu lewat Atur Stok Awal.');
@@ -464,9 +539,26 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
     setActiveModal(type);
   };
 
+  const triggerBukaTokoAnimation = () => {
+    if (isShiftOpen) {
+      openModalWithReset('awal');
+      return;
+    }
+    if (animTimerRef.current) window.clearTimeout(animTimerRef.current);
+    setStoreAnimPhase('opening-app');
+    animTimerRef.current = window.setTimeout(() => {
+      setStoreAnimPhase(null);
+      openModalWithReset('awal');
+    }, 1150);
+  };
+
   useEffect(() => {
     if (!requestedModal) return;
-    openModalWithReset(requestedModal);
+    if (requestedModal === 'buka') {
+      triggerBukaTokoAnimation();
+    } else {
+      openModalWithReset(requestedModal);
+    }
     onClearRequestedModal?.();
   }, [requestedModal]);
 
@@ -476,16 +568,30 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
       showToast?.('Karena ada selisih stok awal, mohon isi alasan penyesuaian.');
       return;
     }
-    const shiftName = openShiftNum === 1 ? 'Shift 1 (Pagi)' : 'Shift 2 (Sore/Malam)';
+    const effectiveShiftNum = isCashierMode ? (loginShiftNumber || openShiftNum) : openShiftNum;
+    const effectiveShiftName =
+      isCashierMode && loginShiftName
+        ? loginShiftName
+        : effectiveShiftNum === 1
+          ? 'Shift 1 (Pagi)'
+          : effectiveShiftNum === 2
+            ? 'Shift 2 (Siang)'
+            : 'Shift 3 (Malam)';
+    const effectiveCashier = isCashierMode ? (actorName || openCashierName) : openCashierName;
     onOpenShift(
-      shiftName,
-      openShiftNum,
-      openCashierName,
+      effectiveShiftName,
+      effectiveShiftNum,
+      effectiveCashier,
       initialStats.changedCount > 0 ? initialDraftStocks : undefined,
       initialAdjustReason
     );
     setShowConfirmOpenShift(false);
     setActiveModal(null);
+    if (animTimerRef.current) window.clearTimeout(animTimerRef.current);
+    setStoreAnimPhase('opened-celebrate');
+    animTimerRef.current = window.setTimeout(() => {
+      setStoreAnimPhase(null);
+    }, 1250);
   };
 
   const handleSubmitRestok = (e: React.FormEvent) => {
@@ -530,7 +636,7 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
     }
     const physical = Math.max(0, parseInt(closingCashPhysical.replace(/[^0-9]/g, ''), 10) || 0);
     onCompleteClosing({
-      cashierFromName: activeShift.openedBy,
+      cashierFromName: isCashierMode ? (actorName || activeShift.openedBy) : activeShift.openedBy,
       cashierToName: closingCashierTo,
       cashPhysical: physical,
       note: closingNote.trim(),
@@ -665,377 +771,426 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
         </div>
       )}
 
-      {/* BAR STATUS SHIFT RINGKAS (TANPA 3 TOMBOL LAMA YANG MENUMPUK) */}
-      <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-xs space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={cn(
-                'w-9 h-9 rounded-xl flex items-center justify-center shrink-0',
-                isShiftOpen
-                  ? 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-300'
-                  : isShiftClosed
-                    ? 'bg-amber-50 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300'
-                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500'
-              )}
-            >
-              {isShiftOpen ? <Clock className="w-4 h-4" /> : isShiftClosed ? <Lock className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
+      {/* RINGKASAN CLOSING TERAKHIR + JUAL SUSULAN (KHUSUS SAAT STATUS SUDAH CLOSING & TIDAK PENDING ABSEN) */}
+      {isShiftClosed && latestClosing && (
+        <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
                 <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">
-                  {isShiftOpen
-                    ? `${activeShift?.shiftName} Aktif`
-                    : isShiftClosed
-                      ? 'Status: SUDAH CLOSING'
-                      : 'Toko Belum Dibuka'}
-                </p>
-                <span
-                  className={cn(
-                    'text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full',
-                    isShiftOpen
-                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-                      : isShiftClosed
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
-                  )}
-                >
-                  Stok Per Toko
-                </span>
-              </div>
-              <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                {isShiftOpen
-                  ? `Penjaga: ${activeShift?.openedBy} • Tanggal ${activeShift?.date}`
-                  : isShiftClosed && latestClosing
-                    ? `Ditutup oleh ${latestClosing.cashierFromName} → ${latestClosing.cashierToName} (${latestClosing.date})`
-                    : 'Klik tombol Atur Stok Awal di bawah untuk cek stok kemarin & buka toko.'}
-              </p>
-            </div>
-          </div>
-
-          {isShiftClosed && !pendingAbsen && (
-            <button
-              type="button"
-              onClick={() => {
-                const firstAvail = activeProducts.find(p => p.currentStock > 0) || activeProducts[0];
-                setSusulanProductId(firstAvail?.id || '');
-                setSusulanQty('1');
-                setSusulanMethod('CASH');
-                setSusulanCashDest('TITIP_LACI');
-                setShowSusulanModal(true);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95 transition-all"
-            >
-              <Moon className="w-3.5 h-3.5" />
-              <span>+ Jual Susulan</span>
-            </button>
-          )}
-        </div>
-
-        {/* Kartu Ringkas Hasil Closing Terakhir jika Status CLOSED */}
-        {isShiftClosed && latestClosing && (
-          <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span className="text-[10.5px] font-black text-slate-800 dark:text-white">
                   Rekap {latestClosing.shiftName} ({latestClosing.isLocked ? 'Terkunci' : 'Dibuka Owner'})
-                </span>
+                </p>
+                <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  {latestClosing.cashierFromName} → {latestClosing.cashierToName} ({latestClosing.date})
+                </p>
               </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
               {latestClosing.isLocked && (
                 <button
                   type="button"
                   onClick={() => onUnlockClosingForOwner(latestClosing.id)}
-                  className="text-[9.5px] font-bold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/40 px-2 py-0.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[9.5px] font-bold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/40 px-2.5 py-1 rounded-xl inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Unlock className="w-3 h-3" />
-                  <span>Buka Revisi (Owner)</span>
+                  <span>Buka Revisi</span>
+                </button>
+              )}
+              {!pendingAbsen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstAvail = activeProducts.find(p => p.currentStock > 0) || activeProducts[0];
+                    setSusulanProductId(firstAvail?.id || '');
+                    setSusulanQty('1');
+                    setSusulanMethod('CASH');
+                    setSusulanCashDest('TITIP_LACI');
+                    setShowSusulanModal(true);
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer active:scale-95 transition-all"
+                >
+                  <Moon className="w-3 h-3" />
+                  <span>+ Jual Susulan</span>
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-              <div className="bg-white dark:bg-slate-800 rounded-lg p-2 border border-slate-100 dark:border-slate-700">
-                <p className="text-[8.5px] text-slate-400 font-bold uppercase">Terjual</p>
-                <p className="text-xs font-black text-slate-900 dark:text-white tabular-nums">{latestClosing.totalSoldPcs} pcs</p>
-                <p className="text-[8.5px] text-slate-500">Cash {latestClosing.totalCashPcs} • QRIS {latestClosing.totalQrisPcs}</p>
-              </div>
-              <div className="bg-white dark:bg-slate-800 rounded-lg p-2 border border-slate-100 dark:border-slate-700">
-                <p className="text-[8.5px] text-slate-400 font-bold uppercase">Cash Wajib Setor</p>
-                <p className="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {formatRupiah(latestClosing.cashExpected).replace(',00', '')}
-                </p>
-                <p className="text-[8.5px] text-slate-500">Fisik: {formatRupiah(latestClosing.cashPhysical).replace(',00', '')}</p>
-              </div>
-              <div className="bg-white dark:bg-slate-800 rounded-lg p-2 border border-slate-100 dark:border-slate-700">
-                <p className="text-[8.5px] text-slate-400 font-bold uppercase">Non-Tunai QRIS</p>
-                <p className="text-xs font-black text-sky-600 dark:text-sky-400 tabular-nums">
-                  {formatRupiah(latestClosing.qrisAmount).replace(',00', '')}
-                </p>
-                <p className="text-[8.5px] text-slate-500">{latestClosing.totalQrisPcs} pcs QRIS</p>
-              </div>
-              <div className="bg-white dark:bg-slate-800 rounded-lg p-2 border border-slate-100 dark:border-slate-700">
-                <p className="text-[8.5px] text-slate-400 font-bold uppercase">Selisih Kas</p>
-                <p
-                  className={cn(
-                    'text-xs font-black tabular-nums',
-                    latestClosing.cashDifference === 0 ? 'text-emerald-600' : 'text-rose-600'
-                  )}
-                >
-                  {latestClosing.cashDifference === 0
-                    ? 'Klop (Rp 0)'
-                    : formatRupiah(latestClosing.cashDifference).replace(',00', '')}
-                </p>
-                <p className="text-[8.5px] text-slate-500">Laba {formatRupiah(latestClosing.totalLabaBersih).replace(',00', '')}</p>
-              </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
+              <p className="text-[8.5px] text-slate-400 font-bold uppercase">Terjual</p>
+              <p className="text-xs font-black text-slate-900 dark:text-white tabular-nums">{latestClosing.totalSoldPcs} pcs</p>
+              <p className="text-[8.5px] text-slate-500">Cash {latestClosing.totalCashPcs} • QRIS {latestClosing.totalQrisPcs}</p>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
+              <p className="text-[8.5px] text-slate-400 font-bold uppercase">Cash Wajib Setor</p>
+              <p className="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {formatRupiah(latestClosing.cashExpected).replace(',00', '')}
+              </p>
+              <p className="text-[8.5px] text-slate-500">Fisik: {formatRupiah(latestClosing.cashPhysical).replace(',00', '')}</p>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
+              <p className="text-[8.5px] text-slate-400 font-bold uppercase">Non-Tunai QRIS</p>
+              <p className="text-xs font-black text-sky-600 dark:text-sky-400 tabular-nums">
+                {formatRupiah(latestClosing.qrisAmount).replace(',00', '')}
+              </p>
+              <p className="text-[8.5px] text-slate-500">{latestClosing.totalQrisPcs} pcs QRIS</p>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
+              <p className="text-[8.5px] text-slate-400 font-bold uppercase">Selisih Kas</p>
+              <p
+                className={cn(
+                  'text-xs font-black tabular-nums',
+                  latestClosing.cashDifference === 0 ? 'text-emerald-600' : 'text-rose-600'
+                )}
+              >
+                {latestClosing.cashDifference === 0
+                  ? 'Klop (Rp 0)'
+                  : formatRupiah(latestClosing.cashDifference).replace(',00', '')}
+              </p>
+              <p className="text-[8.5px] text-slate-500">Laba {formatRupiah(latestClosing.totalLabaBersih).replace(',00', '')}</p>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* MENU KATEGORI BARU: KELOLA STOK (4 TOMBOL MODERN, BERSIH TANPA LIST PRODUK) */}
-      <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-xs space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wide">
-              KELOLA STOK
+      {/* 1. KARTU AKTIVITAS STOK & CLOSING (TANPA NOMOR URUT, FOKUS DINAMIS MEMBESAR/KABUR) */}
+      <div className="bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-xs">
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-2.5 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-4 h-4" />
+            </div>
+            <h3 className="text-xs sm:text-sm font-black tracking-tight truncate">
+              Aktivitas Stok &amp; Closing
             </h3>
-            <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
-              Tap menu untuk membuka popup kelola stok (halaman tetap bersih &amp; cepat)
-            </p>
           </div>
-          <span className="text-[9.5px] font-black px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
-            {activeProducts.length} produk
+          <span className="text-[9.5px] font-bold text-blue-100 italic shrink-0">
+            {isShiftOpen ? 'Shift sedang berjalan' : 'Buka toko untuk mulai'}
           </span>
         </div>
 
-        <div className={cn('grid gap-2', isPc ? 'grid-cols-4' : 'grid-cols-2')}>
-          {/* 1. Atur Stok Awal */}
-          <button
-            type="button"
-            onClick={() => openModalWithReset('awal')}
-            className={cn(
-              'text-left rounded-2xl p-3 border transition-all cursor-pointer active:scale-[0.98] flex flex-col justify-between gap-2',
-              !isShiftOpen
-                ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700 hover:border-emerald-500'
-                : 'bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-700 hover:border-blue-400'
-            )}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                {isShiftOpen ? <Lock className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+        <div className="p-3 space-y-2.5">
+          {/* LANGKAH A: ATUR STOK AWAL (MEMBESAR SAAT TOKO TUTUP, MENGECIL SAAT SUDAH BUKA) */}
+          {!isShiftOpen ? (
+            <button
+              type="button"
+              onClick={triggerBukaTokoAnimation}
+              className="w-full text-left rounded-2xl p-4 bg-gradient-to-br from-emerald-50 via-white to-sky-50 dark:from-emerald-950/40 dark:via-slate-800 dark:to-sky-950/30 border-2 border-emerald-400 dark:border-emerald-600 shadow-md flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-lg shadow-emerald-500/30">
+                  <Store className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight">
+                      Buka Toko &amp; Atur Stok Awal
+                    </p>
+                  </div>
+                  <p className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                    {pendingAbsen
+                      ? `Absen ${isCashierMode ? actorName : pendingAbsen.cashierName} (${isCashierMode ? loginShiftName : pendingAbsen.shiftName}) • Cek stok fisik lalu buka toko`
+                      : isCashierMode
+                        ? `${actorName} (${loginShiftName}) • Bandingkan stok fisik rak dengan sisa stok kemarin lalu kunci.`
+                        : 'Bandingkan stok fisik rak dengan sisa stok kemarin lalu kunci.'}
+                  </p>
+                </div>
               </div>
-              <span
-                className={cn(
-                  'px-2 py-0.5 rounded-full text-[8.5px] font-black',
-                  isShiftOpen
-                    ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-emerald-600 text-white'
-                )}
-              >
-                {isShiftOpen ? 'Terkunci' : 'Buka Toko'}
+              <span className="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1 shrink-0 shadow-sm">
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Buka Toko</span>
               </span>
+            </button>
+          ) : (
+            <div className="rounded-2xl px-3 py-2 bg-emerald-50/75 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-2 transition-all">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Box className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">Atur Stok Awal</p>
+                  <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                    Bandingkan stok fisik dengan stok kemarin.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-black">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Selesai • {formatTimeShort(activeShift?.openedAt || '')}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openModalWithReset('awal')}
+                  title="Lihat / Koreksi Stok Awal"
+                  className="p-1.5 rounded-xl bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-700 text-slate-500 hover:text-amber-600 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">
-                1. Atur Stok Awal
-              </p>
-              <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                {isShiftOpen ? 'Lihat / revisi stok awal shift' : 'Cocokkan stok lalu & buka toko'}
-              </p>
-            </div>
-          </button>
+          )}
 
-          {/* 2. Tambah Stok Baru */}
+          {/* LANGKAH B: TAMBAH STOK BARU (KABUR SAAT TOKO TUTUP, MEMBESAR FOKUS SAAT SHIFT BERJALAN) */}
           <button
             type="button"
+            disabled={!isShiftOpen}
             onClick={() => openModalWithReset('tambah')}
             className={cn(
-              'text-left rounded-2xl p-3 border transition-all cursor-pointer active:scale-[0.98] flex flex-col justify-between gap-2',
+              'w-full text-left rounded-2xl border transition-all flex items-center justify-between gap-2.5',
               isShiftOpen
-                ? 'bg-blue-50/70 dark:bg-blue-950/25 border-blue-200/80 dark:border-blue-800/60 hover:border-blue-400'
-                : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 opacity-65'
+                ? 'p-3.5 sm:p-4 bg-gradient-to-br from-blue-50 via-white to-indigo-50/70 dark:from-blue-950/35 dark:via-slate-800 dark:to-indigo-950/25 border-2 border-blue-400 dark:border-blue-600 shadow-sm cursor-pointer active:scale-[0.99]'
+                : 'p-2.5 bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 opacity-45 blur-[0.6px] cursor-not-allowed'
             )}
           >
-            <div className="flex items-center justify-between gap-1">
-              <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                <ArrowDownToLine className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={cn(
+                  'rounded-2xl flex items-center justify-center shrink-0 text-white transition-all',
+                  isShiftOpen
+                    ? 'w-11 h-11 bg-gradient-to-br from-blue-500 to-indigo-600 shadow-md shadow-blue-500/25'
+                    : 'w-8 h-8 bg-slate-400'
+                )}
+              >
+                <ArrowDownToLine className={isShiftOpen ? 'w-5 h-5' : 'w-4 h-4'} />
               </div>
-              {!isShiftOpen ? (
-                <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[8.5px] font-black">
-                  Buka Toko Dulu
-                </span>
-              ) : opnameTotals.totalIncoming > 0 ? (
-                <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[8.5px] font-black tabular-nums">
-                  +{opnameTotals.totalIncoming} pcs
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[8.5px] font-black">
-                  Restok
-                </span>
-              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <p className={cn('font-black text-slate-900 dark:text-white leading-tight', isShiftOpen ? 'text-sm' : 'text-xs')}>
+                    Tambah Stok Baru
+                  </p>
+                  {isShiftOpen && opnameTotals.totalIncoming > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-black tabular-nums">
+                      +{opnameTotals.totalIncoming} pcs masuk
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isShiftOpen ? 'Catat tambahan barang masuk dari owner.' : 'Aktif setelah Buka Toko selesai'}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">
-                2. Tambah Stok Baru
-              </p>
-              <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                {isShiftOpen ? 'Input stok masuk dari owner' : 'Kunci stok awal dulu untuk restok'}
-              </p>
-            </div>
+
+            {isShiftOpen ? (
+              <span className="px-3.5 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-black inline-flex items-center gap-1 shrink-0 shadow-xs">
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Stok</span>
+              </span>
+            ) : (
+              <span className="px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-[9.5px] font-black shrink-0 inline-flex items-center gap-1">
+                <Clock className="w-3 h-3" />
+                <span>Menunggu</span>
+              </span>
+            )}
           </button>
 
-          {/* 3. Atur Stok Akhir */}
+          {/* LANGKAH C: TOMBOL TUTUP TOKO (OTOMATIS MASUK HITUNG STOK AKHIR & CLOSING) */}
           <button
             type="button"
+            disabled={!isShiftOpen}
             onClick={() => openModalWithReset('akhir')}
             className={cn(
-              'text-left rounded-2xl p-3 border transition-all cursor-pointer active:scale-[0.98] flex flex-col justify-between gap-2',
+              'w-full rounded-2xl py-2.5 px-3.5 flex items-center justify-between gap-2 transition-all border',
               isShiftOpen
-                ? 'bg-sky-50/70 dark:bg-sky-950/25 border-sky-200/80 dark:border-sky-800/60 hover:border-sky-400'
-                : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 opacity-65'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 border-indigo-500 text-white shadow-md shadow-indigo-500/20 cursor-pointer active:scale-[0.99]'
+                : 'bg-slate-100 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 text-slate-400 opacity-40 blur-[0.6px] cursor-not-allowed'
             )}
           >
-            <div className="flex items-center justify-between gap-1">
-              <div className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
-                <ClipboardCheck className="w-4 h-4" />
+            <div className="flex items-center gap-2 min-w-0">
+              <div className={cn('w-8 h-8 rounded-xl flex items-center justify-center shrink-0', isShiftOpen ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-400')}>
+                <Lock className="w-4 h-4" />
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 text-[8.5px] font-black tabular-nums">
-                {opnameTotals.filledCount}/{opnameRows.length}
-              </span>
-            </div>
-            <div>
-              <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">
-                3. Atur Stok Akhir
-              </p>
-              <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                Isi sisa rak &amp; detail per produk
-              </p>
-            </div>
-          </button>
-
-          {/* 4. Closing */}
-          <button
-            type="button"
-            onClick={() => openModalWithReset('closing')}
-            className={cn(
-              'text-left rounded-2xl p-3 border transition-all cursor-pointer active:scale-[0.98] flex flex-col justify-between gap-2',
-              isShiftOpen
-                ? 'bg-indigo-50/70 dark:bg-indigo-950/25 border-indigo-200/80 dark:border-indigo-800/60 hover:border-indigo-400'
-                : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 opacity-65'
-            )}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-4 h-4" />
+              <div className="text-left min-w-0">
+                <p className="text-xs sm:text-sm font-black uppercase tracking-wide leading-tight">
+                  TUTUP TOKO
+                </p>
+                <p className={cn('text-[9.5px] font-medium leading-tight', isShiftOpen ? 'text-indigo-100' : 'text-slate-400')}>
+                  Hitung sisa stok akhir &amp; closing kasir
+                </p>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-[8.5px] font-black">
-                {isShiftOpen ? 'Siap' : 'Tutup'}
-              </span>
             </div>
-            <div>
-              <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">
-                4. Closing
-              </p>
-              <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                Rekap hitung akhir &amp; serah laci
-              </p>
-            </div>
+            <span className={cn('px-2.5 py-1 rounded-full text-[9.5px] font-black shrink-0 tabular-nums', isShiftOpen ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-500')}>
+              {isShiftOpen ? `Isi Akhir (${opnameTotals.filledCount}/${opnameRows.length})` : 'Terkunci'}
+            </span>
           </button>
         </div>
       </div>
 
-      {/* KOLOM ESTIMASI HITUNGAN SHIFT + JUAL CEPAT QRIS SHIFT INI (TETAP ADA DI BAWAH) */}
-      <div className={cn('grid gap-2.5 items-start', isPc ? 'grid-cols-2' : 'grid-cols-1')}>
-        {/* Kartu Estimasi Hitungan Shift */}
-        <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-xs space-y-2">
-          <div className="flex items-center justify-between">
-            <h4 className="text-[11px] font-black text-slate-900 dark:text-white uppercase">
-              Estimasi Hitungan Shift
-            </h4>
-            <span className="text-[9px] font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-              {isShiftOpen ? `${opnameTotals.filledCount}/${opnameRows.length} terisi` : 'Belum ada shift aktif'}
+      {/* 2. KARTU LIVE STOK PERSEDIAAN (MINIMALIS & HEMAT RUANG) */}
+      <div className="bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs">
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-1.5 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Box className="w-3.5 h-3.5 text-blue-100 shrink-0" />
+            <h3 className="text-[11px] sm:text-xs font-black tracking-tight truncate">Stok Persediaan</h3>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-white text-[8.5px] font-black tabular-nums">
+              {opnameTotals.filledCount}/{opnameRows.length} akhir
+            </span>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white text-emerald-700 text-[8.5px] font-black">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              LIVE
             </span>
           </div>
+        </div>
 
-          {isShiftOpen ? (
-            <div className="space-y-1.5 text-[10.5px]">
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-700/60">
-                <span className="text-slate-500 font-semibold">Total Terjual</span>
-                <span className="font-black text-slate-900 dark:text-white tabular-nums">
-                  {opnameTotals.totalSoldPcs} pcs (Cash {opnameTotals.totalCashPcs} • QRIS {opnameTotals.totalQrisPcs})
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-700/60">
-                <span className="text-slate-500 font-semibold">Uang Cash Wajib Setor</span>
-                <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {formatRupiah(opnameTotals.totalCashAmount).replace(',00', '')}
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-700/60">
-                <span className="text-slate-500 font-semibold">Penjualan QRIS</span>
-                <span className="font-black text-sky-600 dark:text-sky-400 tabular-nums">
-                  {formatRupiah(opnameTotals.totalQrisAmount).replace(',00', '')}
-                </span>
-              </div>
-              <div className="flex justify-between pt-1">
-                <span className="text-slate-700 dark:text-slate-200 font-black">Estimasi Laba Shift</span>
-                <span className="font-black text-blue-600 dark:text-blue-400 tabular-nums">
-                  {formatRupiah(opnameTotals.totalProfit).replace(',00', '')}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="py-4 text-center bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
-              <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
-                Estimasi aktif setelah toko dibuka lewat menu <strong className="text-emerald-600">Atur Stok Awal</strong>.
+        <div className="p-2.5 space-y-2">
+          <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-slate-700 text-center">
+            <div className="px-1">
+              <p className="text-[9.5px] font-bold text-slate-400">Stok Awal</p>
+              <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums leading-tight mt-0.5">
+                {opnameTotals.totalInitial} <span className="text-[9.5px] font-semibold text-slate-400">pcs</span>
               </p>
             </div>
+            <div className="px-1">
+              <p className="text-[9.5px] font-bold text-slate-400">Stok Masuk</p>
+              <p className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 tabular-nums leading-tight mt-0.5">
+                {opnameTotals.totalIncoming > 0 ? `+${opnameTotals.totalIncoming}` : '0'}{' '}
+                <span className="text-[9.5px] font-semibold text-slate-400">pcs</span>
+              </p>
+            </div>
+            <div className="px-1">
+              <p className="text-[9.5px] font-bold text-slate-400">Total Tersedia</p>
+              <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums leading-tight mt-0.5">
+                {opnameTotals.totalInitial + opnameTotals.totalIncoming}{' '}
+                <span className="text-[9.5px] font-semibold text-slate-400">pcs</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Bar Ringkas 1 Baris QRIS / Non-Tunai */}
+          <div className="bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <QrCode className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <span className="text-[10px] font-black text-slate-700 dark:text-slate-200 truncate">
+                QRIS / Non-Tunai
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[10.5px] font-black text-blue-700 dark:text-sky-300 tabular-nums shrink-0">
+              <span>{opnameTotals.totalQrisPcs} pcs</span>
+              <span className="text-sky-300 dark:text-sky-700">•</span>
+              <span>{formatRupiah(opnameTotals.totalQrisAmount).replace(',00', '')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. RIWAYAT AKTIVITAS HARI INI (RESTOK & QRIS + LIHAT SEMUA >) */}
+      <div className="bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-xs">
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-2 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <History className="w-4 h-4 text-blue-100 shrink-0" />
+            <h3 className="text-xs sm:text-sm font-black tracking-tight truncate">
+              Riwayat Aktivitas Hari Ini
+            </h3>
+          </div>
+          {onNavigateToRiwayat && (
+            <button
+              type="button"
+              onClick={onNavigateToRiwayat}
+              className="px-2.5 py-1 rounded-full bg-white text-blue-700 hover:bg-blue-50 text-[9.5px] font-black inline-flex items-center gap-0.5 shrink-0 cursor-pointer transition-colors"
+            >
+              <span>Lihat Semua</span>
+              <ChevronRight className="w-3 h-3" />
+            </button>
           )}
         </div>
 
-        {/* Kartu Jual Cepat QRIS Shift Ini */}
-        <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-xs space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <QrCode className="w-4 h-4 text-sky-600" />
-              <h4 className="text-[11px] font-black text-slate-900 dark:text-white uppercase">
-                Jual Cepat QRIS Shift Ini
-              </h4>
-            </div>
-            <span className="text-[9.5px] font-black px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 tabular-nums">
-              {shiftQrisSales.reduce((s, q) => s + q.qty, 0)} pcs
-            </span>
+        <div className="p-3 space-y-2.5">
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-full border border-slate-200/80 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => setActivityTab('restok')}
+              className={cn(
+                'py-1.5 px-2 rounded-full text-[10.5px] font-black inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                activityTab === 'restok'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+              )}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Restok ({todayStockEntries.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivityTab('qris')}
+              className={cn(
+                'py-1.5 px-2 rounded-full text-[10.5px] font-black inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                activityTab === 'qris'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+              )}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>QRIS/Transfer ({shiftQrisSales.length})</span>
+            </button>
           </div>
 
-          {shiftQrisSales.length === 0 ? (
-            <p className="text-[10px] font-semibold text-slate-400 text-center py-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+          {activityTab === 'restok' ? (
+            todayStockEntries.length === 0 ? (
+              <p className="text-[10.5px] font-semibold text-slate-400 text-center py-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
+                Belum ada penambahan stok hari ini.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-700/60 max-h-[220px] overflow-y-auto">
+                {todayStockEntries.map(entry => (
+                  <div key={entry.id} className="py-2 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-[10px] font-bold text-slate-400 tabular-nums shrink-0">
+                        {formatTimeShort(entry.timestamp)}
+                      </span>
+                      <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                        {entry.productName}
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-black tabular-nums shrink-0">
+                      +{entry.qty} pcs
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : shiftQrisSales.length === 0 ? (
+            <p className="text-[10.5px] font-semibold text-slate-400 text-center py-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
               Belum ada catatan penjualan QRIS pada shift ini.
             </p>
           ) : (
-            <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
+            <div className="divide-y divide-slate-100 dark:divide-slate-700/60 max-h-[220px] overflow-y-auto">
               {shiftQrisSales.map(q => (
-                <div
-                  key={q.id}
-                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-sky-50/60 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-800/50"
-                >
-                  <div className="min-w-0">
-                    <p className="text-[10.5px] font-bold text-slate-900 dark:text-white truncate">
-                      {q.qty}x {q.productName}
-                    </p>
-                    <p className="text-[8.5px] font-semibold text-slate-500 tabular-nums">
-                      {formatRupiah(q.totalAmount).replace(',00', '')} • {q.cashierName}
-                    </p>
+                <div key={q.id} className="py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-[10px] font-bold text-slate-400 tabular-nums shrink-0">
+                      {formatTimeShort(q.timestamp)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                        {q.qty}x {q.productName}
+                      </p>
+                      <p className="text-[9px] text-slate-400">
+                        {q.cashierName} • {formatRupiah(q.totalAmount).replace(',00', '')}
+                      </p>
+                    </div>
                   </div>
-                  {isShiftOpen && (
-                    <button
-                      type="button"
-                      onClick={() => onCancelQrisSale(q)}
-                      className="p-1.5 rounded-lg bg-white dark:bg-slate-800 text-rose-500 hover:bg-rose-50 border border-rose-100 cursor-pointer shrink-0"
-                      title="Batalkan QRIS (Salah Input)"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 text-[10px] font-black tabular-nums">
+                      -{q.qty} pcs
+                    </span>
+                    {isShiftOpen && (
+                      <button
+                        type="button"
+                        onClick={() => onCancelQrisSale(q)}
+                        className="p-1 rounded-lg bg-rose-50 dark:bg-rose-900/40 text-rose-500 hover:bg-rose-100 cursor-pointer"
+                        title="Batalkan QRIS (Salah Input)"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1043,47 +1198,258 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
         </div>
       </div>
 
+      {/* OVERLAY ANIMASI KREATIF GAYA BUKA APLIKASI / BUKA TOKO */}
+      {storeAnimPhase && (
+        <div className="fixed inset-0 z-[160] bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="relative w-full max-w-xs bg-white dark:bg-slate-800 rounded-3xl p-6 text-center shadow-2xl border border-emerald-200/70 dark:border-emerald-700/60 overflow-hidden">
+            <div className="absolute -inset-6 bg-gradient-to-br from-emerald-500/15 via-sky-500/10 to-indigo-500/15 blur-xl pointer-events-none" />
+            <div className="relative space-y-3">
+              <div className="mx-auto w-20 h-20 rounded-3xl bg-gradient-to-br from-emerald-500 via-teal-500 to-sky-600 text-white flex items-center justify-center shadow-xl shadow-emerald-500/35 animate-bounce">
+                {storeAnimPhase === 'opening-app' ? (
+                  <Store className="w-10 h-10" />
+                ) : (
+                  <Sparkles className="w-10 h-10" />
+                )}
+              </div>
+
+              <div>
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-black uppercase tracking-widest">
+                  {storeAnimPhase === 'opening-app' ? 'Persiapan Buka Toko' : 'Toko Resmi Dibuka'}
+                </span>
+                <h3 className="text-base font-black text-slate-900 dark:text-white mt-1.5">
+                  {storeAnimPhase === 'opening-app' ? 'Membuka Gerai Paket Data...' : 'Siap Berjualan!'}
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1">
+                  {storeAnimPhase === 'opening-app'
+                    ? 'Memuat daftar stok kemarin untuk pemeriksaan rak fisik...'
+                    : `${isCashierMode && loginShiftName ? loginShiftName : activeShift?.shiftName || 'Shift Aktif'} • ${isCashierMode ? actorName : activeShift?.openedBy || actorName} • ${opnameTotals.totalInitial} pcs siap dipantau`}
+                </p>
+              </div>
+
+              <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-emerald-500 via-sky-500 to-indigo-500 rounded-full animate-pulse w-full" />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ═══════════════════════════════════════════════════════════════ */}
       {/* POPUP 1: ATUR STOK AWAL (HP FULL ATAS-BAWAH, TABLET MENYAMPING)*/}
       {/* ═══════════════════════════════════════════════════════════════ */}
       {activeModal === 'awal' && (
         <div
-          className="fixed inset-0 z-[125] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-2.5"
+          className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setActiveModal(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={cn(
-              'w-full h-[96vh] max-h-[96vh] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col',
-              useWideModal ? 'max-w-4xl' : 'max-w-md'
-            )}
+            className="w-full max-w-md h-[92vh] max-h-[92vh] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
           >
-            {/* Header Ringkas */}
-            <div className="px-3.5 py-2.5 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  {isShiftOpen ? <Lock className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+            {/* Header Seragam Rincian Aset Bank */}
+            <div className="bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                  {isShiftOpen ? <Lock className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase truncate">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
                     Atur Stok Awal {isShiftOpen && '(Terkunci)'}
                   </h3>
-                  <p className="text-[9px] font-medium text-slate-500 truncate">
+                  <p className="text-[10px] font-bold text-emerald-100 mt-0.5 truncate">
                     {isShiftOpen
-                      ? 'Stok awal shift terkunci • klik pensil untuk koreksi darurat'
-                      : 'Cocokkan stok lalu dengan rak fisik, lalu Kunci Stok & Buka Toko'}
+                      ? 'Stok awal terkunci • tap produk / pensil untuk koreksi'
+                      : 'Cocokkan stok lalu dengan rak fisik, lalu Kunci Stok'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveModal(null)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {selectedInitialRow ? (() => {
+              const { product } = selectedInitialRow;
+              const prevStock = Math.max(0, Number(product.currentStock) || 0);
+              const activeInitial = isShiftOpen
+                ? (activeShift?.initialStocks[product.id] ?? prevStock)
+                : (initialDraftStocks[product.id] ?? prevStock);
+              const delta = activeInitial - prevStock;
+              const transisiQty = !isShiftOpen ? (pendingShift2QtyByProduct[product.id] || 0) : 0;
+
+              return (
+                <>
+                  <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                    {/* Identitas Produk + Tombol Daftar */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProviderLogo operator={product.operator} productName={product.name} size="sm" />
+                        <div className="min-w-0">
+                          <span className="text-[9.5px] font-black uppercase text-emerald-600 dark:text-emerald-400">
+                            {product.operator} • {normalizePaketDataCategory(product.category)}
+                          </span>
+                          <h4 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
+                            {product.name}
+                          </h4>
+                          <p className="text-[10px] font-bold text-slate-400 tabular-nums">
+                            Harga Jual {formatRupiah(product.sellingPrice).replace(',00', '')}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInitialProductId(null)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" /> Daftar
+                      </button>
+                    </div>
+
+                    {/* Kartu Stok Lalu vs Stok Awal */}
+                    <div className="grid grid-cols-2 gap-2 text-center">
+                      <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3">
+                        <p className="text-[9.5px] font-bold uppercase text-slate-400">Stok Shift Lalu</p>
+                        <p className="text-xl font-black text-slate-700 dark:text-slate-200 tabular-nums mt-0.5">
+                          {isShiftOpen ? activeInitial : prevStock} <span className="text-xs font-bold text-slate-400">pcs</span>
+                        </p>
+                      </div>
+                      <div
+                        className={cn(
+                          'rounded-2xl border p-3',
+                          delta !== 0
+                            ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700'
+                            : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                        )}
+                      >
+                        <p className="text-[9.5px] font-bold uppercase text-slate-500">
+                          {isShiftOpen ? 'Stok Awal Terkunci' : 'Stok Awal Baru'}
+                        </p>
+                        <p className="text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
+                          {activeInitial} <span className="text-xs font-bold opacity-75">pcs</span>
+                        </p>
+                        {delta !== 0 && (
+                          <p className="text-[9px] font-black text-amber-600 tabular-nums">
+                            Selisih {delta > 0 ? `+${delta}` : delta} pcs
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {transisiQty > 0 && (
+                      <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[10.5px] font-semibold text-amber-900 dark:text-amber-200">
+                        Ada <strong>{transisiQty} pcs QRIS Transisi Shift 2</strong> • Perkiraan sisa rak ~<strong>{Math.max(0, prevStock - transisiQty)} pcs</strong>.
+                      </div>
+                    )}
+
+                    {/* Kontrol Atur Angka - / + atau Koreksi Darurat */}
+                    {!isShiftOpen ? (
+                      <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-black text-slate-700 dark:text-slate-200 uppercase">
+                            Atur Jumlah Stok Awal Fisik
+                          </span>
+                          {activeInitial !== prevStock && (
+                            <button
+                              type="button"
+                              onClick={() => setInitialDraftStocks(prev => ({ ...prev, [product.id]: prevStock }))}
+                              className="text-[9.5px] font-black text-blue-600 hover:underline cursor-pointer"
+                            >
+                              Samakan Stok Lalu ({prevStock})
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInitialDraftStocks(prev => ({
+                                ...prev,
+                                [product.id]: Math.max(0, (prev[product.id] ?? prevStock) - 1),
+                              }))
+                            }
+                            className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
+                          >
+                            <Minus className="w-5 h-5" />
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            value={activeInitial}
+                            onChange={(e) => {
+                              const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                              setInitialDraftStocks(prev => ({ ...prev, [product.id]: val }));
+                            }}
+                            className="w-24 text-center rounded-2xl py-2 text-2xl font-black bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:border-emerald-500 tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInitialDraftStocks(prev => ({
+                                ...prev,
+                                [product.id]: (prev[product.id] ?? prevStock) + 1,
+                              }))
+                            }
+                            className="w-11 h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shadow-xs"
+                          >
+                            <Plus className="w-5 h-5" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10.5px] font-black text-slate-800 dark:text-white">Stok Awal Terkunci</p>
+                          <p className="text-[9.5px] font-medium text-slate-500">
+                            Gunakan tombol koreksi jika ada selisih darurat.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReviseTarget(product);
+                            setReviseNewStock(String(product.currentStock));
+                            setReviseReason('');
+                            setReviseReasonType('adjustment');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-900/40 border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Koreksi</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Navigasi Sebelumnya / Lanjut Berikutnya sesuai Urutan Nama Produk */}
+                  <div className="px-4 py-2.5 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={selectedInitialIndex <= 0}
+                      onClick={() => navigateInitialDetail(-1)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ChevronLeft className="w-4 h-4" /> Sebelumnya
+                    </button>
+                    <span className="text-[10.5px] font-black text-slate-500 tabular-nums">
+                      {selectedInitialIndex + 1} / {filteredModalRows.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={selectedInitialIndex >= filteredModalRows.length - 1}
+                      onClick={() => navigateInitialDetail(1)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      Lanjut <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              );
+            })() : (
+              <>
             {/* Filter Cari + Provider */}
             <div className="px-3 py-2 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 shrink-0 space-y-2">
               {renderModalFilterBar('emerald')}
@@ -1094,14 +1460,14 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
               )}
             </div>
 
-            {/* Daftar Produk: HP 1 Kolom Full Tinggi, Tablet/PC 2 Kolom Menyamping */}
+            {/* Daftar Produk Full Tinggi */}
             <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
               {groupedModalRows.length === 0 ? (
                 <p className="text-center py-8 text-xs font-bold text-slate-400">
                   Belum ada produk aktif. Tambahkan di tab Produk terlebih dahulu.
                 </p>
               ) : (
-                <div className={cn('grid gap-2.5 items-start', useWideModal ? 'grid-cols-2' : 'grid-cols-1')}>
+                <div className="grid grid-cols-1 gap-2 items-start">
                   {groupedModalRows.map(group => (
                     <div
                       key={group.operator}
@@ -1132,8 +1498,9 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                           return (
                             <div
                               key={product.id}
+                              onClick={() => setSelectedInitialProductId(product.id)}
                               className={cn(
-                                'grid grid-cols-12 items-center gap-1.5 px-2.5 py-2',
+                                'grid grid-cols-12 items-center gap-1.5 px-2.5 py-2 cursor-pointer hover:bg-emerald-50/40 dark:hover:bg-slate-700/30 transition-colors',
                                 isChanged && 'bg-amber-50/70 dark:bg-amber-950/25'
                               )}
                             >
@@ -1164,7 +1531,10 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                                 <ArrowRight className="w-3 h-3 opacity-60" />
                               </div>
 
-                              <div className="col-span-3 flex items-center justify-end gap-1">
+                              <div
+                                className="col-span-3 flex items-center justify-end gap-1"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 {isShiftOpen ? (
                                   <>
                                     <span className="min-w-[38px] text-center px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black text-blue-700 dark:text-blue-300 tabular-nums">
@@ -1289,6 +1659,8 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                 )}
               </div>
             </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1296,56 +1668,84 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
       {/* KONFIRMASI PILIH SHIFT & PENJAGA SAAT KLIK KUNCI STOK & BUKA TOKO */}
       {showConfirmOpenShift && (
         <div
-          className="fixed inset-0 z-[135] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3"
+          className="fixed inset-0 z-[135] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowConfirmOpenShift(false)}
         >
           <form
             onSubmit={handleConfirmOpenAndLock}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-sm border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl"
+            className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-md max-h-[88vh] border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">Konfirmasi Buka Toko</h3>
-              <button type="button" onClick={() => setShowConfirmOpenShift(false)} className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center cursor-pointer">
+            <div className="bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">Konfirmasi Buka Toko</h3>
+                <p className="text-[10px] font-bold text-emerald-100 mt-0.5 truncate">Kunci stok awal &amp; aktifkan shift kasir</p>
+              </div>
+              <button type="button" onClick={() => setShowConfirmOpenShift(false)} className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-4 space-y-3">
-              <div>
-                <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">Pilih Shift</label>
+              {isCashierMode ? (
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOpenShiftNum(1)}
-                    className={cn(
-                      'py-2 rounded-xl border text-[10.5px] font-black cursor-pointer',
-                      openShiftNum === 1 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600'
-                    )}
-                  >
-                    Shift 1 (Pagi)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOpenShiftNum(2)}
-                    className={cn(
-                      'py-2 rounded-xl border text-[10.5px] font-black cursor-pointer',
-                      openShiftNum === 2 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600'
-                    )}
-                  >
-                    Shift 2 (Sore/Malam)
-                  </button>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2">
+                    <p className="text-[9px] font-bold uppercase text-slate-400">Kasir Login</p>
+                    <p className="text-xs font-black text-slate-900 dark:text-white truncate mt-0.5">{actorName}</p>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-3 py-2">
+                    <p className="text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Shift Otomatis</p>
+                    <p className="text-xs font-black text-emerald-700 dark:text-emerald-300 truncate mt-0.5">{loginShiftName}</p>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">Penjaga / Kasir Shift</label>
-                <select
-                  value={openCashierName}
-                  onChange={(e) => setOpenCashierName(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none"
-                >
-                  {cashierOptions.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">Pilih Shift</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setOpenShiftNum(1)}
+                        className={cn(
+                          'py-2 px-1 rounded-xl border text-[10px] font-black cursor-pointer',
+                          openShiftNum === 1 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600'
+                        )}
+                      >
+                        Shift 1 (Pagi)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenShiftNum(2)}
+                        className={cn(
+                          'py-2 px-1 rounded-xl border text-[10px] font-black cursor-pointer',
+                          openShiftNum === 2 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600'
+                        )}
+                      >
+                        Shift 2 (Siang)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpenShiftNum(3)}
+                        className={cn(
+                          'py-2 px-1 rounded-xl border text-[10px] font-black cursor-pointer',
+                          openShiftNum === 3 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600'
+                        )}
+                      >
+                        Shift 3 (Malam)
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">Penjaga / Kasir Shift</label>
+                    <select
+                      value={openCashierName}
+                      onChange={(e) => setOpenCashierName(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none"
+                    >
+                      {cashierOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                </>
+              )}
               <div className="text-[10px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/35 p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
                 Stok awal dikunci sebanyak <strong>{initialStats.totalDraft} pcs</strong> ({activeProducts.length} produk).
                 {initialStats.changedCount > 0 && ` Termasuk ${initialStats.changedCount} perubahan stok awal yang dicatat ke Notifikasi.`}
@@ -1364,36 +1764,33 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
       {/* ═══════════════════════════════════════════════════════════════ */}
       {activeModal === 'tambah' && (
         <div
-          className="fixed inset-0 z-[125] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-2.5"
+          className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setActiveModal(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={cn(
-              'w-full h-[96vh] max-h-[96vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col',
-              useWideModal ? 'max-w-4xl' : 'max-w-md'
-            )}
+            className="w-full max-w-md h-[92vh] max-h-[92vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
                   <ArrowDownToLine className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
                     Tambah Stok Baru (Restok)
                   </h3>
-                  <p className="text-[9.5px] font-medium text-slate-500">
+                  <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
                     {restokTarget
                       ? `Tambah stok untuk ${restokTarget.name}`
-                      : 'Pilih produk yang ditambah stok baru dari owner / agen'}
+                      : 'Pilih produk yang ditambah stok baru'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveModal(null)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1506,8 +1903,8 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                 <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 shrink-0">
                   {renderModalFilterBar('blue')}
                 </div>
-                <div className="flex-1 overflow-y-auto p-3">
-                  <div className={cn('grid gap-2.5 items-start', useWideModal ? 'grid-cols-2' : 'grid-cols-1')}>
+                <div className="flex-1 overflow-y-auto p-2.5">
+                  <div className="grid grid-cols-1 gap-2 items-start">
                     {groupedModalRows.map(group => (
                       <div key={group.operator} className="space-y-1">
                         <div className="flex items-center gap-1.5 px-1">
@@ -1561,36 +1958,33 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
       {/* ═══════════════════════════════════════════════════════════════ */}
       {activeModal === 'akhir' && (
         <div
-          className="fixed inset-0 z-[125] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-2.5"
+          className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setActiveModal(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={cn(
-              'w-full h-[96vh] max-h-[96vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col',
-              useWideModal && !selectedEndRow ? 'max-w-4xl' : 'max-w-2xl'
-            )}
+            className="w-full max-w-md h-[92vh] max-h-[92vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+            <div className="bg-gradient-to-r from-sky-600 to-indigo-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
                   <ClipboardCheck className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
                     Atur Stok Akhir ({opnameTotals.filledCount}/{opnameRows.length})
                   </h3>
-                  <p className="text-[9.5px] font-medium text-slate-500">
+                  <p className="text-[10px] font-bold text-sky-100 mt-0.5 truncate">
                     {selectedEndRow
-                      ? 'Detail stok awal, tambah stok, QRIS, & atur sisa akhir'
-                      : 'Isi angka sisa rak atau tap produk untuk rincian detailnya'}
+                      ? 'Detail stok awal, tambah stok, QRIS & sisa akhir'
+                      : 'Isi angka sisa rak atau tap produk untuk rincian'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveModal(null)}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1611,19 +2005,19 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
 
               return (
                 <>
-                  <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                  <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
                     {/* Identitas Produk + Tombol Kembali ke Daftar */}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <ProviderLogo operator={product.operator} productName={product.name} size="sm" />
                         <div className="min-w-0">
                           <span className="text-[9.5px] font-black uppercase text-sky-600 dark:text-sky-400">
                             {product.operator}
                           </span>
-                          <h4 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
+                          <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
                             {product.name}
                           </h4>
-                          <p className="text-[10px] font-bold text-slate-400 tabular-nums">
+                          <p className="text-[9.5px] font-bold text-slate-400 tabular-nums">
                             Harga Jual {formatRupiah(product.sellingPrice).replace(',00', '')}
                           </p>
                         </div>
@@ -1638,7 +2032,7 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                     </div>
 
                     {/* Rincian Stok Awal, Tambah Stok Baru, Penjualan QRIS, Maks Sisa */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className="grid grid-cols-2 gap-1.5 text-center">
                       <div className="rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-2">
                         <p className="text-[9px] font-bold uppercase text-slate-400">Stok Sebelumnya</p>
                         <p className="text-sm font-black text-slate-800 dark:text-white tabular-nums mt-0.5">
@@ -1800,8 +2194,8 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                 </div>
 
                 {/* Daftar Minimalis: Hanya Nama Produk + Kolom Isi Stok Akhir */}
-                <div className="flex-1 overflow-y-auto p-3">
-                  <div className={cn('grid gap-2.5 items-start', useWideModal ? 'grid-cols-2' : 'grid-cols-1')}>
+                <div className="flex-1 overflow-y-auto p-2.5">
+                  <div className="grid grid-cols-1 gap-2 items-start">
                     {groupedModalRows.map(group => (
                       <div key={group.operator} className="space-y-1">
                         <div className="flex items-center gap-1.5 px-1">
@@ -1901,34 +2295,34 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
       {/* ═══════════════════════════════════════════════════════════════ */}
       {activeModal === 'closing' && (
         <div
-          className="fixed inset-0 z-[125] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-3"
+          className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setActiveModal(null)}
         >
           <form
             onSubmit={handleSubmitClosing}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-md max-h-[92vh] border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl flex flex-col"
+            className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-md h-[92vh] max-h-[92vh] border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase">
-                    Closing {activeShift?.shiftName}
+                <div className="min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
+                    Closing {isCashierMode && loginShiftName ? loginShiftName : activeShift?.shiftName}
                   </h3>
-                  <p className="text-[9.5px] font-medium text-slate-500">
+                  <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
                     Rekap akhir, cek uang fisik, dan kunci shift
                   </p>
                 </div>
               </div>
-              <button type="button" onClick={() => setActiveModal(null)} className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center cursor-pointer">
+              <button type="button" onClick={() => setActiveModal(null)} className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 space-y-3 overflow-y-auto flex-1">
+            <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
               {/* Peringatan keras jika ada input Atur Stok Akhir masih kosong */}
               {opnameTotals.filledCount < opnameRows.length && (
                 <div className="bg-amber-50 dark:bg-amber-950/45 border-2 border-amber-400 dark:border-amber-600 rounded-2xl p-3 space-y-2 shadow-xs">
@@ -2028,7 +2422,7 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
                   <input
                     type="text"
                     readOnly
-                    value={activeShift?.openedBy || actorName}
+                    value={isCashierMode ? (actorName || activeShift?.openedBy || 'Kasir') : (activeShift?.openedBy || actorName)}
                     className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-300"
                   />
                 </div>
@@ -2124,21 +2518,24 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-[135] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3"
+            className="fixed inset-0 z-[135] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
             onClick={() => setReviseTarget(null)}
           >
             <form
               onSubmit={handleSubmitRevise}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-sm border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl"
+              className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-md max-h-[88vh] border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl flex flex-col"
             >
-              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">Koreksi / Revisi Stok</h3>
-                <button type="button" onClick={() => setReviseTarget(null)} className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center cursor-pointer">
+              <div className="bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">Koreksi / Revisi Stok</h3>
+                  <p className="text-[10px] font-bold text-amber-100 mt-0.5 truncate">Catat penyesuaian stok dengan alasan wajib</p>
+                </div>
+                <button type="button" onClick={() => setReviseTarget(null)} className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="p-4 space-y-3">
+              <div className="p-3.5 space-y-2.5 overflow-y-auto">
                 <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl p-2.5 text-[10.5px]">
                   <p className="font-black text-slate-900 dark:text-white">{reviseTarget.name}</p>
                   <p className="text-slate-500 mt-0.5">Stok sistem sekarang: <strong>{reviseTarget.currentStock} pcs</strong></p>
@@ -2229,21 +2626,24 @@ export const PaketDataStokTab: React.FC<PaketDataStokTabProps> = ({
       {/* MODAL JUAL SUSULAN PASCA CLOSING */}
       {showSusulanModal && (
         <div
-          className="fixed inset-0 z-[130] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3"
+          className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowSusulanModal(false)}
         >
           <form
             onSubmit={handleSubmitSusulan}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-sm border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl"
+            className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-md max-h-[88vh] border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xl flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">Jual Susulan Pasca Closing</h3>
-              <button type="button" onClick={() => setShowSusulanModal(false)} className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center cursor-pointer">
+            <div className="bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">Jual Susulan Pasca Closing</h3>
+                <p className="text-[10px] font-bold text-amber-100 mt-0.5 truncate">Catat penjualan setelah tutup shift</p>
+              </div>
+              <button type="button" onClick={() => setShowSusulanModal(false)} className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-3">
+            <div className="p-3.5 space-y-2.5 overflow-y-auto">
               <div>
                 <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">Produk Terjual</label>
                 <select

@@ -6,6 +6,17 @@ import { formatRupiah, formatInputRupiah, cn } from '../lib/utils'
 import type { Transaction, Store } from '../types'
 import { supabase } from '../lib/supabase'
 import {
+  computePaketDataMainAppSummary,
+  PAKET_DATA_SUPABASE_SCHEMA,
+} from './paket-data/storage'
+import { fetchPaketDataClosingsFromCloud } from './paket-data/supabaseSync'
+import type { PaketDataClosingRecord } from './paket-data/types'
+import {
+  computePosKasirMainAppSummary,
+  fetchPosTransactionsFromCloud,
+  type PosTransactionCacheItem,
+} from '../lib/posSummaryHelper'
+import {
   TRANSFER_CHANNELS,
   getStoredCustomLabels,
   getChannelDisplayLabel,
@@ -15,7 +26,6 @@ import {
   resolveSystemId,
   getTransactionFinancials,
   sumWalletCashAndBankDeltas,
-  matchVoucherHandoverKasir,
   calculateWalletBalances,
   getTarikCashKeluar,
   isWalletModeEnabled,
@@ -175,6 +185,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const [showSaldoRealModal, setShowSaldoRealModal] = useState(false)
   const [showPerAppClosing, setShowPerAppClosing] = useState(false)
   const [showVoucherModal, setShowVoucherModal] = useState(false)
+  const [showPosModal, setShowPosModal] = useState(false)
   const [showKasDetailModal, setShowKasDetailModal] = useState(false)
   const [kasDetailFilter, setKasDetailFilter] = useState<'all' | 'masuk' | 'keluar' | 'lainnya'>('all')
   const [isAuditBannerMinimized, setIsAuditBannerMinimized] = useState(() => {
@@ -675,7 +686,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const [isSharing, setIsSharing] = React.useState(false);
 
   const [syncTrigger, setSyncTrigger] = useState(0)
-  const [cloudHandovers, setCloudHandovers] = useState<any[]>([])
+  const [cloudPdClosings, setCloudPdClosings] = useState<PaketDataClosingRecord[]>([])
+  const [cloudPosRows, setCloudPosRows] = useState<PosTransactionCacheItem[]>([])
 
   useEffect(() => {
     const handleSync = () => setSyncTrigger(prev => prev + 1)
@@ -684,124 +696,84 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   }, [])
 
   useEffect(() => {
-    if (!props.activeStoreId || props.activeStoreId === 'all') return;
+    const storeId = props.activeStoreId;
+    if (!storeId || storeId === 'all') return;
+    let cancelled = false;
     const fetchDirect = async () => {
-      try {
-        const { data } = await supabase.from('store_voucher_app_data').select('voucher_app_data').eq('store_id', props.activeStoreId).maybeSingle();
-        if (data && data.voucher_app_data && data.voucher_app_data['all_detailed_handovers']) {
-          setCloudHandovers(data.voucher_app_data['all_detailed_handovers']);
-          localStorage.setItem(`v_${props.activeStoreId}_all_detailed_handovers`, JSON.stringify(data.voucher_app_data['all_detailed_handovers']));
-          setSyncTrigger(prev => prev + 1);
-        }
-      } catch (err) { }
+      const [closingsData, posData] = await Promise.all([
+        fetchPaketDataClosingsFromCloud(storeId),
+        fetchPosTransactionsFromCloud(storeId),
+      ]);
+      if (!cancelled) {
+        if (closingsData) setCloudPdClosings(closingsData);
+        if (posData) setCloudPosRows(posData);
+        if (closingsData || posData) setSyncTrigger(prev => prev + 1);
+      }
     };
-    fetchDirect();
+    void fetchDirect();
+
+    const ch = supabase
+      .channel(`laporan-pd-pos-${props.activeStoreId}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: PAKET_DATA_SUPABASE_SCHEMA, table: 'shift_closings', filter: `store_id=eq.${props.activeStoreId}` },
+        () => { void fetchDirect(); }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pos_transactions', filter: `store_id=eq.${props.activeStoreId}` },
+        () => { void fetchDirect(); }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(ch);
+    };
   }, [props.activeStoreId]);
 
-  const { totalQtyLaku, totalUangKeseluruhan, totalUangQris, totalProfitVoucher, totalPascaClosingQty } = useMemo(() => {
+  const posSummary = useMemo(() => {
     if (!props.activeStoreId) {
-      return { totalQtyLaku: 0, totalUangKeseluruhan: 0, totalUangQris: 0, totalProfitVoucher: 0, totalPascaClosingQty: 0 }
+      return { totalTxCount: 0, totalQty: 0, totalOmset: 0, totalCashAmount: 0, totalQrisAmount: 0, totalProfit: 0 }
+    }
+    const effectiveKasir = props.kasirRole !== 'owner'
+      ? (props.currentUsername || props.filterKasir)
+      : props.filterKasir;
+    return computePosKasirMainAppSummary({
+      storeId: props.activeStoreId,
+      dateStr: props.filterTanggal,
+      targetKasir: effectiveKasir,
+      kasirList: props.kasirList,
+      fallbackCashierName: props.kasirName,
+      rowsOverride: cloudPosRows.length > 0 ? cloudPosRows : undefined,
+    });
+  }, [props.activeStoreId, props.filterTanggal, syncTrigger, props.filterKasir, props.kasirList, props.kasirRole, props.currentUsername, props.kasirName, cloudPosRows]);
+
+  const { totalQtyLaku, totalUangKeseluruhan, totalUangQris, totalProfitVoucher } = useMemo(() => {
+    if (!props.activeStoreId) {
+      return { totalQtyLaku: 0, totalUangKeseluruhan: 0, totalUangQris: 0, totalProfitVoucher: 0 }
     }
 
-    let qty = 0
-    let uang = 0
-    let qris = 0
-    let profit = 0
-    let pascaQty = 0
+    const effectiveKasir = props.kasirRole !== 'owner'
+      ? (props.currentUsername || props.filterKasir)
+      : props.filterKasir;
 
-    // Get the list of cashiers to iterate over. If filterKasir is set, only use that.
-    let cashierIds = ['c1', 'cashier-1'] // default fallback dummy cashiers
-    if (props.kasirList) {
-      const keys = Object.keys(props.kasirList)
-      if (keys.length > 0) {
-        cashierIds = [...cashierIds, ...keys.map(k => `c_${k}`)]
-      }
-    }
-
-    if (props.filterKasir && props.filterKasir !== 'Semua') {
-      // Only filter by the specific selected cashier
-      cashierIds = [`c_${props.filterKasir}`]
-    }
-
-    // 1. Ambil data dari shift yang sudah ditutup (detailedHandovers)
-    // Prioritaskan state cloudHandovers (SQL langsung) jika ada, kalau tidak fallback ke localstorage
-    const savedHandovers = cloudHandovers.length > 0 ? JSON.stringify(cloudHandovers) : (localStorage.getItem(`v_${props.activeStoreId || 'default'}_all_detailed_handovers`) || localStorage.getItem(`detailed_handovers_${props.activeStoreId || 'default'}`));
-    let closedHandoversToday: any[] = [];
-    if (savedHandovers) {
-      try {
-        const handovers = JSON.parse(savedHandovers);
-        closedHandoversToday = handovers.filter((h: any) => {
-           let hDate = h.date; // Fallback to h.date if timestamp is invalid or missing
-           if (h.timestamp) {
-             try {
-               hDate = new Date(new Date(h.timestamp).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-             } catch(err) {}
-           }
-           const dateMatch = hDate === props.filterTanggal;
-
-           // Jika kasir yang login, paksa filter ke kasir tersebut; jika Owner, ikut filterKasir
-           const effectiveVoucherKasir = props.kasirRole !== 'owner'
-             ? (props.currentUsername || props.filterKasir)
-             : props.filterKasir;
-           const cashierMatch = matchVoucherHandoverKasir(h, effectiveVoucherKasir, props.kasirList, props.kasirName);
-
-           return dateMatch && cashierMatch;
-        });
-      } catch (e) { }
-    }
-
-    // Hitung data dari shift yang ditutup
-    closedHandoversToday.forEach((h: any) => {
-      uang += h.totalSalesAmount || 0;
-      qris += h.qrisAmount || 0;
-      qty += h.totalSoldPcs || 0;
+    const summary = computePaketDataMainAppSummary({
+      storeId: props.activeStoreId,
+      dateStr: props.filterTanggal,
+      targetKasir: effectiveKasir,
+      kasirList: props.kasirList,
+      fallbackCashierName: props.kasirName,
+      closingsOverride: cloudPdClosings.length > 0 ? cloudPdClosings : undefined,
     });
 
-    const lastHandoverTime = closedHandoversToday.length > 0
-      ? Math.max(...closedHandoversToday.map((h: any) => new Date(h.timestamp).getTime()))
-      : 0;
-
-    // (ATAS PERMINTAAN USER: DATA YANG SEDANG BERJALAN JANGAN DIHITUNG)
-    // Blok "2. Ambil data dari shift aktif" TELAH DIHAPUS.
-
-    // Fallback if data still exists in old format (Hanya jika uang & qty masih 0, menandakan belum ada tutup shift yang ditemukan)
-    if (qty === 0 && uang === 0) {
-      const savedOldV = localStorage.getItem(`alphaPro_${props.activeStoreId}_stok_voucher_${props.filterTanggal}`)
-      const savedOldQ = localStorage.getItem(`alphaPro_${props.activeStoreId}_stok_qris_${props.filterTanggal}`)
-
-      if (savedOldV) {
-        try {
-          const dataVoucher = JSON.parse(savedOldV)
-          Object.values(dataVoucher).forEach((items: any) => {
-            items.forEach((item: any) => {
-              const laku = Math.max(0, item.awal - item.akhir)
-              qty += laku
-              uang += laku * item.price
-              if (item.modal) {
-                profit += laku * (item.price - item.modal)
-              }
-            });
-          });
-        } catch (e) { }
-      }
-      if (savedOldQ) {
-        try {
-          const dataQris = JSON.parse(savedOldQ)
-          dataQris.forEach((item: any) => {
-            qris += item.harga * item.qty
-          });
-        } catch (e) { }
-      }
-    }
-
     return {
-      totalQtyLaku: qty,
-      totalUangKeseluruhan: uang,
-      totalUangQris: qris,
-      totalProfitVoucher: profit,
-      totalPascaClosingQty: pascaQty
+      totalQtyLaku: summary.totalSoldPcs,
+      totalUangKeseluruhan: summary.totalOmset,
+      totalUangQris: summary.totalQrisAmount,
+      totalProfitVoucher: summary.totalProfit,
     }
-  }, [props.activeStoreId, props.filterTanggal, syncTrigger, props.filterKasir, props.kasirList, props.kasirRole, props.currentUsername, props.kasirName])
+  }, [props.activeStoreId, props.filterTanggal, syncTrigger, props.filterKasir, props.kasirList, props.kasirRole, props.currentUsername, props.kasirName, cloudPdClosings])
 
   const walletMode = isWalletModeEnabled(props.financialSettings);
 
@@ -907,7 +879,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
     const totalAdmin = sumAdmin(props.transactions.filter(t => !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const totalSaldoKasLama = props.kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik - walletDeltas.laciOutDelta;
-    const totalSaldoKas = totalSaldoKasLama + totalTunaiVoucher;
+    const totalSaldoKas = totalSaldoKasLama + totalTunaiVoucher + posSummary.totalCashAmount;
 
     const txCount = props.transactions.filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')).length;
     const uangMasuk = sumModalRiil(props.transactions.filter(t => (t.kategori !== 'Tarik Tunai' && getTransactionSystemId(t, customLabels) !== 'TARIK') && !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
@@ -1162,7 +1134,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(8);
         pdf.setTextColor(80, 80, 100);
-        pdf.text('REKAP VOUCHER:', 15, y + 8);
+        pdf.text('REKAP PAKET DATA:', 15, y + 8);
 
         pdf.setFont('helvetica', 'normal');
         pdf.text(`Laku: ${totalQtyLaku} pcs`, 50, y + 8);
@@ -1260,6 +1232,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Penjualan Digital', currentPenjualanDigital);
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Penjualan Aksesoris', currentTotalAksesoris);
         col1Y = drawPDFDetailRow(col1X, col1Y, 'Total Admin Fee', currentTotalAdmin);
+        col1Y = drawPDFDetailRow(col1X, col1Y, 'Penjualan Paket Data', totalTunaiVoucher);
+        col1Y = drawPDFDetailRow(col1X, col1Y, 'Penjualan POS Kasir', posSummary.totalCashAmount);
 
         col1Y += 2;
         pdf.setFont('helvetica', 'bold');
@@ -1282,17 +1256,31 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         pdf.text(formatRupiah(currentTotalSaldoKas), col1X + 89, col1Y + 5.8, { align: 'right' });
         col1Y += 9;
 
-        // Col 2: Kas Lainnya
+        // Col 2: Kas Masuk Non Tunai (Dompet Owner)
         let col2Y = startY;
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9.5);
         pdf.setTextColor(124, 58, 237);
-        pdf.text('KAS LAINNYA', col2X, col2Y);
+        pdf.text('KAS MASUK NON TUNAI (DOMPET OWNER)', col2X, col2Y);
         col2Y += 3.5;
 
         col2Y = drawPDFDetailRow(col2X, col2Y, 'Admin Dalam/Non Tunai', totalAdminDalam);
         col2Y = drawPDFDetailRow(col2X, col2Y, 'Transaksi Non Tunai', totalNonTunai);
         col2Y = drawPDFDetailRow(col2X, col2Y, 'Transaksi Khusus', totalKhusus);
+        col2Y = drawPDFDetailRow(col2X, col2Y, 'Penjualan Paket Data', totalUangQris);
+        col2Y = drawPDFDetailRow(col2X, col2Y, 'Penjualan POS Kasir', posSummary.totalQrisAmount);
+
+        col2Y += 2;
+        const pdfDompetOwner = totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount + currentTotalTarik;
+        pdf.setFillColor(30, 41, 59);
+        pdf.rect(col2X, col2Y, 92, 9, 'F');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(253, 224, 71);
+        pdf.text('DOMPET OWNER', col2X + 3, col2Y + 5.8);
+        pdf.setFontSize(9.5);
+        pdf.text(formatRupiah(pdfDompetOwner), col2X + 89, col2Y + 5.8, { align: 'right' });
+        col2Y += 9;
 
         col2Y += 2;
         pdf.setFillColor(124, 58, 237);
@@ -1497,10 +1485,14 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           `💵 *Saldo Laci Kasir:* *${formatRupiah(currentTotalSaldoKas)}*`,
           `🏦 *Saldo Bank:* *${formatRupiah(currentSaldoBank)}*`,
           `==================================`,
-          `🎟️ *REKAP PENJUALAN VOUCHER*`,
+          `📦 *REKAP PENJUALAN PAKET DATA*`,
           `• Laku: ${totalQtyLaku} pcs`,
           `• Tunai: ${formatRupiah(totalUangKeseluruhan - totalUangQris)}`,
           `• QRIS: ${formatRupiah(totalUangQris)}`,
+          `🛒 *REKAP PENJUALAN POS KASIR*`,
+          `• Struk/Item: ${posSummary.totalTxCount} trx (${posSummary.totalQty} item)`,
+          `• Tunai: ${formatRupiah(posSummary.totalCashAmount)}`,
+          `• QRIS: ${formatRupiah(posSummary.totalQrisAmount)}`,
           `==================================`,
           `📊 *REKAP PER KATEGORI*`
         ].filter(Boolean);
@@ -1515,17 +1507,23 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         lines.push(`• Penjualan Digital: ${formatRupiah(currentPenjualanDigital)}`);
         lines.push(`• Penjualan Aksesoris: ${formatRupiah(currentTotalAksesoris)}`);
         lines.push(`• Total Admin Fee: ${formatRupiah(currentTotalAdmin)}`);
+        lines.push(`• Penjualan Paket Data (Tunai): ${formatRupiah(totalTunaiVoucher)}`);
+        lines.push(`• Penjualan POS Kasir (Tunai): ${formatRupiah(posSummary.totalCashAmount)}`);
 
         lines.push(`==================================`);
         lines.push(`📤 *KAS KELUAR*`);
+        lines.push(`_(Uang keluar laci Kasir > Masuk ke Dompet Owner)_`);
         lines.push(`• Tarik Tunai Nasabah: -${formatRupiah(currentTotalTarik)}`);
 
         lines.push(`==================================`);
-        lines.push(`💼 *KAS LAINNYA*`);
+        lines.push(`💼 *KAS MASUK NON TUNAI (DOMPET OWNER)*`);
         lines.push(`• Admin Dalam: ${formatRupiah(totalAdminDalam)}`);
         lines.push(`• Transaksi Non Tunai: ${formatRupiah(totalNonTunai)}`);
         lines.push(`• Transaksi Khusus: ${formatRupiah(totalKhusus)}`);
-        lines.push(`*Total Kas Lainnya:* ${formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus)}`);
+        lines.push(`• Penjualan Paket Data (QRIS): ${formatRupiah(totalUangQris)}`);
+        lines.push(`• Penjualan POS Kasir (QRIS): ${formatRupiah(posSummary.totalQrisAmount)}`);
+        lines.push(`*Total Non Tunai:* ${formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount)}`);
+        lines.push(`👛 *Dompet Owner (Non Tunai + Tarik):* *${formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount + currentTotalTarik)}*`);
 
         lines.push(`==================================`);
         lines.push(`⚖️ *JURNAL PENYESUAIAN SALDO*`);
@@ -1594,13 +1592,20 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         csvContent += `"Penjualan Digital",${currentPenjualanDigital}\n`;
         csvContent += `"Penjualan Aksesoris",${currentTotalAksesoris}\n`;
         csvContent += `"Total Admin Fee",${currentTotalAdmin}\n`;
+        csvContent += `"Penjualan Paket Data (Tunai)",${totalTunaiVoucher}\n`;
+        csvContent += `"Penjualan POS Kasir (Tunai)",${posSummary.totalCashAmount}\n`;
         csvContent += `"Tarik Tunai Nasabah",-${currentTotalTarik}\n`;
-        csvContent += `"Total KAS LAINNYA",${totalAdminDalam + totalNonTunai + totalKhusus}\n`;
+        csvContent += `"Total KAS MASUK NON TUNAI",${totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount}\n`;
         csvContent += `"TOTAL SALDO LACI KASIR",${currentTotalSaldoKas}\n`;
-        csvContent += `\nRekap Penjualan Voucher\n`;
-        csvContent += `"Voucher Laku (Qty)",${totalQtyLaku}\n`;
-        csvContent += `"Voucher Tunai",${totalUangKeseluruhan - totalUangQris}\n`;
-        csvContent += `"Voucher QRIS",${totalUangQris}\n`;
+        csvContent += `\nRekap Penjualan Paket Data\n`;
+        csvContent += `"Paket Data Laku (Qty)",${totalQtyLaku}\n`;
+        csvContent += `"Paket Data Tunai",${totalUangKeseluruhan - totalUangQris}\n`;
+        csvContent += `"Paket Data QRIS",${totalUangQris}\n`;
+        csvContent += `\nRekap Penjualan POS Kasir\n`;
+        csvContent += `"POS Kasir Transaksi",${posSummary.totalTxCount}\n`;
+        csvContent += `"POS Kasir Item Laku",${posSummary.totalQty}\n`;
+        csvContent += `"POS Kasir Tunai",${posSummary.totalCashAmount}\n`;
+        csvContent += `"POS Kasir QRIS",${posSummary.totalQrisAmount}\n`;
 
         if (catatanKasir.trim()) {
           csvContent += `\nCatatan Kasir\n`;
@@ -2179,9 +2184,9 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               {renderDelta(currentTotalTarik, yesterdayStats?.tarik, true)}
             </div>
 
-            {/* 4. VOUCHER & QRIS */}
+            {/* 4. PAKET DATA & QRIS */}
             <div className="flex flex-col justify-between items-center text-center px-3 py-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Voucher & Non-Tunai</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Paket Data &amp; Non-Tunai</span>
               <span className="text-xl font-black text-indigo-600 dark:text-indigo-400 my-1 leading-none">
                 {totalQtyLaku} <span className="text-xs font-bold text-slate-400">pcs</span>
               </span>
@@ -2308,24 +2313,42 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                         <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Modal Tunai</span>
                         <span className="font-black text-slate-800 dark:text-slate-200">{formatRupiah(props.kasModal)}</span>
                       </div>
-                      <div className="flex justify-between items-center bg-blue-50/50 dark:bg-blue-950/20 px-2.5 py-1.5 rounded-xl border border-blue-100/50 dark:border-blue-900/30">
-                        <span className="text-[11px] font-bold text-blue-700 dark:text-blue-400">Digital</span>
-                        <span className="font-black text-blue-600 dark:text-blue-400">{formatRupiah(currentPenjualanDigital)}</span>
-                      </div>
-                      <div className="flex justify-between items-center bg-fuchsia-50/50 dark:bg-fuchsia-950/20 px-2.5 py-1.5 rounded-xl border border-fuchsia-100/50 dark:border-fuchsia-900/30">
-                        <span className="text-[11px] font-bold text-fuchsia-700 dark:text-fuchsia-400">Aksesoris</span>
-                        <span className="font-black text-fuchsia-600 dark:text-fuchsia-400">{formatRupiah(currentTotalAksesoris)}</span>
-                      </div>
-                      <div className="flex justify-between items-center bg-emerald-50/50 dark:bg-emerald-950/20 px-2.5 py-1.5 rounded-xl border border-emerald-100/50 dark:border-emerald-900/30">
-                        <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Admin Fee</span>
-                        <span className="font-black text-emerald-600 dark:text-emerald-400">{formatRupiah(currentTotalAdmin)}</span>
-                      </div>
+                      {currentPenjualanDigital !== 0 && (
+                        <div className="flex justify-between items-center bg-blue-50/50 dark:bg-blue-950/20 px-2.5 py-1.5 rounded-xl border border-blue-100/50 dark:border-blue-900/30">
+                          <span className="text-[11px] font-bold text-blue-700 dark:text-blue-400">Digital</span>
+                          <span className="font-black text-blue-600 dark:text-blue-400">{formatRupiah(currentPenjualanDigital)}</span>
+                        </div>
+                      )}
+                      {currentTotalAksesoris !== 0 && (
+                        <div className="flex justify-between items-center bg-fuchsia-50/50 dark:bg-fuchsia-950/20 px-2.5 py-1.5 rounded-xl border border-fuchsia-100/50 dark:border-fuchsia-900/30">
+                          <span className="text-[11px] font-bold text-fuchsia-700 dark:text-fuchsia-400">Aksesoris</span>
+                          <span className="font-black text-fuchsia-600 dark:text-fuchsia-400">{formatRupiah(currentTotalAksesoris)}</span>
+                        </div>
+                      )}
+                      {currentTotalAdmin !== 0 && (
+                        <div className="flex justify-between items-center bg-emerald-50/50 dark:bg-emerald-950/20 px-2.5 py-1.5 rounded-xl border border-emerald-100/50 dark:border-emerald-900/30">
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Admin Fee</span>
+                          <span className="font-black text-emerald-600 dark:text-emerald-400">{formatRupiah(currentTotalAdmin)}</span>
+                        </div>
+                      )}
+                      {totalTunaiVoucher !== 0 && (
+                        <div className="flex justify-between items-center bg-teal-50/50 dark:bg-teal-950/20 px-2.5 py-1.5 rounded-xl border border-teal-100/50 dark:border-teal-900/30">
+                          <span className="text-[11px] font-bold text-teal-700 dark:text-teal-400">Penjualan Paket Data</span>
+                          <span className="font-black text-teal-600 dark:text-teal-400">{formatRupiah(totalTunaiVoucher)}</span>
+                        </div>
+                      )}
+                      {posSummary.totalCashAmount !== 0 && (
+                        <div className="flex justify-between items-center bg-cyan-50/50 dark:bg-cyan-950/20 px-2.5 py-1.5 rounded-xl border border-cyan-100/50 dark:border-cyan-900/30">
+                          <span className="text-[11px] font-bold text-cyan-700 dark:text-cyan-400">Penjualan POS Kasir</span>
+                          <span className="font-black text-cyan-600 dark:text-cyan-400">{formatRupiah(posSummary.totalCashAmount)}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-700/60 flex justify-between items-center">
                     <span className="text-[10px] font-black text-slate-400 uppercase">Total Masuk</span>
                     <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">
-                      {formatRupiah(props.kasModal + currentPenjualanDigital + currentTotalAksesoris + currentTotalAdmin)}
+                      {formatRupiah(props.kasModal + currentPenjualanDigital + currentTotalAksesoris + currentTotalAdmin + totalTunaiVoucher + posSummary.totalCashAmount)}
                     </span>
                   </div>
                 </div>
@@ -2340,7 +2363,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                       <div className="flex justify-between items-center bg-rose-50/50 dark:bg-rose-950/20 px-2.5 py-2 rounded-xl border border-rose-100/50 dark:border-rose-900/30">
                         <div>
                           <span className="text-[11px] font-bold text-rose-700 dark:text-rose-400 block">Tarik Tunai</span>
-                          <span className="text-[8px] text-slate-400 font-medium">Uang laci diserahkan ke pembeli</span>
+                          <span className="text-[8px] text-slate-400 font-medium">Uang keluar laci Kasir &gt; Masuk ke Dompet Owner</span>
                         </div>
                         <span className="font-black text-rose-600 dark:text-rose-400">-{formatRupiah(currentTotalTarik)}</span>
                       </div>
@@ -2354,36 +2377,77 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                   </div>
                 </div>
 
-                {/* 3. Kas Lainnya */}
+                {/* 3. Kas Masuk Non Tunai (Dompet Owner) */}
                 <div className="flex flex-col justify-between pl-0 md:pl-4 pt-4 md:pt-0">
                   <div>
                     <div className="mb-2">
                       <span className="text-[11px] font-black text-purple-600 dark:text-purple-400 uppercase tracking-widest flex items-center gap-1.5">
-                        <i className="fa-solid fa-layer-group text-xs"></i> KAS LAINNYA
+                        <i className="fa-solid fa-layer-group text-xs"></i> KAS MASUK NON TUNAI (Dompet owner)
                       </span>
-                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-tight mt-0.5">Catatan di luar laci fisik</p>
+                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-tight mt-0.5">Pemasukan Non tunai Via Qris atau TF</p>
                     </div>
                     <div className="space-y-1.5 text-xs">
-                      <div className="flex justify-between items-center bg-purple-50/50 dark:bg-purple-950/20 px-2.5 py-1.5 rounded-xl border border-purple-100/50 dark:border-purple-900/30">
-                        <span className="text-[11px] font-bold text-purple-700 dark:text-purple-400">Admin Dalam</span>
-                        <span className="font-black text-purple-600 dark:text-purple-400">{formatRupiah(totalAdminDalam)}</span>
-                      </div>
-                      <div className="flex justify-between items-center bg-indigo-50/50 dark:bg-indigo-950/20 px-2.5 py-1.5 rounded-xl border border-indigo-100/50 dark:border-indigo-900/30">
-                        <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400">Non-Tunai / QRIS</span>
-                        <span className="font-black text-indigo-600 dark:text-indigo-400">{formatRupiah(totalNonTunai)}</span>
-                      </div>
-                      <div className="flex justify-between items-center bg-fuchsia-50/50 dark:bg-fuchsia-950/20 px-2.5 py-1.5 rounded-xl border border-fuchsia-100/50 dark:border-fuchsia-900/30">
-                        <span className="text-[11px] font-bold text-fuchsia-700 dark:text-fuchsia-400">Khusus</span>
-                        <span className="font-black text-fuchsia-600 dark:text-fuchsia-400">{formatRupiah(totalKhusus)}</span>
-                      </div>
+                      {totalAdminDalam !== 0 && (
+                        <div className="flex justify-between items-center bg-purple-50/50 dark:bg-purple-950/20 px-2.5 py-1.5 rounded-xl border border-purple-100/50 dark:border-purple-900/30">
+                          <span className="text-[11px] font-bold text-purple-700 dark:text-purple-400">Admin Dalam</span>
+                          <span className="font-black text-purple-600 dark:text-purple-400">{formatRupiah(totalAdminDalam)}</span>
+                        </div>
+                      )}
+                      {totalNonTunai !== 0 && (
+                        <div className="flex justify-between items-center bg-indigo-50/50 dark:bg-indigo-950/20 px-2.5 py-1.5 rounded-xl border border-indigo-100/50 dark:border-indigo-900/30">
+                          <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400">Non-Tunai / QRIS</span>
+                          <span className="font-black text-indigo-600 dark:text-indigo-400">{formatRupiah(totalNonTunai)}</span>
+                        </div>
+                      )}
+                      {totalKhusus !== 0 && (
+                        <div className="flex justify-between items-center bg-fuchsia-50/50 dark:bg-fuchsia-950/20 px-2.5 py-1.5 rounded-xl border border-fuchsia-100/50 dark:border-fuchsia-900/30">
+                          <span className="text-[11px] font-bold text-fuchsia-700 dark:text-fuchsia-400">Khusus</span>
+                          <span className="font-black text-fuchsia-600 dark:text-fuchsia-400">{formatRupiah(totalKhusus)}</span>
+                        </div>
+                      )}
+                      {totalUangQris !== 0 && (
+                        <div className="flex justify-between items-center bg-sky-50/50 dark:bg-sky-950/20 px-2.5 py-1.5 rounded-xl border border-sky-100/50 dark:border-sky-900/30">
+                          <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400">Penjualan Paket Data</span>
+                          <span className="font-black text-sky-600 dark:text-sky-400">{formatRupiah(totalUangQris)}</span>
+                        </div>
+                      )}
+                      {posSummary.totalQrisAmount !== 0 && (
+                        <div className="flex justify-between items-center bg-cyan-50/50 dark:bg-cyan-950/20 px-2.5 py-1.5 rounded-xl border border-cyan-100/50 dark:border-cyan-900/30">
+                          <span className="text-[11px] font-bold text-cyan-700 dark:text-cyan-400">Penjualan POS Kasir</span>
+                          <span className="font-black text-cyan-600 dark:text-cyan-400">{formatRupiah(posSummary.totalQrisAmount)}</span>
+                        </div>
+                      )}
+                      {(totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount) === 0 && (
+                        <p className="text-[10px] font-bold text-slate-400 text-center py-3">Belum ada pemasukan non tunai</p>
+                      )}
                     </div>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-700/60 flex justify-between items-center">
-                    <span className="text-[10px] font-black text-slate-400 uppercase">Total Non-Laci</span>
+                    <span className="text-[10px] font-black text-slate-400 uppercase">Total Non Tunai</span>
                     <span className="text-xs font-black text-purple-600 dark:text-purple-400">
-                      {formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus)}
+                      {formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount)}
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* Footer 2 Kolom Sejejer: Saldo Laci Kasir & Dompet Owner */}
+              <div className="grid grid-cols-2 gap-3 pt-3 mt-3 border-t border-slate-100 dark:border-slate-700/60">
+                <div className="rounded-2xl bg-[#051c5f] px-4 py-2.5 text-white flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[9px] font-black uppercase tracking-wider text-blue-300">Saldo Laci Kasir</p>
+                    <p className="text-[8px] font-bold text-blue-200/70 uppercase">Kas Masuk − Kas Keluar</p>
+                  </div>
+                  <span className="text-sm font-black text-emerald-400 tabular-nums">{formatRupiah(currentTotalSaldoKas)}</span>
+                </div>
+                <div className="rounded-2xl bg-gradient-to-br from-slate-800 via-slate-900 to-zinc-900 px-4 py-2.5 text-white flex items-center justify-between gap-2 border border-amber-400/25">
+                  <div>
+                    <p className="text-[9px] font-black uppercase tracking-wider text-amber-300">Dompet Owner</p>
+                    <p className="text-[8px] font-bold text-slate-400 uppercase">Non Tunai + Tarik Tunai</p>
+                  </div>
+                  <span className="text-sm font-black text-amber-300 tabular-nums">
+                    {formatRupiah(totalAdminDalam + totalNonTunai + totalKhusus + totalUangQris + posSummary.totalQrisAmount + currentTotalTarik)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -2495,24 +2559,28 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               </div>
             </div>
 
-            {/* Card 2: Ringkasan Penjualan Voucher & QRIS */}
-            <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700/60">
+            {/* Card 2: Ringkasan Penjualan Paket Data & QRIS */}
+            {(totalUangKeseluruhan > 0 || totalQtyLaku > 0) && (
+            <div
+              onClick={() => setShowVoucherModal(true)}
+              className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700/60 cursor-pointer hover:border-emerald-300 transition-colors"
+            >
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <i className="fa-solid fa-ticket text-indigo-500 text-xs"></i>
+                  <i className="fa-solid fa-box-open text-indigo-500 text-xs"></i>
                   <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                    Voucher Fisik & QRIS
+                    Paket Data &amp; QRIS
                   </h4>
                 </div>
-                <span className="text-[9px] font-bold text-slate-400 uppercase">Rekap Kasir</span>
+                <span className="text-[9px] font-bold text-slate-400 uppercase">Rekap Closing Shift ›</span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="p-2.5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100/60 dark:border-blue-900/30">
-                  <span className="text-[9px] font-black text-blue-600 dark:text-blue-400 uppercase block">Voucher Terjual</span>
+                  <span className="text-[9px] font-black text-blue-600 dark:text-blue-400 uppercase block">Terjual</span>
                   <span className="text-base font-black text-slate-800 dark:text-white mt-0.5 block">{totalQtyLaku} <span className="text-[10px] text-slate-400 font-bold">pcs</span></span>
                 </div>
                 <div className="p-2.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-100/60 dark:border-emerald-900/30">
-                  <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase block">Tunai Voucher</span>
+                  <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase block">Tunai Paket Data</span>
                   <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-1 block truncate" title={formatRupiah(totalTunaiVoucher)}>
                     {formatRupiah(totalTunaiVoucher)}
                   </span>
@@ -2525,6 +2593,43 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 </div>
               </div>
             </div>
+            )}
+
+            {/* Card 2B: Ringkasan Penjualan POS Kasir */}
+            {(posSummary.totalOmset > 0 || posSummary.totalTxCount > 0 || posSummary.totalQty > 0) && (
+            <div
+              onClick={() => setShowPosModal(true)}
+              className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700/60 cursor-pointer hover:border-blue-300 transition-colors"
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <i className="fa-solid fa-store text-blue-600 text-xs"></i>
+                  <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+                    POS Kasir &amp; QRIS
+                  </h4>
+                </div>
+                <span className="text-[9px] font-bold text-slate-400 uppercase">{posSummary.totalTxCount} Struk ›</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100/60 dark:border-blue-900/30">
+                  <span className="text-[9px] font-black text-blue-600 dark:text-blue-400 uppercase block">Terjual</span>
+                  <span className="text-base font-black text-slate-800 dark:text-white mt-0.5 block">{posSummary.totalQty} <span className="text-[10px] text-slate-400 font-bold">pcs</span></span>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-100/60 dark:border-emerald-900/30">
+                  <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase block">Tunai POS</span>
+                  <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-1 block truncate" title={formatRupiah(posSummary.totalCashAmount)}>
+                    {formatRupiah(posSummary.totalCashAmount)}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-sky-50/60 dark:bg-sky-950/20 border border-sky-100/60 dark:border-sky-900/30">
+                  <span className="text-[9px] font-black text-sky-600 dark:text-sky-400 uppercase block">QRIS Non-Tunai</span>
+                  <span className="text-xs font-black text-sky-600 dark:text-sky-400 mt-1 block truncate" title={formatRupiah(posSummary.totalQrisAmount)}>
+                    {formatRupiah(posSummary.totalQrisAmount)}
+                  </span>
+                </div>
+              </div>
+            </div>
+            )}
 
             {/* Card 3: Catatan Kasir */}
             <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 border border-slate-100 dark:border-slate-700/60 shadow-sm">
@@ -3063,29 +3168,133 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <p className="text-[7.5px] text-slate-400 font-medium leading-tight mt-1.5">Total semua uang cash di laci kasir</p>
           </div>
 
-          {/* Baris 2 Kiri: Penjualan Digital */}
-          <div className="bg-gradient-to-br from-indigo-500 to-purple-600 p-3 rounded-2xl shadow-md relative overflow-hidden flex flex-col justify-between">
-            <div>
-              <p className="text-[9px] text-white/90 font-bold uppercase tracking-widest leading-tight mb-0.5">Penjualan Digital</p>
-              <p className="text-sm sm:text-base font-black text-white drop-shadow-sm truncate">{formatRupiah(currentTotalSaldoKasLama)}</p>
-            </div>
-            <p className="text-[7.5px] text-indigo-100 font-medium leading-tight mt-1.5 opacity-80">Transfer, e-wallet, pulsa, aksesoris, dll</p>
-          </div>
+          {/* Kartu Penjualan Pintar: Hanya muncul bila ada nominal / transaksi */}
+          {(() => {
+            const hasDigital = currentTotalSaldoKasLama > 0;
+            const hasPaketData = totalUangKeseluruhan > 0 || totalQtyLaku > 0;
+            const hasPosKasir = posSummary.totalOmset > 0 || posSummary.totalTxCount > 0 || posSummary.totalQty > 0;
 
-          {/* Baris 2 Kanan: Penjualan Voucher */}
-          <div
-            onClick={() => setShowVoucherModal(true)}
-            className="bg-gradient-to-br from-emerald-500 to-green-600 p-3 rounded-2xl shadow-md relative overflow-hidden cursor-pointer hover:opacity-90 transition-all flex flex-col justify-between"
-          >
-            <div className="flex items-start justify-between">
-              <p className="text-[9px] text-white/90 font-bold uppercase tracking-widest leading-tight mb-0.5">Penjualan Voucher</p>
-              <span className="bg-white/25 rounded-full w-4 h-4 flex items-center justify-center shrink-0 ml-1">
-                <i className="fa-solid fa-chevron-right text-white text-[7px]"></i>
-              </span>
-            </div>
-            <p className="text-sm sm:text-base font-black text-white drop-shadow-sm truncate">{formatRupiah(totalUangKeseluruhan)}</p>
-            <p className="text-[7.5px] text-emerald-100 font-medium leading-tight mt-1.5 opacity-80">Total pendapatan cash & qris voucher fisik</p>
-          </div>
+            const activeCards: Array<{ key: string; render: (isFullSpan: boolean) => React.ReactNode }> = [];
+
+            if (hasDigital) {
+              activeCards.push({
+                key: 'digital',
+                render: (isFullSpan) => (
+                  <div
+                    key="digital"
+                    className={cn(
+                      "bg-gradient-to-br from-indigo-500 to-purple-600 p-3 rounded-2xl shadow-md relative overflow-hidden flex flex-col justify-between",
+                      isFullSpan && "col-span-2"
+                    )}
+                  >
+                    <div>
+                      <p className="text-[9px] text-white/90 font-bold uppercase tracking-widest leading-tight mb-0.5">Penjualan Digital</p>
+                      <p className="text-sm sm:text-base font-black text-white drop-shadow-sm truncate">{formatRupiah(currentTotalSaldoKasLama)}</p>
+                    </div>
+                    <p className="text-[7.5px] text-indigo-100 font-medium leading-tight mt-1.5 opacity-80">Transfer, e-wallet, pulsa, aksesoris, dll</p>
+                  </div>
+                )
+              });
+            }
+
+            if (hasPaketData) {
+              activeCards.push({
+                key: 'paket-data',
+                render: (isFullSpan) => (
+                  <div
+                    key="paket-data"
+                    onClick={() => setShowVoucherModal(true)}
+                    className={cn(
+                      "bg-gradient-to-br from-emerald-500 to-green-600 p-3 rounded-2xl shadow-md relative overflow-hidden cursor-pointer hover:opacity-90 transition-all",
+                      isFullSpan ? "col-span-2 flex items-center justify-between gap-2" : "flex flex-col justify-between"
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between">
+                        <p className="text-[9px] text-white/90 font-bold uppercase tracking-widest leading-tight mb-0.5">Penjualan Paket Data</p>
+                        {!isFullSpan && (
+                          <span className="bg-white/25 rounded-full w-4 h-4 flex items-center justify-center shrink-0 ml-1">
+                            <i className="fa-solid fa-chevron-right text-white text-[7px]"></i>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm sm:text-base font-black text-white drop-shadow-sm truncate">{formatRupiah(totalUangKeseluruhan)}</p>
+                      <p className="text-[7.5px] text-emerald-100 font-medium leading-tight mt-1 opacity-90">
+                        {isFullSpan
+                          ? `Total pendapatan cash & qris paket data (${totalQtyLaku} pcs)`
+                          : `Tunai: ${formatRupiah(totalTunaiVoucher)} • QRIS: ${formatRupiah(totalUangQris)}`}
+                      </p>
+                    </div>
+                    {isFullSpan && (
+                      <div className="text-right shrink-0 flex items-center gap-2">
+                        <div className="text-[8.5px] font-bold text-white/95 space-y-0.5">
+                          <p>Tunai: {formatRupiah(totalTunaiVoucher)}</p>
+                          <p>QRIS: {formatRupiah(totalUangQris)}</p>
+                        </div>
+                        <span className="bg-white/25 rounded-full w-5 h-5 flex items-center justify-center shrink-0">
+                          <i className="fa-solid fa-chevron-right text-white text-[8px]"></i>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )
+              });
+            }
+
+            if (hasPosKasir) {
+              activeCards.push({
+                key: 'pos-kasir',
+                render: (isFullSpan) => (
+                  <div
+                    key="pos-kasir"
+                    onClick={() => setShowPosModal(true)}
+                    className={cn(
+                      "bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 p-3 rounded-2xl shadow-md relative overflow-hidden cursor-pointer hover:opacity-95 transition-all",
+                      isFullSpan ? "col-span-2 flex items-center justify-between gap-2" : "flex flex-col justify-between"
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between">
+                        <p className="text-[9px] text-white/90 font-bold uppercase tracking-widest leading-tight mb-0.5">
+                          <i className="fa-solid fa-store mr-1"></i>Penjualan POS Kasir
+                        </p>
+                        {!isFullSpan && (
+                          <span className="bg-white/25 rounded-full w-4 h-4 flex items-center justify-center shrink-0 ml-1">
+                            <i className="fa-solid fa-chevron-right text-white text-[7px]"></i>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm sm:text-base font-black text-white drop-shadow-sm truncate">{formatRupiah(posSummary.totalOmset)}</p>
+                      <p className="text-[7.5px] text-sky-100 font-medium leading-tight mt-1 opacity-90">
+                        {isFullSpan
+                          ? `Total pendapatan cash & qris POS Kasir (${posSummary.totalTxCount} struk • ${posSummary.totalQty} item)`
+                          : `Tunai: ${formatRupiah(posSummary.totalCashAmount)} • QRIS: ${formatRupiah(posSummary.totalQrisAmount)}`}
+                      </p>
+                    </div>
+                    {isFullSpan && (
+                      <div className="text-right shrink-0 flex items-center gap-2">
+                        <div className="text-[8.5px] font-bold text-white/95 space-y-0.5">
+                          <p>Tunai: {formatRupiah(posSummary.totalCashAmount)}</p>
+                          <p>QRIS: {formatRupiah(posSummary.totalQrisAmount)}</p>
+                        </div>
+                        <span className="bg-white/25 rounded-full w-5 h-5 flex items-center justify-center shrink-0">
+                          <i className="fa-solid fa-chevron-right text-white text-[8px]"></i>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )
+              });
+            }
+
+            if (activeCards.length === 0) return null;
+
+            return activeCards.map((card, idx) => {
+              const isOddTotal = activeCards.length % 2 === 1;
+              const isLast = idx === activeCards.length - 1;
+              return card.render(isOddTotal && isLast);
+            });
+          })()}
         </div>
 
         {/* 4 RINGKASAN HARIAN */}
@@ -3134,8 +3343,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 <i className="fa-solid fa-right-left text-white text-xs"></i>
               </div>
               <div>
-                <p className="text-xs font-black text-white uppercase tracking-widest">Kas Masuk & Keluar</p>
-                <p className="text-[9px] text-emerald-100 font-medium">Aktivitas kas hari ini</p>
+                <p className="text-xs font-black text-white uppercase tracking-widest">ARUS KAS MASUK &amp; KAS KELUAR</p>
+                <p className="text-[9px] text-emerald-100 font-medium">Rincian kas masuk tunai, non tunai &amp; kas keluar hari ini</p>
               </div>
             </div>
             <button
@@ -3155,7 +3364,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
               <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Masuk</p>
-              <p className="text-sm font-black text-emerald-500">{formatRupiah(currentUangMasuk + totalTunaiVoucher)}</p>
+              <p className="text-sm font-black text-emerald-500">{formatRupiah(currentUangMasuk + totalTunaiVoucher + posSummary.totalCashAmount)}</p>
             </div>
             {/* Kas Keluar */}
             <div
@@ -3165,13 +3374,13 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Keluar</p>
               <p className="text-sm font-black text-rose-500">{formatRupiah(currentTotalTarik)}</p>
             </div>
-            {/* Kas Lainnya */}
+            {/* Kas Masuk Non Tunai */}
             <div
               onClick={() => { setKasDetailFilter('lainnya'); setShowKasDetailModal(true); }}
               className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
-              <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Lainnya</p>
-              <p className="text-sm font-black text-violet-500">{formatRupiah(totalKhusus + totalNonTunai + totalAdminDalam)}</p>
+              <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Non Tunai</p>
+              <p className="text-sm font-black text-violet-500">{formatRupiah(totalKhusus + totalNonTunai + totalAdminDalam + totalUangQris + posSummary.totalQrisAmount)}</p>
             </div>
           </div>
         </div>
@@ -3732,31 +3941,40 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         </div>
       )}
 
-      {/* MODAL KAS DETAIL */}
+      {/* MODAL KAS DETAIL (UKURAN POPUP SAMA DENGAN ASET BANK & LACI BERANDA) */}
       {showKasDetailModal && (
-        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-t-3xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom duration-300" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 100px)' }}>
+        <div
+          className="fixed inset-0 z-[240] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setShowKasDetailModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[88vh] flex flex-col"
+          >
             {/* Header Modal */}
-            <div className="sticky top-0 bg-gradient-to-r from-emerald-700 to-teal-700 px-5 py-4 flex items-center justify-between z-10">
+            <div className="bg-gradient-to-r from-emerald-700 to-teal-700 px-5 py-4 flex items-center justify-between text-white shrink-0">
               <div>
-                <h3 className="text-sm font-black text-white uppercase tracking-widest">Kas Masuk & Keluar</h3>
-                <p className="text-[9px] text-emerald-100 font-medium mt-0.5">Rincian lengkap aktivitas kas</p>
+                <h3 className="text-xs font-black uppercase tracking-wider">ARUS KAS MASUK &amp; KAS KELUAR</h3>
+                <p className="text-[10px] font-bold text-emerald-100 mt-0.5">Rincian kas masuk tunai, non tunai &amp; kas keluar hari ini</p>
               </div>
               <button
                 onClick={() => setShowKasDetailModal(false)}
-                className="w-8 h-8 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+                className="w-8 h-8 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm text-white"></i>
               </button>
             </div>
 
-            <div className="p-5 space-y-5">
+            <div className="p-3.5 space-y-3 overflow-y-auto bg-gray-50/70 dark:bg-slate-900/50">
               <KasSummary
                 kasModal={props.kasModal}
                 penjualanDigital={currentPenjualanDigital}
                 penjualanAksesoris={currentTotalAksesoris}
                 totalAdminFee={currentTotalAdmin}
                 penjualanVoucherTunai={totalTunaiVoucher}
+                penjualanPaketDataQris={totalUangQris}
+                penjualanPosTunai={posSummary.totalCashAmount}
+                penjualanPosQris={posSummary.totalQrisAmount}
                 tarikTunaiNasabah={currentTotalTarik}
                 setorKeAplikasi={walletLaciBreakdown.setorKeAplikasi + walletLaciBreakdown.biayaAdminSetor}
                 ambilTunaiOwner={walletLaciBreakdown.ambilTunaiOwner}
@@ -3765,27 +3983,19 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 transaksiNonTunai={totalNonTunai}
                 filter={kasDetailFilter}
               />
-              {/* Total Saldo Laci */}
-              <div className="bg-[#051c5f] px-4 py-4 rounded-2xl flex justify-between items-center shadow-xl">
-                <div className="flex flex-col">
-                  <span className="font-black text-[10px] text-blue-200 tracking-widest uppercase">Total Saldo</span>
-                  <span className="font-black text-[10px] text-blue-200 tracking-widest uppercase">Laci Kasir</span>
-                </div>
-                <span className="font-black text-xl text-green-400">{formatRupiah(currentTotalSaldoKas)}</span>
-              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL VOUCHER */}
+      {/* MODAL PAKET DATA */}
       {showVoucherModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
           <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl relative animate-in fade-in zoom-in duration-200">
             <div className="px-6 py-5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex justify-between items-center">
               <div>
-                <h3 className="font-black text-sm uppercase tracking-widest">Penjualan Voucher</h3>
-                <p className="text-[10px] text-emerald-100 font-medium mt-0.5">Rincian Laku & Tunai</p>
+                <h3 className="font-black text-sm uppercase tracking-widest">Penjualan Paket Data</h3>
+                <p className="text-[10px] text-emerald-100 font-medium mt-0.5">Rincian Laku &amp; Tunai Closing Shift</p>
               </div>
               <button
                 onClick={() => setShowVoucherModal(false)}
@@ -3797,11 +4007,11 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <div className="p-6">
               <div className="border border-slate-200 dark:border-slate-700 rounded-2xl p-4 mb-4 relative mt-2">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-white dark:bg-slate-900 px-3">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 whitespace-nowrap">TOTAL PENJUALAN VOUCHER</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 whitespace-nowrap">TOTAL PENJUALAN PAKET DATA</span>
                 </div>
                 <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-slate-700 text-center mt-2">
                   <div>
-                    <p className="text-[9px] font-bold text-slate-500 uppercase flex items-center justify-center gap-1"><i className="fa-solid fa-ticket text-blue-500"></i> LAKU</p>
+                    <p className="text-[9px] font-bold text-slate-500 uppercase flex items-center justify-center gap-1"><i className="fa-solid fa-box-open text-blue-500"></i> LAKU</p>
                     <p className="text-base font-black text-slate-800 dark:text-white mt-1">{totalQtyLaku}</p>
                   </div>
                   <div>
@@ -3815,24 +4025,60 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 </div>
               </div>
 
-              <div className="bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/50 rounded-2xl p-3 relative mt-6 text-center flex flex-col justify-center items-center">
-                <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-white dark:bg-slate-900 px-3 z-10">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-rose-600 whitespace-nowrap">PENJUALAN PASCA CLOSING</span>
+              <div className="bg-orange-50/50 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800/50 rounded-2xl p-4 relative mt-6 text-center">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-white dark:bg-slate-900 px-3">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-orange-500 whitespace-nowrap">ESTIMASI KEUNTUNGAN</span>
                 </div>
-                <span className="text-lg font-black text-rose-600 mt-1 flex items-baseline gap-1">
-                  {totalPascaClosingQty} pcs
-                </span>
-                <span className="text-[8px] font-bold text-rose-700/60 dark:text-rose-500/60 mt-0.5 uppercase tracking-widest">
-                  Terjual di Akhir Sesi
-                </span>
+                <p className="text-xl font-black text-orange-500 mt-2">{formatRupiah(totalProfitVoucher)}</p>
+                <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-widest">Laba Bersih Paket Data Laporan Ini</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL POS KASIR */}
+      {showPosModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4" onClick={() => setShowPosModal(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl relative animate-in fade-in zoom-in duration-200">
+            <div className="px-6 py-5 bg-gradient-to-r from-sky-600 to-blue-700 text-white flex justify-between items-center">
+              <div>
+                <h3 className="font-black text-sm uppercase tracking-widest">Penjualan POS Kasir</h3>
+                <p className="text-[10px] text-sky-100 font-medium mt-0.5">Rincian Struk, Tunai &amp; QRIS ({posSummary.totalTxCount} Transaksi)</p>
+              </div>
+              <button
+                onClick={() => setShowPosModal(false)}
+                className="w-8 h-8 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 transition-colors cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+            <div className="p-6">
+              <div className="border border-slate-200 dark:border-slate-700 rounded-2xl p-4 mb-4 relative mt-2">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-white dark:bg-slate-900 px-3">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 whitespace-nowrap">TOTAL PENJUALAN POS KASIR</span>
+                </div>
+                <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-slate-700 text-center mt-2">
+                  <div>
+                    <p className="text-[9px] font-bold text-slate-500 uppercase flex items-center justify-center gap-1"><i className="fa-solid fa-store text-blue-500"></i> ITEM</p>
+                    <p className="text-base font-black text-slate-800 dark:text-white mt-1">{posSummary.totalQty}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-bold text-slate-500 uppercase flex items-center justify-center gap-1"><i className="fa-solid fa-money-bill-wave text-emerald-500"></i> TUNAI</p>
+                    <p className="text-sm font-black text-emerald-600 mt-1">{formatRupiah(posSummary.totalCashAmount)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-bold text-slate-500 uppercase flex items-center justify-center gap-1"><i className="fa-solid fa-qrcode text-blue-500"></i> QRIS</p>
+                    <p className="text-sm font-black text-blue-600 mt-1">{formatRupiah(posSummary.totalQrisAmount)}</p>
+                  </div>
+                </div>
               </div>
 
               <div className="bg-orange-50/50 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800/50 rounded-2xl p-4 relative mt-6 text-center">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-white dark:bg-slate-900 px-3">
                   <span className="text-[10px] font-black uppercase tracking-widest text-orange-500 whitespace-nowrap">ESTIMASI KEUNTUNGAN</span>
                 </div>
-                <p className="text-xl font-black text-orange-500 mt-2">{formatRupiah(totalProfitVoucher)}</p>
-                <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-widest">Laba Bersih Voucher Laporan Ini</p>
+                <p className="text-xl font-black text-orange-500 mt-2">{formatRupiah(posSummary.totalProfit)}</p>
+                <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-widest">Laba Bersih POS Kasir (Dari Harga Modal)</p>
               </div>
             </div>
           </div>

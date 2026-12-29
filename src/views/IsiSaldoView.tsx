@@ -69,6 +69,9 @@ interface IsiSaldoViewProps {
   transactions?: Transaction[]
   financialSettings?: Record<string, any> | null
   penjualanVoucherTunai?: number
+  penjualanPaketDataQris?: number
+  penjualanPosTunai?: number
+  penjualanPosQris?: number
   isSaving?: boolean
   showToast: (m: string) => void
   storeName?: string
@@ -714,9 +717,11 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   const walletBalances = useMemo(
     () =>
       calculateWalletBalances(props.transactions || [], customLabels, {
-        voucherTunai: props.penjualanVoucherTunai || 0
+        voucherTunai: (props.penjualanVoucherTunai || 0) + (props.penjualanPosTunai || 0),
+        paketDataQris: props.penjualanPaketDataQris || 0,
+        posQris: props.penjualanPosQris || 0
       }),
-    [props.transactions, customLabels, props.penjualanVoucherTunai]
+    [props.transactions, customLabels, props.penjualanVoucherTunai, props.penjualanPosTunai, props.penjualanPaketDataQris, props.penjualanPosQris]
   );
 
   const activeChannelIds = useMemo<TransferSystemId[]>(() => {
@@ -1279,10 +1284,10 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                   e.stopPropagation();
                   openLaciPopup('modal');
                 }}
-                title="Kelola Modal Laci / Setor ke Aplikasi / Ambil Tunai Owner"
-                className="w-7 h-7 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+                title="Tambah Modal Laci / Setor ke Aplikasi / Ambil Tunai Owner"
+                className="w-8 h-8 rounded-xl bg-white/25 hover:bg-white/35 text-white flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer shadow-xs"
               >
-                <i className="fa-solid fa-pen text-[10px]"></i>
+                <i className="fa-solid fa-plus text-sm font-black"></i>
               </button>
             </div>
             <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
@@ -1291,7 +1296,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
             <p className="text-[8.5px] font-bold text-emerald-100/90 mt-1 truncate">
               {walletBalances.laciKasir.ambilTunaiOwner > 0
                 ? `Diambil: ${formatRupiah(walletBalances.laciKasir.ambilTunaiOwner)}`
-                : 'Pensil: kelola laci'}
+                : 'Tombol +: kelola laci'}
             </p>
           </div>
         </div>
@@ -1334,24 +1339,23 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                 openOwnerPopup();
               }}
               title="Pindah saldo dari Dompet Owner ke Aplikasi Kasir (Wajib PIN Owner)"
-              className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+              className="px-2.5 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white flex items-center gap-1.5 shrink-0 transition-all active:scale-95 cursor-pointer text-[9.5px] font-black uppercase tracking-wider"
             >
-              <i className="fa-solid fa-pen text-xs"></i>
+              <i className="fa-solid fa-right-left text-[10px]"></i>
+              <span>Pindah</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2 border-t border-slate-700/80 text-[9px] font-bold">
+          <div className="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t border-slate-700/80 text-[9px] font-bold">
             <div className="truncate">
-              <span className="text-slate-300 block">Tarik</span>
-              <span className="font-black text-emerald-300 tabular-nums">+{formatRupiah(walletBalances.dompetOwner.tarikTunaiMasuk).replace('Rp ', '')}</span>
-            </div>
-            <div className="truncate">
-              <span className="text-slate-300 block">Non-Tunai</span>
-              <span className="font-black text-emerald-300 tabular-nums">+{formatRupiah(walletBalances.dompetOwner.nonTunaiMasuk).replace('Rp ', '')}</span>
+              <span className="text-slate-400 block text-[8px] uppercase">Total Tarik Tunai</span>
+              <span className="font-black text-emerald-300 tabular-nums">+{formatNoRp(walletBalances.dompetOwner.tarikTunaiMasuk)}</span>
             </div>
             <div className="truncate text-right">
-              <span className="text-slate-300 block">Adm Dalam</span>
-              <span className="font-black text-emerald-300 tabular-nums">+{formatRupiah(walletBalances.dompetOwner.adminDalamMasuk).replace('Rp ', '')}</span>
+              <span className="text-slate-400 block text-[8px] uppercase">Total Kas Non Tunai</span>
+              <span className="font-black text-amber-300 tabular-nums">
+                +{formatNoRp(walletBalances.dompetOwner.nonTunaiMasuk + walletBalances.dompetOwner.adminDalamMasuk + walletBalances.dompetOwner.qrisMasuk)}
+              </span>
             </div>
           </div>
           {(walletBalances.dompetOwner.pindahKeluar + walletBalances.dompetOwner.biayaAdminPindah) > 0 && (
@@ -1362,15 +1366,15 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
           )}
         </div>
 
-        {/* Kartu Saldo Per Aplikasi (1 Baris Penuh + 4 Kolom Rincian Rapat + Tombol Pensil) */}
+        {/* Kartu Saldo Per Aplikasi (1 Baris Penuh + 4 Kolom Rincian Rapat + Tombol + Besar) */}
         <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-2.5 sm:p-3 shadow-sm">
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="min-w-0">
               <h3 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5 truncate">
                 <i className="fa-solid fa-wallet text-blue-600 shrink-0"></i> Saldo Per Aplikasi
               </h3>
-              <p className="text-[8.5px] font-bold text-slate-400 dark:text-slate-500 truncate mt-0.5">
-                Ketuk kartu: mutasi • Pensil: isi / pindah
+              <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                Ketuk kartu: lihat mutasi • Tombol +: tambah / pindah saldo
               </p>
             </div>
             <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800 shrink-0">
@@ -1442,9 +1446,9 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                           openChannelPopup(id);
                         }}
                         title={`Tambah / Pindah Saldo ${ch.label}`}
-                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-400 dark:hover:bg-blue-600 dark:hover:text-white border border-blue-200/80 dark:border-blue-800 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/25 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
                       >
-                        <i className="fa-solid fa-pen text-[10px]"></i>
+                        <i className="fa-solid fa-plus text-base sm:text-lg font-black"></i>
                       </button>
                     </div>
                   </div>
@@ -2367,7 +2371,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                     <div className="font-black text-slate-800 dark:text-white tabular-nums">+{formatRupiah(walletBalances.laciKasir.modalTunaiMasuk)}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60">
-                    <div className="text-slate-400 font-bold">Penjualan + Admin + Voucher</div>
+                    <div className="text-slate-400 font-bold">Penjualan + Admin + Paket/POS</div>
                     <div className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
                       +{formatRupiah(
                         walletBalances.laciKasir.penjualanDigitalTunai +
@@ -2429,8 +2433,12 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                           {m.label}
                         </div>
                         <div className="text-[8px] font-bold text-slate-400 flex items-center gap-1.5">
-                          <span>{jam}</span>
-                          <span>•</span>
+                          {jam && (
+                            <>
+                              <span>{jam}</span>
+                              <span>•</span>
+                            </>
+                          )}
                           <span>{m.type.replace('_', ' ')}</span>
                           {m.adminPindah ? <span>• Adm {formatRupiah(m.adminPindah)}</span> : null}
                         </div>

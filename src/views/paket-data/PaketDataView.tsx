@@ -23,10 +23,24 @@ import {
   getPendingShift2Id,
   loadPaketDataDataset,
   readPaketDataAbsenPendingOpen,
+  readPaketDataLoginShiftRaw,
+  resolvePaketDataShiftFromName,
   rolloverExpiredPaketDataShift,
   savePaketDataBucket,
   setActivePaketDataLogoStore,
 } from './storage';
+import {
+  enqueuePaketDataSync,
+  flushPaketDataOutbox,
+  getPaketDataLastSync,
+  getPaketDataOutboxCount,
+  pullPaketDataFromCloud,
+  pushAllLocalPaketDataToCloud,
+  subscribePaketDataRealtime,
+  subscribePaketDataSyncStatus,
+  type PaketDataOutboxOpPayload,
+  type PaketDataSyncStatus,
+} from './supabaseSync';
 import PaketDataBerandaTab from './components/PaketDataBerandaTab';
 import PaketDataProdukTab from './components/PaketDataProdukTab';
 import PaketDataStokTab from './components/PaketDataStokTab';
@@ -65,6 +79,8 @@ interface PaketDataViewProps {
   storeSubtext?: string;
   storePhoto?: string;
   kasirName?: string;
+  kasirUsername?: string;
+  googleUid?: string;
   kasirRole?: string;
   kasirList?: Record<string, { name?: string; role?: string }>;
   filterKasir?: string;
@@ -98,6 +114,8 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
   storeSubtext = '',
   storePhoto = '',
   kasirName = 'Owner',
+  kasirUsername = '',
+  googleUid = '',
   kasirRole = 'owner',
   kasirList = {},
   filterKasir = 'Semua',
@@ -109,7 +127,8 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
   const fallbackStoreId = stores[0]?.id || 'default';
   const effectiveStoreId = activeStoreId && activeStoreId !== 'all' ? activeStoreId : fallbackStoreId;
   const [activeTab, setActiveTab] = useState<PaketDataTab>('beranda');
-  const [requestedStokModal, setRequestedStokModal] = useState<'awal' | 'tambah' | 'akhir' | null>(null);
+  const [requestedStokModal, setRequestedStokModal] = useState<'awal' | 'buka' | 'tambah' | 'akhir' | null>(null);
+  const [liveNow, setLiveNow] = useState<Date>(() => new Date());
   const [quickSellModal, setQuickSellModal] = useState<QuickSellModalType>(null);
   const [productModalMode, setProductModalMode] = useState<ProductModalMode>(null);
   const [editingProductTarget, setEditingProductTarget] = useState<PaketDataProduct | null>(null);
@@ -123,6 +142,12 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     readPaketDataAbsenPendingOpen(effectiveStoreId)
   );
   const [selectedHeaderCashier, setSelectedHeaderCashier] = useState<string>('Semua');
+  const [syncStatus, setSyncStatus] = useState<PaketDataSyncStatus>(() => ({
+    state: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle',
+    pendingCount: getPaketDataOutboxCount(effectiveStoreId),
+    lastSyncedAt: getPaketDataLastSync(effectiveStoreId),
+  }));
+  const finalInputSyncTimerRef = useRef<number | null>(null);
   const navScrollRef = useRef<HTMLDivElement | null>(null);
   const navBtnRefs = useRef<Partial<Record<PaketDataTab, HTMLButtonElement | null>>>({});
 
@@ -190,15 +215,72 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
   }, [active, activeTab, isPc, screenSize, centerNavTab]);
 
   useEffect(() => {
+    if (!active) return;
+    setLiveNow(new Date());
+    const timer = window.setInterval(() => setLiveNow(new Date()), 15000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  useEffect(() => {
     setActivePaketDataLogoStore(effectiveStoreId);
     const loaded = loadPaketDataDataset(effectiveStoreId);
     const { dataset: rolled, rolledOver } = rolloverExpiredPaketDataShift(effectiveStoreId, loaded);
     setDataset(rolled);
     setPendingAbsen(readPaketDataAbsenPendingOpen(effectiveStoreId));
+    setSyncStatus({
+      state: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle',
+      pendingCount: getPaketDataOutboxCount(effectiveStoreId),
+      lastSyncedAt: getPaketDataLastSync(effectiveStoreId),
+    });
     if (rolledOver && active) {
       showToast?.('Ganti hari terdeteksi: shift kemarin otomatis ditutup. Silakan buka toko.');
     }
   }, [effectiveStoreId, active]);
+
+  // Sinkronisasi Cloud + Realtime ke Schema `paket_data` Supabase (Offline-First)
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+
+    const unsubStatus = subscribePaketDataSyncStatus(effectiveStoreId, (st) => {
+      if (!cancelled) setSyncStatus(st);
+    });
+
+    const syncNow = async () => {
+      const res = await pullPaketDataFromCloud(effectiveStoreId, googleUid);
+      if (cancelled) return;
+      setDataset(res.dataset);
+      setSyncStatus(res.status);
+      if (res.migratedLocalToCloud) {
+        showToast?.('Data lokal Paket Data otomatis disinkronkan ke cloud Supabase.');
+      }
+    };
+
+    void syncNow();
+
+    const unsubRealtime = subscribePaketDataRealtime(effectiveStoreId, () => {
+      if (!cancelled) void syncNow();
+    });
+
+    const handleOnline = () => {
+      if (cancelled) return;
+      void flushPaketDataOutbox(effectiveStoreId, googleUid).then(() => {
+        if (!cancelled) void syncNow();
+      });
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      cancelled = true;
+      unsubStatus();
+      unsubRealtime();
+      window.removeEventListener('online', handleOnline);
+      if (finalInputSyncTimerRef.current) {
+        window.clearTimeout(finalInputSyncTimerRef.current);
+        finalInputSyncTimerRef.current = null;
+      }
+    };
+  }, [effectiveStoreId, active, googleUid]);
 
   const todayNotifCount = useMemo(() => {
     const today = getLocalDateString();
@@ -219,6 +301,59 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     () => pendingShift2QrisList.reduce((sum, q) => sum + q.totalAmount, 0),
     [pendingShift2QrisList]
   );
+
+  const isCashierMode = kasirRole !== 'owner';
+  const loggedInShiftInfo = useMemo(() => {
+    const raw = readPaketDataLoginShiftRaw(effectiveStoreId, kasirUsername);
+    if (raw) return resolvePaketDataShiftFromName(raw);
+    if (pendingAbsen?.shiftName) return resolvePaketDataShiftFromName(pendingAbsen.shiftName);
+    const h = new Date().getHours();
+    if (h >= 21) return { shiftNumber: 3 as const, shiftName: 'Shift 3 (Malam)' };
+    if (h >= 14) return { shiftNumber: 2 as const, shiftName: 'Shift 2 (Siang)' };
+    return { shiftNumber: 1 as const, shiftName: 'Shift 1 (Pagi)' };
+  }, [effectiveStoreId, kasirUsername, pendingAbsen, active]);
+
+  const handleOpenQuickQrisRef = useRef<() => void>(() => {});
+  handleOpenQuickQrisRef.current = () => {
+    const openFlag = Boolean(dataset.activeShift && dataset.activeShift.status === 'OPEN');
+    const activeProds = dataset.products.filter(p => !p.isHidden);
+    if (!openFlag) {
+      showToast?.('Shift belum dibuka. Buka toko dulu lewat Atur Stok Awal.');
+      setRequestedStokModal('buka');
+      setActiveTab('stok');
+      return;
+    }
+    if (activeProds.length === 0) {
+      showToast?.('Tambahkan produk terlebih dahulu sebelum Jual Cepat.');
+      setEditingProductTarget(null);
+      setProductModalMode('choice');
+      return;
+    }
+    setQuickSellModal('qris');
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    const triggerQuickSale = () => {
+      try {
+        sessionStorage.removeItem('alphaPro_paket_data_pending_quick_sale');
+      } catch {
+        // ignore
+      }
+      handleOpenQuickQrisRef.current();
+    };
+
+    try {
+      if (sessionStorage.getItem('alphaPro_paket_data_pending_quick_sale') === '1') {
+        triggerQuickSale();
+      }
+    } catch {
+      // ignore
+    }
+
+    window.addEventListener('open-paket-data-quick-sale', triggerQuickSale);
+    return () => window.removeEventListener('open-paket-data-quick-sale', triggerQuickSale);
+  }, [active]);
 
   if (!active) return null;
 
@@ -247,6 +382,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       newProduct.id
     );
     setDataset(prev => ({ ...prev, products: nextProducts, auditLogs: nextLogs }));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_PRODUCTS', items: [newProduct] },
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Produk "${newProduct.name}" ditambahkan ke Paket Data.`);
   };
 
@@ -273,6 +416,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       actor
     );
     setDataset(prev => ({ ...prev, products: nextProducts, auditLogs: nextLogs }));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_PRODUCTS', items: created },
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`${created.length} produk berhasil ditambahkan ke Paket Data.`);
   };
 
@@ -309,6 +460,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       updated.id
     );
     setDataset(prev => ({ ...prev, products: nextProducts, auditLogs: nextLogs }));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_PRODUCTS', items: [nextProduct] },
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Perubahan produk "${updated.name}" disimpan.`);
   };
 
@@ -325,6 +484,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
         actor
       );
       setDataset(prev => ({ ...prev, products: nextProducts, auditLogs: nextLogs }));
+      enqueuePaketDataSync(
+        effectiveStoreId,
+        [
+          { kind: 'DELETE_PRODUCT', itemId: product.id },
+          ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+        ],
+        googleUid
+      );
       showToast?.(`Produk "${product.name}" dihapus.`);
     };
 
@@ -346,6 +513,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     const now = getLocalISOString();
     const initialStocks: Record<string, number> = {};
     let nextProducts = dataset.products;
+    const prevLogCount = dataset.auditLogs.length;
     let nextLogs = dataset.auditLogs;
 
     if (adjustedStocks && Object.keys(adjustedStocks).length > 0) {
@@ -443,6 +611,23 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       qrisSales: nextQris,
       auditLogs: nextLogs,
     }));
+    const addedLogCount = nextLogs.length - prevLogCount;
+    const syncOps: PaketDataOutboxOpPayload[] = [
+      { kind: 'UPSERT_ACTIVE_SHIFT', item: newShift },
+      { kind: 'UPSERT_STORE_SETTINGS', pendingAbsen: null, hasPendingAbsen: true },
+    ];
+    if (adjustedStocks && Object.keys(adjustedStocks).length > 0) {
+      const changedProds = nextProducts.filter(p => adjustedStocks[p.id] !== undefined);
+      if (changedProds.length > 0) syncOps.push({ kind: 'UPSERT_PRODUCTS', items: changedProds });
+    }
+    if (linkedTransitionCount > 0) {
+      const linkedQris = nextQris.filter(q => q.shiftId === newShift.id);
+      if (linkedQris.length > 0) syncOps.push({ kind: 'UPSERT_QRIS_SALES', items: linkedQris });
+    }
+    if (addedLogCount > 0) {
+      syncOps.push({ kind: 'UPSERT_AUDIT_LOGS', items: nextLogs.slice(0, addedLogCount) });
+    }
+    enqueuePaketDataSync(effectiveStoreId, syncOps, googleUid);
     showToast?.(
       linkedTransitionCount > 0
         ? `${shiftName} dibuka & ${linkedTransitionCount} transaksi QRIS Transisi Shift 2 ditautkan.`
@@ -458,6 +643,10 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     };
     savePaketDataBucket(effectiveStoreId, 'activeShift', nextShift);
     setDataset(prev => ({ ...prev, activeShift: nextShift }));
+    if (finalInputSyncTimerRef.current) window.clearTimeout(finalInputSyncTimerRef.current);
+    finalInputSyncTimerRef.current = window.setTimeout(() => {
+      enqueuePaketDataSync(effectiveStoreId, [{ kind: 'UPSERT_ACTIVE_SHIFT', item: nextShift }], googleUid);
+    }, 450);
   };
 
   const handleAddStockEntry = (product: PaketDataProduct, qty: number, newCostPrice: number, note: string) => {
@@ -519,6 +708,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       activeShift: nextShift,
       auditLogs: nextLogs,
     }));
+    const updatedProd = nextProducts.find(p => p.id === product.id);
+    const restockOps: PaketDataOutboxOpPayload[] = [
+      { kind: 'UPSERT_STOCK_ENTRIES', items: [entry] },
+      ...(updatedProd ? [{ kind: 'UPSERT_PRODUCTS' as const, items: [updatedProd] }] : []),
+      ...(nextShift ? [{ kind: 'UPSERT_ACTIVE_SHIFT' as const, item: nextShift }] : []),
+      ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+    ];
+    enqueuePaketDataSync(effectiveStoreId, restockOps, googleUid);
     showToast?.(`Stok "${product.name}" bertambah +${qty} pcs.`);
   };
 
@@ -581,6 +778,13 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       activeShift: nextShift,
       auditLogs: nextLogs,
     }));
+    const revisedProd = nextProducts.find(p => p.id === product.id);
+    const reviseOps: PaketDataOutboxOpPayload[] = [
+      ...(revisedProd ? [{ kind: 'UPSERT_PRODUCTS' as const, items: [revisedProd] }] : []),
+      ...(nextShift ? [{ kind: 'UPSERT_ACTIVE_SHIFT' as const, item: nextShift }] : []),
+      ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+    ];
+    enqueuePaketDataSync(effectiveStoreId, reviseOps, googleUid);
     showToast?.(
       lossAmount > 0
         ? `Audit rugi "${product.name}" dicatat (${formatRupiah(lossAmount).replace(',00', '')}).`
@@ -620,6 +824,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       product.id
     );
     setDataset(prev => ({ ...prev, qrisSales: nextQris, auditLogs: nextLogs }));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_QRIS_SALES', items: [sale] },
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Tercatat ${qty}x "${product.name}" via QRIS.`);
   };
 
@@ -653,6 +865,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     const nextQris = [...newSales, ...dataset.qrisSales];
     savePaketDataBucket(effectiveStoreId, 'qrisSales', nextQris);
 
+    const prevLogCount = dataset.auditLogs.length;
     let nextLogs = dataset.auditLogs;
     const isShift2Trans = targetMode === 'pending_shift2';
     newSales.forEach(s => {
@@ -668,6 +881,15 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     });
 
     setDataset(prev => ({ ...prev, qrisSales: nextQris, auditLogs: nextLogs }));
+    const addedLogCount = nextLogs.length - prevLogCount;
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_QRIS_SALES', items: newSales },
+        ...(addedLogCount > 0 ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: nextLogs.slice(0, addedLogCount) }] : []),
+      ],
+      googleUid
+    );
     const totalPcs = newSales.reduce((a, b) => a + b.qty, 0);
     const totalRp = newSales.reduce((a, b) => a + b.totalAmount, 0);
     showToast?.(
@@ -690,6 +912,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       sale.productId
     );
     setDataset(prev => ({ ...prev, qrisSales: nextQris, auditLogs: nextLogs }));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'DELETE_QRIS_SALE', itemId: sale.id },
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Catatan QRIS "${sale.productName}" dibatalkan.`);
   };
 
@@ -819,6 +1049,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     };
     savePaketDataBucket(effectiveStoreId, 'activeShift', closedShift);
 
+    const prevLogCount = dataset.auditLogs.length;
     let nextLogs = appendAuditLog(
       effectiveStoreId,
       dataset.auditLogs,
@@ -849,6 +1080,22 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       activeShift: closedShift,
       auditLogs: nextLogs,
     }));
+    if (finalInputSyncTimerRef.current) {
+      window.clearTimeout(finalInputSyncTimerRef.current);
+      finalInputSyncTimerRef.current = null;
+    }
+    const addedLogCount = nextLogs.length - prevLogCount;
+    const updatedProducts = nextProducts.filter(p => finalStockMap[p.id] !== undefined);
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_CLOSINGS', items: [closingRecord] },
+        { kind: 'UPSERT_ACTIVE_SHIFT', item: closedShift },
+        ...(updatedProducts.length > 0 ? [{ kind: 'UPSERT_PRODUCTS' as const, items: updatedProducts }] : []),
+        ...(addedLogCount > 0 ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: nextLogs.slice(0, addedLogCount) }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`${shift.shiftName} selesai ditutup & stok akhir diperbarui.`);
   };
 
@@ -875,6 +1122,16 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       actor
     );
     setDataset(prev => ({ ...prev, closings: nextClosings, activeShift: nextShift, auditLogs: nextLogs }));
+    const unlockedClosing = nextClosings.find(c => c.id === closingId);
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        ...(unlockedClosing ? [{ kind: 'UPSERT_CLOSINGS' as const, items: [unlockedClosing] }] : []),
+        ...(nextShift ? [{ kind: 'UPSERT_ACTIVE_SHIFT' as const, item: nextShift }] : []),
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Kunci closing ${target.shiftName} dibuka oleh Owner.`);
   };
 
@@ -937,6 +1194,16 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       afterClosingSales: nextSusulan,
       auditLogs: nextLogs,
     }));
+    const updatedProd = nextProducts.find(p => p.id === params.product.id);
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_AFTER_CLOSING_SALES', items: [sale] },
+        ...(updatedProd ? [{ kind: 'UPSERT_PRODUCTS' as const, items: [updatedProd] }] : []),
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Jual susulan ${params.qty}x "${params.product.name}" disimpan & stok disesuaikan.`);
   };
 
@@ -985,6 +1252,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     const nextSusulan = [...newSales, ...dataset.afterClosingSales];
     savePaketDataBucket(effectiveStoreId, 'afterClosingSales', nextSusulan);
 
+    const prevLogCount = dataset.auditLogs.length;
     let nextLogs = dataset.auditLogs;
     params.items.forEach(({ product, qty }) => {
       const prevStock = Math.max(0, Number(product.currentStock) || 0);
@@ -1011,6 +1279,17 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       afterClosingSales: nextSusulan,
       auditLogs: nextLogs,
     }));
+    const addedLogCount = nextLogs.length - prevLogCount;
+    const updatedProds = nextProducts.filter(p => qtyByProd.has(p.id));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'UPSERT_AFTER_CLOSING_SALES', items: newSales },
+        ...(updatedProds.length > 0 ? [{ kind: 'UPSERT_PRODUCTS' as const, items: updatedProds }] : []),
+        ...(addedLogCount > 0 ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: nextLogs.slice(0, addedLogCount) }] : []),
+      ],
+      googleUid
+    );
     const totalPcs = newSales.reduce((a, b) => a + b.qty, 0);
     const totalRp = newSales.reduce((a, b) => a + b.totalAmount, 0);
     showToast?.(`Jual pasca closing (${newSales.length} produk • ${totalPcs} pcs • ${formatRupiah(totalRp).replace(',00', '')}) disimpan.`);
@@ -1046,6 +1325,16 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       afterClosingSales: nextSusulan,
       auditLogs: nextLogs,
     }));
+    const restoredProd = nextProducts.find(p => p.id === sale.productId);
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      [
+        { kind: 'DELETE_AFTER_CLOSING_SALE', itemId: sale.id },
+        ...(restoredProd ? [{ kind: 'UPSERT_PRODUCTS' as const, items: [restoredProd] }] : []),
+        ...(nextLogs[0] ? [{ kind: 'UPSERT_AUDIT_LOGS' as const, items: [nextLogs[0]] }] : []),
+      ],
+      googleUid
+    );
     showToast?.(`Jual pasca closing "${sale.productName}" dibatalkan & stok dikembalikan.`);
   };
 
@@ -1053,6 +1342,11 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     const nextSusulan = dataset.afterClosingSales.map(s => ({ ...s, acknowledgedByMorningCashier: true }));
     savePaketDataBucket(effectiveStoreId, 'afterClosingSales', nextSusulan);
     setDataset(prev => ({ ...prev, afterClosingSales: nextSusulan }));
+    enqueuePaketDataSync(
+      effectiveStoreId,
+      nextSusulan.length > 0 ? [{ kind: 'UPSERT_AFTER_CLOSING_SALES', items: nextSusulan }] : [],
+      googleUid
+    );
     showToast?.('Info susulan malam ditandai sudah dibaca.');
   };
 
@@ -1063,7 +1357,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
   const handleOpenQuickQrisModal = () => {
     if (!isShiftOpen) {
       showToast?.('Shift belum dibuka. Buka toko dulu lewat Atur Stok Awal.');
-      setRequestedStokModal('awal');
+      setRequestedStokModal('buka');
       setActiveTab('stok');
       return;
     }
@@ -1093,7 +1387,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
   const handleOpenQuickSusulanModal = () => {
     if (pendingAbsen) {
       showToast?.('Absen baru terdeteksi. Wajib Buka Toko & Atur Stok Awal terlebih dahulu.');
-      setRequestedStokModal('awal');
+      setRequestedStokModal('buka');
       setActiveTab('stok');
       return;
     }
@@ -1116,7 +1410,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
       handleOpenQuickSusulanModal();
     } else {
       showToast?.('Toko belum dibuka. Silakan Atur Stok Awal dulu untuk membuka shift.');
-      setRequestedStokModal('awal');
+      setRequestedStokModal('buka');
       setActiveTab('stok');
     }
   };
@@ -1124,7 +1418,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
   const handleDockTambahStok = () => {
     if (!isShiftOpen) {
       showToast?.('Toko belum dibuka. Buka toko dulu lewat Atur Stok Awal.');
-      setRequestedStokModal('awal');
+      setRequestedStokModal('buka');
       setActiveTab('stok');
       return;
     }
@@ -1132,9 +1426,16 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
     setActiveTab('stok');
   };
 
-  const activeCashierDisplay = dataset.activeShift?.status === 'OPEN'
-    ? dataset.activeShift.openedBy
-    : actor;
+  const activeCashierDisplay = isCashierMode
+    ? actor
+    : dataset.activeShift?.status === 'OPEN'
+      ? dataset.activeShift.openedBy
+      : actor;
+  const activeShiftDisplay = isCashierMode
+    ? loggedInShiftInfo.shiftName
+    : dataset.activeShift?.status === 'OPEN'
+      ? dataset.activeShift.shiftName
+      : loggedInShiftInfo.shiftName;
   const cleanStoreAddress = (storeSubtext || '')
     .replace(/^\s*alamat\s*[:\-]\s*/i, '')
     .trim();
@@ -1146,12 +1447,23 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
         : (stores[0]?.id || 'default');
   const resolvedLogo = storePhoto || '/logo_icon.png';
 
+  const liveDateLabel = liveNow.toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const liveTimeLabel = liveNow.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
   return (
     <div className="w-full h-full flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-900 relative z-10">
-      {/* Header Utama Ringkas: Logo Alfaza + Nama Toko, Alamat & Pill Kasir Aktif Live di kiri; Filter Toko & Kasir mini di kanan */}
+      {/* Header Utama Ringkas: Kiri Logo + Nama Toko + Alamat; Kanan Filter Owner atau Nama Kasir Live + Hari/Tgl/Jam + Panel Samping */}
       <header className="theme-header text-white px-3 py-1.5 shadow-sm">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          {/* Kiri: Logo Alfaza + Nama Toko + Alamat langsung + Pill Putih Kasir Aktif Live */}
+          {/* Kiri: Logo Alfaza + Nama Toko + Alamat langsung (tanpa pill nama kasir di samping alamat) */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <img
               src={resolvedLogo}
@@ -1163,23 +1475,51 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
             />
 
             <div className="min-w-0 flex-1">
-              <h1 className="text-xs sm:text-sm font-black text-white leading-tight truncate uppercase tracking-tight">
-                {storeName || 'LOKET ALFAZA'}
-              </h1>
-              <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                {cleanStoreAddress && (
-                  <span className="inline-flex items-center h-[18px] text-[9.5px] sm:text-[10px] font-semibold text-blue-100/95 leading-none truncate">
-                    {cleanStoreAddress}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="text-xs sm:text-sm font-black text-white leading-tight truncate uppercase tracking-tight">
+                  {storeName || 'LOKET ALFAZA'}
+                </h1>
+                {syncStatus.state !== 'idle' && (
+                  <span
+                    title={
+                      syncStatus.state === 'error'
+                        ? syncStatus.errorMessage || 'Gagal sinkronisasi cloud'
+                        : syncStatus.state === 'offline'
+                          ? `Offline (${syncStatus.pendingCount} antrean)`
+                          : syncStatus.state === 'syncing'
+                            ? 'Menyinkronkan ke cloud...'
+                            : 'Tersinkron ke cloud paket_data'
+                    }
+                    className={cn(
+                      'px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase shrink-0',
+                      syncStatus.state === 'synced'
+                        ? 'bg-emerald-400/25 text-emerald-100 border border-emerald-300/40'
+                        : syncStatus.state === 'syncing'
+                          ? 'bg-sky-400/30 text-white animate-pulse'
+                          : syncStatus.state === 'offline'
+                            ? 'bg-amber-400/30 text-amber-100'
+                            : 'bg-rose-500/80 text-white'
+                    )}
+                  >
+                    {syncStatus.state === 'synced'
+                      ? 'Cloud'
+                      : syncStatus.state === 'syncing'
+                        ? 'Sync...'
+                        : syncStatus.state === 'offline'
+                          ? `Offline${syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}`
+                          : 'Sync Err'}
                   </span>
                 )}
-                <span className="inline-flex items-center h-[18px] px-2 rounded-full bg-white text-slate-900 text-[9.5px] sm:text-[10px] font-black leading-none shrink-0 shadow-xs">
-                  {activeCashierDisplay}
-                </span>
               </div>
+              {cleanStoreAddress && (
+                <p className="text-[9.5px] sm:text-[10.5px] font-semibold text-blue-100/95 leading-tight truncate mt-0.5">
+                  {cleanStoreAddress}
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Kanan: Filter Toko & Filter Kasir Kompak Atas-Bawah (Owner) + Tombol Panel Samping di Ujung Kanan */}
+          {/* Kanan: Filter Toko & Filter Kasir (Khusus Owner) ATAU Nama Kasir Live + Tanggal & Jam (Mode Kasir) + Panel Samping */}
           <div className="shrink-0 flex items-center gap-1.5">
             {kasirRole === 'owner' ? (
               <div className="flex flex-col gap-1 items-end">
@@ -1223,9 +1563,15 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white text-slate-900 text-[9.5px] font-black shadow-xs shrink-0">
-                <UserCheck className="w-3 h-3 text-emerald-600" />
-                <span>{activeCashierDisplay}</span>
+              <div className="flex flex-col items-end justify-center text-right leading-tight">
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-slate-900 text-[9px] sm:text-[10px] font-black shadow-xs max-w-[165px] sm:max-w-[240px]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                  <UserCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                  <span className="truncate">{activeCashierDisplay} • {activeShiftDisplay}</span>
+                </div>
+                <span className="text-[8.5px] sm:text-[9.5px] font-bold text-blue-100/95 tabular-nums mt-0.5 whitespace-nowrap">
+                  {liveDateLabel} • {liveTimeLabel}
+                </span>
               </div>
             )}
 
@@ -1305,6 +1651,9 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
               qrisSales={dataset.qrisSales}
               afterClosingSales={dataset.afterClosingSales}
               activeShift={dataset.activeShift}
+              isCashierMode={isCashierMode}
+              actorName={actor}
+              loginShiftName={loggedInShiftInfo.shiftName}
               kasirList={kasirList}
               selectedCashier={selectedHeaderCashier}
               onSelectCashier={handleHeaderCashierChange}
@@ -1354,6 +1703,7 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
               requestedModal={requestedStokModal}
               onClearRequestedModal={() => setRequestedStokModal(null)}
               products={dataset.products}
+              stockEntries={dataset.stockEntries}
               activeShift={dataset.activeShift}
               qrisSales={dataset.qrisSales}
               closings={dataset.closings}
@@ -1362,6 +1712,10 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
               pendingShift2Qris={pendingShift2QrisList}
               kasirList={kasirList}
               actorName={actor}
+              isCashierMode={isCashierMode}
+              loginShiftNumber={loggedInShiftInfo.shiftNumber}
+              loginShiftName={loggedInShiftInfo.shiftName}
+              onNavigateToRiwayat={() => setActiveTab('riwayat')}
               onOpenShift={handleOpenShift}
               onUpdateFinalInput={handleUpdateFinalInput}
               onAddStockEntry={handleAddStockEntry}
@@ -1412,7 +1766,28 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
             <PaketDataSettingTab
               storeId={effectiveStoreId}
               storeName={storeName}
+              googleUid={googleUid}
               kasirRole={kasirRole === 'owner' ? 'owner' : 'kasir'}
+              syncStatus={syncStatus}
+              onForceSyncCloud={async () => {
+                const res = await pullPaketDataFromCloud(effectiveStoreId, googleUid);
+                setDataset(res.dataset);
+                setSyncStatus(res.status);
+                if (res.status.state === 'synced') {
+                  showToast?.('Sinkronisasi Supabase (schema paket_data) berhasil.');
+                } else {
+                  showToast?.(res.status.errorMessage || 'Sinkronisasi tertunda (mode offline).');
+                }
+              }}
+              onUploadLocalToCloud={async () => {
+                const { status, uploadedCounts } = await pushAllLocalPaketDataToCloud(effectiveStoreId, googleUid);
+                setSyncStatus(status);
+                if (status.state === 'synced') {
+                  showToast?.(`Berhasil unggah ke cloud: ${uploadedCounts.products} produk, ${uploadedCounts.closings} closing.`);
+                } else {
+                  showToast?.(status.errorMessage || 'Upload ditunda ke antrean offline.');
+                }
+              }}
               showToast={(msg) => showToast?.(msg)}
               onConfirm={(title, msg, cb) => {
                 if (onConfirm) {

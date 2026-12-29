@@ -1,4 +1,5 @@
 import { KasSummary } from '../components/KasSummary';
+import { WalletBreakdownModal } from '../components/WalletBreakdownModal';
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { GlobalHeader } from '../components/GlobalHeader';
 import { formatRupiah, formatInputRupiah, cn, getLocalISOString, getLocalDateString, parseLocalISO, getShiftInfo, APP_VERSION, formatLocalISO, compressImage } from '../lib/utils'
@@ -11,7 +12,7 @@ import { saveKasirAccounts, type KasirAccount } from '../components/LoginScreen'
 import ProfitOwnerView from './ProfitOwnerView'
 import { printThermalReceipt, isAndroidBridgeAvailable } from '../lib/printerService'
 import { AbsenSelfieGalleryModal } from '../components/AbsenSelfieGalleryModal'
-import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials, sumWalletCashAndBankDeltas, calculateWalletBalances, isWalletModeEnabled, getTarikCashKeluar, type TransferSystemId } from '../lib/categoryHelper'
+import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials, sumWalletCashAndBankDeltas, calculateWalletBalances, isWalletModeEnabled, getTarikCashKeluar, type TransferSystemId, type WalletEndpointId, type WalletChannelKey } from '../lib/categoryHelper'
 interface BerandaViewProps {
   active: boolean
   activeView: string
@@ -29,6 +30,28 @@ interface BerandaViewProps {
   formKeterangan?: string
   setFormKeterangan?: (v: string) => void
   handleSimpanTransaksi: () => void
+  handleSimpanIsiSaldo?: (
+    bypassDuplicateCheck?: any,
+    override?: {
+      jenis: 'Saldo Bank' | 'Modal Tunai Kasir'
+      channelId?: TransferSystemId
+      nominal: number
+      keterangan: string
+      targetKasirId?: string
+      isLegacyFlow?: boolean
+      isSaldoAwal?: boolean
+      onSuccess?: () => void
+    }
+  ) => void
+  onSimpanPindahSaldo?: (payload: {
+    fromId: WalletEndpointId
+    toId: WalletChannelKey
+    nominal: number
+    adminPindah: number
+    keterangan: string
+    targetKasirId?: string
+    onSuccess?: () => void
+  }) => void
   handleSyncPast30Days?: () => void
   transactions: Transaction[]
   allTransactions?: Transaction[]
@@ -41,6 +64,9 @@ interface BerandaViewProps {
   penjualanDigital: number
   kasModal: number
   penjualanVoucherTunai?: number
+  penjualanPaketDataQris?: number
+  penjualanPosTunai?: number
+  penjualanPosQris?: number
   kasirName: string
   kasirRole: string
   filterKasir: string
@@ -5916,7 +5942,6 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
   const [showAdminDetail, setShowAdminDetail] = useState(false);
   const [showWalletBreakdownModal, setShowWalletBreakdownModal] = useState(false);
-  const [expandedWalletMutationId, setExpandedWalletMutationId] = useState<string | null>(null);
 
   const ownerTotalAdminTunai = ownerTodayTxs.filter(t => 
     !(t.keterangan || '').includes('[ADMIN_DALAM]') &&
@@ -5978,7 +6003,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     [ownerDisplayTxs, todayISO]
   )
   const ownerWalletDeltas = sumWalletCashAndBankDeltas(ownerTodayAllTxs, ownerCustomLabels)
-  const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai + (props.penjualanVoucherTunai || 0) - ownerTotalTarik - ownerWalletDeltas.laciOutDelta
+  const ownerTotalLaci = ownerKasModal + ownerPenjualanDigital + ownerTotalAksesoris + ownerTotalAdminTunai + (props.penjualanVoucherTunai || 0) + (props.penjualanPosTunai || 0) - ownerTotalTarik - ownerWalletDeltas.laciOutDelta
   
   // ownerSaldoBank calculation (Contribution to bank balance/plafon)
   const ownerTotalBankOut = ownerTodayTxs.filter(t => 
@@ -5989,8 +6014,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   const ownerSaldoBank = ownerIsiBank - ownerTotalBankOut + ownerWalletDeltas.bankDelta
   const berandaWalletMode = isWalletModeEnabled(props.financialSettings || financialSettings)
   const berandaWalletBalances = useMemo(
-    () => calculateWalletBalances(ownerTodayAllTxs, ownerCustomLabels, { voucherTunai: props.penjualanVoucherTunai || 0 }),
-    [ownerTodayAllTxs, ownerCustomLabels, props.penjualanVoucherTunai]
+    () =>
+      calculateWalletBalances(ownerTodayAllTxs, ownerCustomLabels, {
+        voucherTunai: (props.penjualanVoucherTunai || 0) + (props.penjualanPosTunai || 0),
+        paketDataQris: props.penjualanPaketDataQris || 0,
+        posQris: props.penjualanPosQris || 0
+      }),
+    [ownerTodayAllTxs, ownerCustomLabels, props.penjualanVoucherTunai, props.penjualanPosTunai, props.penjualanPaketDataQris, props.penjualanPosQris]
   )
   const ownerDompetNonTunai = berandaWalletMode ? berandaWalletBalances.dompetOwner.saldoAkhir : 0
   const ownerTotalAsetLikuid = props.saldoBank + ownerTotalLaci + ownerDompetNonTunai
@@ -5999,183 +6029,21 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
   const renderWalletBreakdownModal = () => {
     if (!showWalletBreakdownModal || !berandaWalletMode) return null
-    const visibleChannels = (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[])
-      .map(id => berandaWalletBalances.channels[id])
-      .filter(ch => !ch.hidden)
-
     return (
-      <div className="fixed inset-0 z-[240] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150">
-        <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[88vh] flex flex-col">
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-5 py-4 flex items-center justify-between text-white shrink-0">
-            <div>
-              <h3 className="text-xs font-black uppercase tracking-wider">Rincian Dompet Per-Aplikasi</h3>
-              <p className="text-[10px] font-bold text-blue-100 mt-0.5">Saldo real sistem &amp; Dompet Owner hari ini</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowWalletBreakdownModal(false)}
-              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-            >
-              <i className="fa-solid fa-xmark text-sm"></i>
-            </button>
-          </div>
-
-          <div className="p-4 space-y-3 overflow-y-auto">
-            <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex items-center justify-between">
-              <span className="text-[10px] font-black text-blue-800 dark:text-blue-200 uppercase tracking-wider">Total Aset Bank</span>
-              <span className="text-base font-black text-blue-700 dark:text-blue-300 tabular-nums">{formatRupiah(berandaWalletBalances.totalAsetBank)}</span>
-            </div>
-
-            <div className="space-y-1.5">
-              {visibleChannels.map(ch => {
-                const isExpanded = expandedWalletMutationId === ch.id
-                const sortedMuts = [...ch.mutations].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
-                return (
-                  <div key={ch.id} className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-700/60 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedWalletMutationId(prev => prev === ch.id ? null : ch.id)}
-                      className="w-full flex items-center justify-between p-2.5 text-xs text-left hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <i className={cn("fa-solid text-blue-600 w-4 text-center shrink-0", ch.icon)}></i>
-                        <div className="min-w-0">
-                          <span className="font-black text-slate-800 dark:text-slate-100 block truncate">{ch.label}</span>
-                          <span className="text-[9px] font-bold text-slate-400">
-                            {ch.mutations.length} mutasi • klik lihat detail
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className={cn("font-black tabular-nums", ch.saldoAkhir < 0 ? "text-rose-600" : "text-slate-900 dark:text-white")}>
-                          {formatRupiah(ch.saldoAkhir)}
-                        </span>
-                        <i className={cn("fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform", isExpanded && "rotate-180")}></i>
-                      </div>
-                    </button>
-                    {isExpanded && (
-                      <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/60 space-y-1 max-h-44 overflow-y-auto">
-                        {sortedMuts.length === 0 ? (
-                          <p className="text-[10px] font-bold text-slate-400 text-center py-2">
-                            Belum ada mutasi hari ini
-                          </p>
-                        ) : (
-                          sortedMuts.map((m, idx) => {
-                            const jam = m.timestamp ? parseLocalISO(m.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''
-                            const isPos = m.amount >= 0
-                            return (
-                              <div key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 text-[10px]">
-                                <div className="min-w-0">
-                                  <div className="font-bold text-slate-700 dark:text-slate-200 truncate">{m.label}</div>
-                                  <div className="text-[8.5px] font-semibold text-slate-400">{jam} • {m.type.replace('_', ' ')}</div>
-                                </div>
-                                <span className={cn("font-black tabular-nums shrink-0", isPos ? "text-emerald-600" : "text-rose-600")}>
-                                  {isPos ? '+' : ''}{formatRupiah(m.amount)}
-                                </span>
-                              </div>
-                            )
-                          })
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-              {berandaWalletBalances.umum.saldoAkhir !== 0 && (
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-700/60 text-xs">
-                  <span className="font-black text-slate-600 dark:text-slate-300">Saldo Umum</span>
-                  <span className="font-black tabular-nums">{formatRupiah(berandaWalletBalances.umum.saldoAkhir)}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-2xl bg-gradient-to-br from-slate-800 via-slate-900 to-zinc-900 border border-slate-700/80 text-white overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setExpandedWalletMutationId(prev => prev === 'OWNER_NON_TUNAI' ? null : 'OWNER_NON_TUNAI')}
-                className="w-full p-3.5 text-left space-y-2 cursor-pointer hover:bg-white/5 transition-colors"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <i className="fa-solid fa-vault"></i> Dompet Owner (Saldo Non Tunai)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-black text-white tabular-nums">
-                      {formatRupiah(berandaWalletBalances.dompetOwner.saldoAkhir)}
-                    </span>
-                    <i className={cn("fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform", expandedWalletMutationId === 'OWNER_NON_TUNAI' && "rotate-180")}></i>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 text-[9px] font-bold text-slate-300 pt-1.5 border-t border-slate-700/80">
-                  <div>
-                    <span className="block text-[8px] text-slate-400">Tarik</span>
-                    <span className="font-black tabular-nums text-emerald-300">+{formatRupiah(berandaWalletBalances.dompetOwner.tarikTunaiMasuk).replace('Rp ', '')}</span>
-                  </div>
-                  <div>
-                    <span className="block text-[8px] text-slate-400">Non-Tunai</span>
-                    <span className="font-black tabular-nums text-emerald-300">+{formatRupiah(berandaWalletBalances.dompetOwner.nonTunaiMasuk).replace('Rp ', '')}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="block text-[8px] text-slate-400">Adm Dalam</span>
-                    <span className="font-black tabular-nums text-emerald-300">+{formatRupiah(berandaWalletBalances.dompetOwner.adminDalamMasuk).replace('Rp ', '')}</span>
-                  </div>
-                </div>
-              </button>
-              {expandedWalletMutationId === 'OWNER_NON_TUNAI' && (
-                <div className="px-3 pb-3 pt-1.5 border-t border-slate-700/80 space-y-1 max-h-40 overflow-y-auto">
-                  {berandaWalletBalances.dompetOwner.mutations.length === 0 ? (
-                    <p className="text-[10px] font-bold text-slate-400 text-center py-2">
-                      Belum ada mutasi Dompet Owner hari ini
-                    </p>
-                  ) : (
-                    [...berandaWalletBalances.dompetOwner.mutations]
-                      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
-                      .map((m, idx) => {
-                        const jam = m.timestamp ? parseLocalISO(m.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''
-                        const isPos = m.amount >= 0
-                        return (
-                          <div key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/10 text-[10px]">
-                            <span className="font-bold text-slate-200 truncate">{jam} • {m.label}</span>
-                            <span className={cn("font-black tabular-nums shrink-0", isPos ? "text-emerald-300" : "text-rose-300")}>
-                              {isPos ? '+' : ''}{formatRupiah(m.amount)}
-                            </span>
-                          </div>
-                        )
-                      })
-                  )}
-                </div>
-              )}
-            </div>
-
-            {kasirLaciBreakdown.ambilTunaiOwner > 0 && (
-              <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between text-[10px]">
-                <span className="font-bold text-emerald-800 dark:text-emerald-300">Tunai Diambil Owner Hari Ini</span>
-                <span className="font-black text-rose-600 dark:text-rose-400 tabular-nums">-{formatRupiah(kasirLaciBreakdown.ambilTunaiOwner)}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="p-4 pt-2 border-t border-slate-100 dark:border-slate-700 grid grid-cols-2 gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowWalletBreakdownModal(false)}
-              className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-black uppercase cursor-pointer"
-            >
-              Tutup
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowWalletBreakdownModal(false)
-                props.setActiveView('view-isi-saldo')
-              }}
-              className="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <i className="fa-solid fa-wallet text-[11px]"></i> Kelola Aset
-            </button>
-          </div>
-        </div>
-      </div>
+      <WalletBreakdownModal
+        open={showWalletBreakdownModal && berandaWalletMode}
+        onClose={() => setShowWalletBreakdownModal(false)}
+        walletBalances={berandaWalletBalances}
+        isSaving={props.isSaving}
+        kasirRole={props.kasirRole}
+        filterKasir={props.filterKasir}
+        kasirList={props.kasirList}
+        effectiveStoreId={ownerEffectiveStoreId}
+        showToast={props.showToast}
+        onManageAssetClick={() => props.setActiveView('view-isi-saldo')}
+        handleSimpanIsiSaldo={props.handleSimpanIsiSaldo}
+        onSimpanPindahSaldo={props.onSimpanPindahSaldo}
+      />
     )
   }
 
@@ -6550,22 +6418,42 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2"><i className="fa-solid fa-vault text-[11px] text-slate-400"></i> Modal Awal Kasir</span>
                   <span className="text-xs font-black text-slate-800 dark:text-white">{formatRupiah(props.kasModal)}</span>
                 </div>
-                <div className="flex justify-between items-center p-3 rounded-2xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30">
-                  <span className="text-xs font-bold text-blue-700 dark:text-blue-400 flex items-center gap-2"><i className="fa-solid fa-globe text-[11px]"></i> Penjualan Digital</span>
-                  <span className="text-xs font-black text-blue-600 dark:text-blue-400">+{formatRupiah(penjualanDigital)}</span>
-                </div>
-                <div className="flex justify-between items-center p-3 rounded-2xl bg-fuchsia-50/50 dark:bg-fuchsia-950/20 border border-fuchsia-100 dark:border-fuchsia-900/30">
-                  <span className="text-xs font-bold text-fuchsia-700 dark:text-fuchsia-400 flex items-center gap-2"><i className="fa-solid fa-headphones text-[11px]"></i> Aksesoris</span>
-                  <span className="text-xs font-black text-fuchsia-600 dark:text-fuchsia-400">+{formatRupiah(props.totalAksesoris)}</span>
-                </div>
-                <div className="flex justify-between items-center p-3 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30">
-                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2"><i className="fa-solid fa-piggy-bank text-[11px]"></i> Admin Fee Terkumpul</span>
-                  <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">+{formatRupiah(ownerTotalAdmin)}</span>
-                </div>
-                <div className="flex justify-between items-center p-3 rounded-2xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/30">
-                  <span className="text-xs font-bold text-rose-700 dark:text-rose-400 flex items-center gap-2"><i className="fa-solid fa-money-bill-transfer text-[11px]"></i> Tarik Tunai Pembeli</span>
-                  <span className="text-xs font-black text-rose-600 dark:text-rose-400">-{formatRupiah(props.totalTarik)}</span>
-                </div>
+                {penjualanDigital !== 0 && (
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30">
+                    <span className="text-xs font-bold text-blue-700 dark:text-blue-400 flex items-center gap-2"><i className="fa-solid fa-globe text-[11px]"></i> Penjualan Digital</span>
+                    <span className="text-xs font-black text-blue-600 dark:text-blue-400">+{formatRupiah(penjualanDigital)}</span>
+                  </div>
+                )}
+                {props.totalAksesoris !== 0 && (
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-fuchsia-50/50 dark:bg-fuchsia-950/20 border border-fuchsia-100 dark:border-fuchsia-900/30">
+                    <span className="text-xs font-bold text-fuchsia-700 dark:text-fuchsia-400 flex items-center gap-2"><i className="fa-solid fa-headphones text-[11px]"></i> Aksesoris</span>
+                    <span className="text-xs font-black text-fuchsia-600 dark:text-fuchsia-400">+{formatRupiah(props.totalAksesoris)}</span>
+                  </div>
+                )}
+                {ownerTotalAdmin !== 0 && (
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30">
+                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2"><i className="fa-solid fa-piggy-bank text-[11px]"></i> Admin Fee Terkumpul</span>
+                    <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">+{formatRupiah(ownerTotalAdmin)}</span>
+                  </div>
+                )}
+                {(props.penjualanVoucherTunai || 0) !== 0 && (
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-100 dark:border-teal-900/30">
+                    <span className="text-xs font-bold text-teal-700 dark:text-teal-400 flex items-center gap-2"><i className="fa-solid fa-box-open text-[11px]"></i> Penjualan Paket Data</span>
+                    <span className="text-xs font-black text-teal-600 dark:text-teal-400">+{formatRupiah(props.penjualanVoucherTunai || 0)}</span>
+                  </div>
+                )}
+                {(props.penjualanPosTunai || 0) !== 0 && (
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-sky-50/50 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/30">
+                    <span className="text-xs font-bold text-sky-700 dark:text-sky-400 flex items-center gap-2"><i className="fa-solid fa-store text-[11px]"></i> Penjualan POS Kasir</span>
+                    <span className="text-xs font-black text-sky-600 dark:text-sky-400">+{formatRupiah(props.penjualanPosTunai || 0)}</span>
+                  </div>
+                )}
+                {props.totalTarik !== 0 && (
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/30">
+                    <span className="text-xs font-bold text-rose-700 dark:text-rose-400 flex items-center gap-2"><i className="fa-solid fa-money-bill-transfer text-[11px]"></i> Tarik Tunai Pembeli</span>
+                    <span className="text-xs font-black text-rose-600 dark:text-rose-400">-{formatRupiah(props.totalTarik)}</span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
@@ -6583,7 +6471,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 {[
                   { id: 'view-kasbon', label: 'Kasbon', icon: 'fa-file-invoice', color: 'bg-blue-600 hover:bg-blue-700' },
                   { id: 'view-kontak', label: 'Kontak', icon: 'fa-address-book', color: 'bg-emerald-600 hover:bg-emerald-700' },
-                  { id: 'view-stok-voucher', label: 'Voucher', icon: 'fa-ticket', color: 'bg-orange-500 hover:bg-orange-600' },
+                  { id: 'view-paket-data', label: 'Paket Data', icon: 'fa-box-open', color: 'bg-orange-500 hover:bg-orange-600' },
                   { id: 'view-kalender', label: 'Kalender', icon: 'fa-calendar-days', color: 'bg-rose-600 hover:bg-rose-700' },
                   { id: 'view-nota', label: 'Cetak Nota', icon: 'fa-receipt', color: 'bg-purple-600 hover:bg-purple-700' },
                   { id: 'view-otomatis', label: 'Preset Teks', icon: 'fa-wand-magic-sparkles', color: 'bg-indigo-600 hover:bg-indigo-700' },
@@ -7515,52 +7403,40 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
       )}
       
       {showRincian && (
-        <div className="absolute inset-0 z-[110] bg-white flex flex-col animate-in slide-in-from-right duration-300">
-          {/* Header Section */}
-          <div className="bg-gradient-to-r from-blue-700 to-indigo-800 pt-6 pb-6 px-6 text-white shadow-lg relative shrink-0">
-            <div className="flex items-center gap-4">
-              <button 
-                onClick={() => setShowRincian(false)} 
-                className="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center hover:bg-white/20 transition-all border border-white/10"
-              >
-                <i className="fa-solid fa-arrow-left text-base"></i>
-              </button>
+        <div
+          className="fixed inset-0 z-[240] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setShowRincian(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[88vh] flex flex-col"
+          >
+            {/* Header Popup Disamakan Dengan Rincian Aset Bank */}
+            <div className="bg-gradient-to-r from-blue-700 to-indigo-800 px-5 py-4 flex items-center justify-between text-white shrink-0">
               <div>
-                <h3 className="font-black text-xl tracking-tight uppercase leading-none">RINCIAN KEUANGAN</h3>
-                <p className="text-[10px] text-blue-100 font-bold uppercase tracking-widest mt-1 opacity-70">Arus Kas Hari Ini</p>
+                <h3 className="text-xs font-black uppercase tracking-wider">ARUS KAS MASUK &amp; KAS KELUAR</h3>
+                <p className="text-[10px] font-bold text-blue-100 mt-0.5">Rincian kas masuk tunai, non tunai &amp; kas keluar hari ini</p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowRincian(false)}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
             </div>
-          </div>
 
-          {/* Scrollable Content Section */}
-          <div className="flex-1 overflow-y-auto bg-gray-50/50 pb-28">
-            <div className="p-2.5 space-y-2">
-              
-              {/* SALDO BANK CARD */}
-              <div className="bg-white p-2.5 rounded-2xl shadow-sm border border-blue-50 space-y-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600">
-                    <i className="fa-solid fa-building-columns text-xs"></i>
-                  </div>
-                  <div>
-                    <h4 className="text-[12px] font-black text-blue-900 uppercase leading-none">SALDO BANK</h4>
-                    <p className="text-[8px] text-gray-400 font-bold uppercase tracking-widest">Aset Digital</p>
-                  </div>
-                </div>
-                <div className="bg-gradient-to-r from-blue-600 to-blue-700 p-2.5 rounded-xl border border-blue-400 relative overflow-hidden">
-                  <div className="flex justify-between items-center relative z-10">
-                    <span className="text-[9px] font-black text-blue-50 uppercase tracking-widest">Total Saldo Bank</span>
-                    <span className="text-base font-black text-white tabular-nums">{formatRupiah(props.saldoBank)}</span>
-                  </div>
-                </div>
-              </div>
-
+            {/* Body Popup */}
+            <div className="p-3.5 space-y-3 overflow-y-auto bg-gray-50/70 dark:bg-slate-900/50">
               <KasSummary 
                 kasModal={kasModal}
                 penjualanDigital={penjualanDigital}
                 penjualanAksesoris={props.totalAksesoris}
                 totalAdminFee={props.totalAdmin}
                 penjualanVoucherTunai={props.penjualanVoucherTunai}
+                penjualanPaketDataQris={props.penjualanPaketDataQris}
+                penjualanPosTunai={props.penjualanPosTunai}
+                penjualanPosQris={props.penjualanPosQris}
                 tarikTunaiNasabah={props.totalTarik}
                 setorKeAplikasi={kasirLaciBreakdown.setorKeAplikasi + kasirLaciBreakdown.biayaAdminSetor}
                 ambilTunaiOwner={kasirLaciBreakdown.ambilTunaiOwner}
@@ -7574,7 +7450,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   setShowRincian(false);
                   props.setActiveView('view-laporan');
                 }}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-3.5 rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 uppercase tracking-widest text-[10px] mt-0"
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-3 rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 uppercase tracking-widest text-[10px] cursor-pointer"
               >
                 <i className="fa-solid fa-chart-simple text-xs"></i>
                 Laporan Lengkap
@@ -7610,7 +7486,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             { id: 'view-kalender', label: 'Kalender', icon: 'fa-calendar-days', color: 'bg-[#6F42C1]', shadow: 'shadow-purple-700/40' },
             { id: 'view-kontak', label: 'Kontak', icon: 'fa-user', color: 'bg-[#00B4D8]', shadow: 'shadow-cyan-500/40' },
             { id: 'view-kasbon', label: 'Kasbon', icon: 'fa-wallet', color: 'bg-[#FD7E14]', shadow: 'shadow-orange-500/40' },
-            { id: 'view-stok-voucher', label: 'Voucher', icon: 'fa-ticket-simple', color: 'bg-[#F50057]', shadow: 'shadow-pink-500/40' },
+            { id: 'view-paket-data', label: 'Paket Data', icon: 'fa-box-open', color: 'bg-[#F50057]', shadow: 'shadow-pink-500/40' },
             { id: 'view-pos-kasir', label: 'Pos Kasir', icon: 'fa-store', color: 'bg-[#0056B3]', shadow: 'shadow-blue-800/40' },
           ].map((item) => (
             <div 
@@ -7686,13 +7562,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
       {props.kasirRole === 'owner' && !props.isPc && (() => {
         // Menu Section 1: Pengaturan Owner (HR - berlaku untuk semua toko, dengan filter toko di atas)
-        const OWNER_HR_IDS = ['view-owner-absen', 'view-owner-gaji', 'view-owner-izin', 'view-owner-catatan', 'view-owner-paket-data'];
+        const OWNER_HR_IDS = ['view-owner-absen', 'view-owner-gaji', 'view-owner-izin', 'view-owner-catatan', 'view-stok-voucher'];
         const OWNER_HR_MENU = [
-          { id: 'view-owner-absen',      title: 'Absen',      desc: 'Kehadiran kasir',   icon: 'fa-fingerprint',    color: 'bg-teal-500' },
-          { id: 'view-owner-gaji',       title: 'Gajih',      desc: 'Data gaji kasir',   icon: 'fa-dollar-sign',    color: 'bg-green-600' },
-          { id: 'view-owner-izin',       title: 'Izin',       desc: 'Kelola izin',       icon: 'fa-calendar-day',   color: 'bg-orange-500' },
-          { id: 'view-owner-catatan',    title: 'Catatan',    desc: 'Catatan & belanja', icon: 'fa-clipboard-list', color: 'bg-amber-500' },
-          { id: 'view-owner-paket-data', title: 'Paket Data', desc: 'Stok paket data',   icon: 'fa-box-open',       color: 'bg-indigo-600' },
+          { id: 'view-owner-absen',   title: 'Absen',   desc: 'Kehadiran kasir',   icon: 'fa-fingerprint',    color: 'bg-teal-500' },
+          { id: 'view-owner-gaji',    title: 'Gajih',   desc: 'Data gaji kasir',   icon: 'fa-dollar-sign',    color: 'bg-green-600' },
+          { id: 'view-owner-izin',    title: 'Izin',    desc: 'Kelola izin',       icon: 'fa-calendar-day',   color: 'bg-orange-500' },
+          { id: 'view-owner-catatan', title: 'Catatan', desc: 'Catatan & belanja', icon: 'fa-clipboard-list', color: 'bg-amber-500' },
+          { id: 'view-stok-voucher',  title: 'Voucher', desc: 'Arsip voucher',     icon: 'fa-ticket',         color: 'bg-indigo-600' },
         ];
         // Menu Section 2: Pengaturan Toko (semua menu selain HR di atas)
         const TOKO_MENU_IDS = menuOrder.filter(id => !OWNER_HR_IDS.includes(id));
@@ -10930,10 +10806,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             isSaving={props.isSaving}
             presets={props.presets}
             onOpenVoucherJualCepat={() => {
-              props.setActiveView('view-stok-voucher');
-              setTimeout(() => {
-                window.dispatchEvent(new CustomEvent('open-voucher-quick-sale'));
-              }, 100);
+              props.setActiveView('view-paket-data-quick-sale');
             }}
             onOpenRiwayatDetail={(tx) => {
               props.setActiveView('view-transaksi');
@@ -10943,6 +10816,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             }}
             activeStoreId={props.activeStoreId === 'all' ? (props.pantauStoreId !== 'all' ? props.pantauStoreId : undefined) : props.activeStoreId}
             adminRules={props.adminRules}
+            walletMode={berandaWalletMode}
+            onOpenWalletModal={() => {
+              if (berandaWalletMode) {
+                setShowWalletBreakdownModal(true)
+              } else {
+                props.setActiveView('view-isi-saldo')
+              }
+            }}
           />
           {props.kasirRole === 'owner' && (
             <PengaturanPanel 

@@ -5,6 +5,7 @@ import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { cn } from '../lib/utils';
 import { playTransactionSound } from '../lib/audioManager';
 import { printThermalReceipt, formatReceiptCenter, formatReceiptRow, formatReceiptDivider } from '../lib/printerService';
+import { savePosTransactionsToStoreCache } from '../lib/posSummaryHelper';
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Product {
   id: string;
@@ -121,12 +122,13 @@ async function fetchTransactions(storeId: string): Promise<PosTransaction[]> {
     .limit(100);
   if (error || !data) return getCachedTransactions();
   const mapped = data.map((r: any) => ({
-    id: r.id, timestamp: r.created_at, kasir: r.kasir,
+    id: r.id, store_id: storeId, timestamp: r.created_at, kasir: r.kasir,
     items: r.items, subtotal: r.subtotal, diskonTotal: r.diskon_total,
     grandTotal: r.grand_total, metodeBayar: r.metode_bayar,
     uangDiterima: r.uang_diterima, kembalian: r.kembalian
   }));
   cacheTransactions(mapped);
+  savePosTransactionsToStoreCache(storeId, mapped);
   return mapped;
 }
 
@@ -307,9 +309,10 @@ const PosKasirView: React.FC<PosKasirViewProps> = ({ kasirName = 'Kasir', kasirR
       kembalian,
       kasir: kasirName,
     };
-    const updatedTrx = [trx, ...transactions];
+    const updatedTrx = [{ ...trx, store_id: storeId }, ...transactions];
     setTransactions(updatedTrx);
     cacheTransactions(updatedTrx);
+    savePosTransactionsToStoreCache(storeId, updatedTrx);
     playTransactionSound(storeId);
     await insertTransaction(storeId, trx);
 

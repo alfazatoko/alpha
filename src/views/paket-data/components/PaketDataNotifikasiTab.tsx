@@ -1,13 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
   Box,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
+  Clock,
   Layers,
   QrCode,
   Search,
   ShieldAlert,
+  User,
+  X,
 } from 'lucide-react';
 import { cn, formatRupiah, getLocalDateString } from '../../../lib/utils';
 import PaketDataDateRangeFilter, {
@@ -43,6 +48,7 @@ export const PaketDataNotifikasiTab: React.FC<PaketDataNotifikasiTabProps> = ({
     endDate: todayStr,
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
 
   const logsInRange = useMemo(
     () => logs.filter(log => matchPaketDataDateRange(log.date, dateRange, todayStr)),
@@ -91,6 +97,40 @@ export const PaketDataNotifikasiTab: React.FC<PaketDataNotifikasiTabProps> = ({
       return true;
     });
   }, [logsInRange, selectedCategory, searchQuery]);
+
+  const selectedLogIndex = useMemo(
+    () => (selectedLogId ? filteredLogs.findIndex(l => l.id === selectedLogId) : -1),
+    [filteredLogs, selectedLogId]
+  );
+  const selectedLog = selectedLogIndex >= 0 ? filteredLogs[selectedLogIndex] : null;
+
+  useEffect(() => {
+    if (!selectedLog) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedLogId(null);
+      } else if (e.key === 'ArrowLeft' && selectedLogIndex > 0) {
+        e.preventDefault();
+        setSelectedLogId(filteredLogs[selectedLogIndex - 1].id);
+      } else if (e.key === 'ArrowRight' && selectedLogIndex < filteredLogs.length - 1) {
+        e.preventDefault();
+        setSelectedLogId(filteredLogs[selectedLogIndex + 1].id);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedLog, selectedLogIndex, filteredLogs]);
+
+  const formatLogTime = (timestamp: string) => {
+    try {
+      return new Date(timestamp).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  };
 
   const getBadgeStyle = (category: PaketDataAuditCategory) => {
     switch (category) {
@@ -232,25 +272,18 @@ export const PaketDataNotifikasiTab: React.FC<PaketDataNotifikasiTabProps> = ({
                 (log.metadata?.delta && log.metadata.delta < 0 && log.metadata?.unitCost
                   ? Math.abs(log.metadata.delta) * log.metadata.unitCost
                   : 0);
-              const timeStr = (() => {
-                try {
-                  return new Date(log.timestamp).toLocaleTimeString('id-ID', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  });
-                } catch {
-                  return '';
-                }
-              })();
+              const timeStr = formatLogTime(log.timestamp);
 
               return (
-                <div
+                <button
                   key={log.id}
+                  type="button"
+                  onClick={() => setSelectedLogId(log.id)}
                   className={cn(
-                    'p-2.5 rounded-xl border flex items-start gap-2.5',
+                    'w-full text-left p-2.5 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all active:scale-[0.995]',
                     isAuditLoss
-                      ? 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-800/60'
-                      : 'bg-slate-50/80 dark:bg-slate-900/50 border-slate-100 dark:border-slate-700/60'
+                      ? 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-800/60 hover:border-rose-400'
+                      : 'bg-slate-50/80 dark:bg-slate-900/50 border-slate-100 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-600 hover:bg-blue-50/30 dark:hover:bg-slate-900'
                   )}
                 >
                   <span
@@ -273,21 +306,246 @@ export const PaketDataNotifikasiTab: React.FC<PaketDataNotifikasiTabProps> = ({
                         {log.date} • {timeStr}
                       </span>
                     </div>
-                    <p className="text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                    <p className="text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 leading-snug line-clamp-2">
                       {log.detail}
                     </p>
-                    {isAuditLoss && lossVal > 0 && (
-                      <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[9px] font-black tabular-nums">
-                        Potensi Rugi Modal: {formatRupiah(lossVal).replace(',00', '')}
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        {isAuditLoss && lossVal > 0 && (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-rose-600 text-white text-[9px] font-black tabular-nums">
+                            Potensi Rugi Modal: {formatRupiah(lossVal).replace(',00', '')}
+                          </span>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-0.5 text-[9.5px] font-black text-blue-600 dark:text-blue-400 shrink-0">
+                        Rincian
+                        <ChevronRight className="w-3 h-3" />
                       </span>
-                    )}
+                    </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Popup Rincian Notifikasi (Full Text & Metadata) */}
+      {selectedLog && (() => {
+        const badge = getBadgeStyle(selectedLog.category);
+        const Icon = badge.icon;
+        const isAuditLoss =
+          selectedLog.metadata?.reasonType === 'audit_loss' ||
+          selectedLog.title.startsWith('[Audit Hilang/Rusak]');
+        const isSaleFix =
+          selectedLog.metadata?.reasonType === 'sale' ||
+          selectedLog.title.startsWith('[Koreksi Penjualan]');
+        const lossVal =
+          selectedLog.metadata?.lossAmount ??
+          (selectedLog.metadata?.delta && selectedLog.metadata.delta < 0 && selectedLog.metadata?.unitCost
+            ? Math.abs(selectedLog.metadata.delta) * selectedLog.metadata.unitCost
+            : 0);
+        const meta = selectedLog.metadata;
+        const hasStockMeta =
+          meta &&
+          (meta.oldStock !== undefined ||
+            meta.newStock !== undefined ||
+            meta.delta !== undefined ||
+            meta.unitCost !== undefined ||
+            meta.unitPrice !== undefined ||
+            lossVal > 0);
+        const timeStr = formatLogTime(selectedLog.timestamp);
+
+        return (
+          <div
+            className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
+            onClick={() => setSelectedLogId(null)}
+          >
+            <div
+              className="w-full max-w-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header Modal */}
+              <div className="bg-gradient-to-r from-slate-800 to-slate-900 px-4 py-3.5 flex items-start justify-between gap-2 text-white shrink-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0',
+                        isAuditLoss
+                          ? 'bg-rose-500 text-white'
+                          : isSaleFix
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white/20 text-white'
+                      )}
+                    >
+                      <Icon className="w-3 h-3" />
+                      <span>{isAuditLoss ? 'Audit Rugi' : isSaleFix ? 'Koreksi Jual' : badge.tag}</span>
+                    </span>
+                    <span className="text-[9.5px] font-bold text-slate-300 uppercase tracking-wider">
+                      Notifikasi Aktivitas
+                    </span>
+                  </div>
+                  <h4 className="text-xs font-black text-white leading-snug break-words mt-1.5">
+                    {selectedLog.title}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLogId(null)}
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white shrink-0 cursor-pointer"
+                  aria-label="Tutup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body Modal */}
+              <div className="p-4 space-y-3 overflow-y-auto">
+                {/* Info Waktu & Pelaku */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700/70 px-3 py-2">
+                    <p className="text-[9px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      Tanggal & Jam
+                    </p>
+                    <p className="text-[11px] font-black text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums">
+                      {selectedLog.date}{timeStr ? ` • ${timeStr}` : ''}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700/70 px-3 py-2">
+                    <p className="text-[9px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                      <User className="w-3 h-3" />
+                      Dilakukan Oleh
+                    </p>
+                    <p className="text-[11px] font-black text-slate-800 dark:text-slate-100 mt-0.5 truncate">
+                      {selectedLog.actorName || '-'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Isi Teks Lengkap */}
+                <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[9.5px] font-black text-slate-400 uppercase tracking-wider">
+                      Keterangan Lengkap
+                    </span>
+                    {meta?.isHighRisk && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black uppercase">
+                        Perlu Perhatian
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-medium text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                    {selectedLog.detail}
+                  </p>
+                </div>
+
+                {/* Detail Metadata Stok / Nominal Jika Ada */}
+                {hasStockMeta && meta && (
+                  <div className="rounded-2xl bg-blue-50/60 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700 p-3 space-y-2">
+                    <p className="text-[9.5px] font-black text-blue-700 dark:text-blue-300 uppercase tracking-wider">
+                      Rincian Perubahan Data
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {meta.oldStock !== undefined && (
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2.5 py-1.5">
+                          <p className="text-[8.5px] font-bold text-slate-400 uppercase">Stok Awal</p>
+                          <p className="text-xs font-black text-slate-800 dark:text-white tabular-nums">
+                            {meta.oldStock} pcs
+                          </p>
+                        </div>
+                      )}
+                      {meta.newStock !== undefined && (
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2.5 py-1.5">
+                          <p className="text-[8.5px] font-bold text-slate-400 uppercase">Stok Baru</p>
+                          <p className="text-xs font-black text-slate-800 dark:text-white tabular-nums">
+                            {meta.newStock} pcs
+                          </p>
+                        </div>
+                      )}
+                      {meta.delta !== undefined && (
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2.5 py-1.5">
+                          <p className="text-[8.5px] font-bold text-slate-400 uppercase">Selisih</p>
+                          <p
+                            className={cn(
+                              'text-xs font-black tabular-nums',
+                              meta.delta > 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : meta.delta < 0
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-700 dark:text-slate-200'
+                            )}
+                          >
+                            {meta.delta > 0 ? `+${meta.delta}` : meta.delta} pcs
+                          </p>
+                        </div>
+                      )}
+                      {meta.unitCost !== undefined && meta.unitCost > 0 && (
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2.5 py-1.5">
+                          <p className="text-[8.5px] font-bold text-slate-400 uppercase">Harga Modal</p>
+                          <p className="text-[11px] font-black text-slate-800 dark:text-white tabular-nums">
+                            {formatRupiah(meta.unitCost).replace(',00', '')}
+                          </p>
+                        </div>
+                      )}
+                      {meta.unitPrice !== undefined && meta.unitPrice > 0 && (
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2.5 py-1.5">
+                          <p className="text-[8.5px] font-bold text-slate-400 uppercase">Harga Jual</p>
+                          <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {formatRupiah(meta.unitPrice).replace(',00', '')}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                    {isAuditLoss && lossVal > 0 && (
+                      <div className="rounded-xl bg-rose-600 text-white px-3 py-2 flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase">Potensi Rugi Modal</span>
+                        <span className="text-xs font-black tabular-nums">
+                          {formatRupiah(lossVal).replace(',00', '')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Navigasi Sebelumnya / Berikutnya */}
+              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={selectedLogIndex <= 0}
+                  onClick={() => {
+                    if (selectedLogIndex > 0) {
+                      setSelectedLogId(filteredLogs[selectedLogIndex - 1].id);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Sebelumnya
+                </button>
+                <span className="text-[10px] font-black text-slate-500 tabular-nums">
+                  {selectedLogIndex + 1} / {filteredLogs.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={selectedLogIndex >= filteredLogs.length - 1}
+                  onClick={() => {
+                    if (selectedLogIndex < filteredLogs.length - 1) {
+                      setSelectedLogId(filteredLogs[selectedLogIndex + 1].id);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Berikutnya
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

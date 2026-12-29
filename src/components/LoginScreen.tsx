@@ -601,6 +601,12 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
     // 3. Jika sudah absen hari ini atau fitur absen tidak aktif -> Langsung masuk
     setIsSubmitting(true)
     try {
+      try {
+        const activeLoginShift = onlineTodayAbsen[selectedUser]?.shift || selectedShift || ''
+        if (activeLoginShift) {
+          localStorage.setItem('alphaPro_active_shift', activeLoginShift)
+        }
+      } catch {}
       onLogin(selectedUser, account)
     } finally {
       setIsSubmitting(false)

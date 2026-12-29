@@ -8,10 +8,11 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
-  Filter,
   LayoutGrid,
+  ListFilter,
   Package,
   Pencil,
+  RotateCcw,
   Search,
   Table2,
   Tag,
@@ -214,8 +215,9 @@ export const PaketDataProdukTab: React.FC<PaketDataProdukTabProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [operatorFilter, setOperatorFilter] = useState<string>('Semua');
-  const [categoryFilter, setCategoryFilter] = useState<'Semua' | PaketDataCategory>('Semua');
-  const [statusFilter, setStatusFilter] = useState<'ready' | 'low' | 'hidden'>('ready');
+  const [selectedStatuses, setSelectedStatuses] = useState<Array<'ready' | 'low' | 'hidden'>>(['ready']);
+  const [selectedCategories, setSelectedCategories] = useState<PaketDataCategory[]>([]);
+  const [showFilterModal, setShowFilterModal] = useState(false);
   const [viewMode, setViewMode] = useState<'card' | 'table'>('card');
   const [sortMode, setSortMode] = useState<ProductSortMode>(() => {
     try {
@@ -250,15 +252,38 @@ export const PaketDataProdukTab: React.FC<PaketDataProdukTabProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [showSortMenu]);
 
+  const toggleStatusCheck = (status: 'ready' | 'low' | 'hidden') => {
+    setSelectedStatuses(prev => {
+      if (prev.includes(status)) {
+        const next = prev.filter(s => s !== status);
+        return next.length === 0 ? ['ready'] : next;
+      }
+      if (status === 'ready') return ['ready'];
+      return [...prev.filter(s => s !== 'ready'), status];
+    });
+  };
+
+  const toggleCategoryCheck = (cat: PaketDataCategory) => {
+    setSelectedCategories(prev =>
+      prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]
+    );
+  };
+
+  const isDefaultStatus = selectedStatuses.length === 1 && selectedStatuses[0] === 'ready';
+  const activeFilterCount = (isDefaultStatus ? 0 : selectedStatuses.length) + selectedCategories.length;
+
   // Filter & kelompokkan per Provider terlebih dahulu, lalu urutkan produk di dalam masing-masing kategori
   const groupedByProvider = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = products.filter(p => {
-      if (statusFilter === 'ready' && p.isHidden) return false;
-      if (statusFilter === 'low' && (p.isHidden || p.currentStock > p.minStockLevel)) return false;
-      if (statusFilter === 'hidden' && !p.isHidden) return false;
+      const matchReady = selectedStatuses.includes('ready') && !p.isHidden;
+      const matchLow = selectedStatuses.includes('low') && !p.isHidden && p.currentStock <= p.minStockLevel;
+      const matchHidden = selectedStatuses.includes('hidden') && Boolean(p.isHidden);
+      if (!matchReady && !matchLow && !matchHidden) return false;
       if (operatorFilter !== 'Semua' && p.operator !== operatorFilter) return false;
-      if (categoryFilter !== 'Semua' && normalizePaketDataCategory(p.category) !== categoryFilter) return false;
+      if (selectedCategories.length > 0 && !selectedCategories.includes(normalizePaketDataCategory(p.category))) {
+        return false;
+      }
       if (
         q &&
         !p.name.toLowerCase().includes(q) &&
@@ -282,7 +307,7 @@ export const PaketDataProdukTab: React.FC<PaketDataProdukTabProps> = ({
       operator: op,
       items: sortProductsInsideCategory(buckets.get(op) || [], sortMode),
     }));
-  }, [products, searchQuery, operatorFilter, categoryFilter, statusFilter, sortMode]);
+  }, [products, searchQuery, operatorFilter, selectedCategories, selectedStatuses, sortMode]);
 
   const sortedFilteredProducts = useMemo(
     () => groupedByProvider.flatMap(g => g.items),
@@ -426,64 +451,26 @@ export const PaketDataProdukTab: React.FC<PaketDataProdukTabProps> = ({
           </div>
         </div>
 
-        {/* Baris 2: Filter Status + Filter Jenis (Voucher/Perdana/Pulsa/Lainnya) + Provider */}
+        {/* Baris 2: 1 Tombol Filter (Garis 3 Datar -> Popup Ceklis) + Provider */}
         <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
-          {/* Kolom Filter Status Stok */}
-          <div
+          <button
+            type="button"
+            onClick={() => setShowFilterModal(true)}
             className={cn(
-              'inline-flex items-center gap-1 px-2 py-1 rounded-full border shrink-0 transition-all',
-              statusFilter === 'low'
-                ? 'bg-amber-50 dark:bg-amber-900/40 border-amber-300 text-amber-800 dark:text-amber-300'
-                : statusFilter === 'hidden'
-                  ? 'bg-indigo-50 dark:bg-indigo-900/40 border-indigo-300 text-indigo-800 dark:text-indigo-300'
-                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[9.5px] font-black whitespace-nowrap shrink-0 cursor-pointer transition-all',
+              activeFilterCount > 0
+                ? 'bg-blue-600 border-blue-600 text-white shadow-2xs'
+                : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-300'
             )}
           >
-            <Filter className="w-3 h-3 shrink-0 opacity-75" />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'ready' | 'low' | 'hidden')}
-              className="bg-transparent text-[9.5px] font-black outline-none cursor-pointer pr-0.5"
-              aria-label="Filter status produk"
-            >
-              <option value="ready" className="text-slate-900 dark:text-white bg-white dark:bg-slate-800">
-                Semua Stok Ready
-              </option>
-              <option value="low" className="text-slate-900 dark:text-white bg-white dark:bg-slate-800">
-                Mau Habis ({lowStockCount})
-              </option>
-              <option value="hidden" className="text-slate-900 dark:text-white bg-white dark:bg-slate-800">
-                Produk Non Aktif ({hiddenCount})
-              </option>
-            </select>
-          </div>
-
-          {/* Filter Jenis Kategori */}
-          <div
-            className={cn(
-              'inline-flex items-center gap-1 px-2 py-1 rounded-full border shrink-0 transition-all',
-              categoryFilter !== 'Semua'
-                ? 'bg-emerald-50 dark:bg-emerald-900/40 border-emerald-300 text-emerald-800 dark:text-emerald-300'
-                : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+            <ListFilter className="w-3.5 h-3.5 shrink-0" />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-white text-blue-700 text-[8.5px] font-black tabular-nums leading-none">
+                {activeFilterCount}
+              </span>
             )}
-          >
-            <Tag className="w-3 h-3 shrink-0 opacity-75" />
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as 'Semua' | PaketDataCategory)}
-              className="bg-transparent text-[9.5px] font-black outline-none cursor-pointer pr-0.5"
-              aria-label="Filter jenis kategori"
-            >
-              <option value="Semua" className="text-slate-900 dark:text-white bg-white dark:bg-slate-800">
-                Semua Jenis
-              </option>
-              {PAKET_DATA_CATEGORIES.map(cat => (
-                <option key={cat} value={cat} className="text-slate-900 dark:text-white bg-white dark:bg-slate-800">
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
+          </button>
 
           {/* Tombol Semua + Nama-Nama Provider */}
           {['Semua', ...OPERATORS].map(op => (
@@ -710,35 +697,39 @@ export const PaketDataProdukTab: React.FC<PaketDataProdukTabProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-[125] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-2.5"
+            className="fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
             onClick={() => setSelectedProductId(null)}
           >
             <div
-              className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md max-h-[94vh] overflow-hidden shadow-2xl flex flex-col"
+              className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md h-[92vh] max-h-[92vh] overflow-hidden shadow-2xl flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header Ringkas: Icon + Nama Operator • Detail Produk */}
-              <div className="px-3.5 py-2 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
+              {/* Header Ringkas Seragam Rincian Aset Bank */}
+              <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3 flex items-center justify-between gap-2 text-white shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <ProviderLogo operator={selectedProduct.operator} productName={selectedProduct.name} size="xs" />
-                  <div className="flex items-baseline gap-1.5 min-w-0">
-                    <span className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wide truncate">
-                      {selectedProduct.operator}
-                    </span>
-                    <span className="text-[10px] font-bold text-slate-400">• Detail Produk</span>
+                  <div className="bg-white rounded-xl p-0.5 shrink-0">
+                    <ProviderLogo operator={selectedProduct.operator} productName={selectedProduct.name} size="xs" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-black uppercase tracking-wider truncate">
+                      {selectedProduct.operator} • Detail Produk
+                    </h3>
+                    <p className="text-[10px] font-bold text-blue-100 truncate">
+                      {selectedProduct.category || 'Voucher'} • Min. Alert {selectedProduct.minStockLevel} pcs
+                    </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedProductId(null)}
-                  className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
                   aria-label="Tutup detail produk"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-2.5 space-y-2 overflow-y-auto">
+              <div className="p-2.5 space-y-2 overflow-y-auto flex-1">
                 {/* KARTU 1: INFORMASI NAMA, OPERATOR, MIN. ALERT STOK */}
                 <div className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-2xl px-3 divide-y divide-slate-100 dark:divide-slate-700/70 shadow-2xs">
                   <div className="py-1.5 flex items-center justify-between gap-3">
@@ -969,6 +960,161 @@ export const PaketDataProdukTab: React.FC<PaketDataProdukTabProps> = ({
           </div>
         );
       })()}
+
+      {/* POPUP FILTER CEKLIS (STATUS STOK + JENIS PRODUK) */}
+      {showFilterModal && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
+          onClick={() => setShowFilterModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[88vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                  <ListFilter className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider truncate">
+                    Filter Daftar Produk
+                  </h3>
+                  <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
+                    Ceklis status stok &amp; jenis produk
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFilterModal(false)}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Tutup filter"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {/* Kelompok 1: Status Stok */}
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  Status Stok
+                </p>
+                <div className="space-y-1.5">
+                  {[
+                    { id: 'ready' as const, label: 'Semua Stok Ready', sub: 'Produk aktif tersedia dijual' },
+                    { id: 'low' as const, label: `Stok Mau Habis (${lowStockCount})`, sub: 'Stok di bawah batas minimal alert' },
+                    { id: 'hidden' as const, label: `Produk Non Aktif (${hiddenCount})`, sub: 'Produk yang disembunyikan' },
+                  ].map(item => {
+                    const checked = selectedStatuses.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleStatusCheck(item.id)}
+                        className={cn(
+                          'w-full px-3 py-2 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer',
+                          checked
+                            ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-400 dark:border-blue-600'
+                            : 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700'
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-slate-900 dark:text-white leading-tight">{item.label}</p>
+                          <p className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">{item.sub}</p>
+                        </div>
+                        <span
+                          className={cn(
+                            'w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors',
+                            checked
+                              ? 'bg-blue-600 border-blue-600 text-white'
+                              : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600'
+                          )}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Kelompok 2: Jenis Kategori */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Jenis Produk
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategories([])}
+                    className={cn(
+                      'text-[9.5px] font-black px-2 py-0.5 rounded-full cursor-pointer',
+                      selectedCategories.length === 0
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                        : 'text-blue-600 hover:underline'
+                    )}
+                  >
+                    Semua Jenis
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PAKET_DATA_CATEGORIES.map(cat => {
+                    const checked = selectedCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleCategoryCheck(cat)}
+                        className={cn(
+                          'px-3 py-2 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer',
+                          checked
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-600'
+                            : 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700'
+                        )}
+                      >
+                        <span className="text-xs font-black text-slate-900 dark:text-white">{cat}</span>
+                        <span
+                          className={cn(
+                            'w-4 h-4 rounded border flex items-center justify-center shrink-0',
+                            checked
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600'
+                          )}
+                        >
+                          {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStatuses(['ready']);
+                  setSelectedCategories([]);
+                }}
+                className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFilterModal(false)}
+                className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black cursor-pointer"
+              >
+                Terapkan ({sortedFilteredProducts.length} produk)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

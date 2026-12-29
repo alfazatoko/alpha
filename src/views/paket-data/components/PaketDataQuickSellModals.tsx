@@ -191,54 +191,46 @@ export const PaketDataQuickSellModals: React.FC<PaketDataQuickSellModalsProps> =
 
   return (
     <div
-      className="fixed inset-0 z-[130] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-2.5"
+      className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
       onClick={handleClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'w-full h-[96vh] max-h-[96vh] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-2xl flex flex-col',
-          isWideLayout ? 'max-w-4xl' : 'max-w-md'
-        )}
+        className="w-full max-w-md h-[92vh] max-h-[92vh] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
       >
-        {/* Header Modal */}
-        <div className="px-4 py-3 bg-white dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <div
-              className={cn(
-                'w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0',
-                isQris ? 'bg-sky-600' : 'bg-amber-500'
-              )}
-            >
+        {/* Header Modal Seragam Rincian Aset Bank */}
+        <div
+          className={cn(
+            'px-4 py-3.5 flex items-center justify-between gap-2 text-white shrink-0',
+            isShift2Transition
+              ? 'bg-gradient-to-r from-amber-500 to-orange-600'
+              : isQris
+                ? 'bg-gradient-to-r from-sky-600 to-indigo-700'
+                : 'bg-gradient-to-r from-amber-500 to-orange-600'
+          )}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
               {isQris ? <ShoppingCart className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">
                   {isShift2Transition ? 'Jual QRIS Shift 2' : isQris ? 'Jual Cepat QRIS' : 'Jual Pasca Closing'}
                 </h3>
-                <span
-                  className={cn(
-                    'px-1.5 py-0.2 rounded-full text-[8.5px] font-black',
-                    isShift2Transition
-                      ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200'
-                      : isQris
-                        ? 'bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300'
-                        : 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300'
-                  )}
-                >
+                <span className="px-1.5 py-0.2 rounded-full text-[8.5px] font-black bg-white/20 text-white">
                   {isShift2Transition ? `Transisi • ${step}/2` : `Langkah ${step}/2`}
                 </span>
               </div>
-              <p className="text-[9.5px] font-medium text-slate-500">
+              <p className="text-[10px] font-bold text-white/85 mt-0.5 truncate">
                 {step === 1
                   ? isShift2Transition
-                    ? 'Pastikan barang sudah dihitung di Stok Akhir Shift Pagi agar tidak selisih'
+                    ? 'Pastikan barang sudah dihitung di Stok Akhir Shift Pagi'
                     : isQris
                       ? 'Pilih 1 atau lebih produk ke keranjang'
                       : 'Pilih 1 atau lebih produk (otomatis potong stok akhir)'
                   : isShift2Transition
-                    ? 'Disimpan terpisah ke Shift 2 tanpa mengganggu closing Shift Pagi'
+                    ? 'Disimpan terpisah ke Shift 2 tanpa ganggu closing Shift Pagi'
                     : isQris
                       ? 'Cek ringkasan item sebelum Simpan Jual'
                       : 'Cek ringkasan & pilih metode bayar Cash / QRIS'}
@@ -248,7 +240,7 @@ export const PaketDataQuickSellModals: React.FC<PaketDataQuickSellModalsProps> =
           <button
             type="button"
             onClick={handleClose}
-            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
             aria-label={isQris ? 'Tutup Jual Cepat' : 'Tutup Jual Pasca Closing'}
           >
             <X className="w-4 h-4" />
@@ -301,7 +293,7 @@ export const PaketDataQuickSellModals: React.FC<PaketDataQuickSellModalsProps> =
                   Produk tidak ditemukan
                 </p>
               ) : (
-                <div className={cn('grid gap-2.5 items-start', isWideLayout ? 'grid-cols-2' : 'grid-cols-1')}>
+                <div className="grid grid-cols-1 gap-2 items-start">
                   {groupedProducts.map(group => (
                     <div key={group.operator} className="space-y-1">
                       <div className="flex items-center gap-1.5 px-1">
@@ -438,9 +430,9 @@ export const PaketDataQuickSellModals: React.FC<PaketDataQuickSellModalsProps> =
           </>
         ) : (
           <>
-            {/* LANGKAH 2: RINGKASAN + PEMBAYARAN */}
+            {/* LANGKAH 2: RINGKASAN + PEMBAYARAN (SEJEJER KE BAWAH DI SEMUA UKURAN LAYAR) */}
             <div className="p-3.5 overflow-y-auto flex-1">
-              <div className={cn('grid gap-3 items-start', isWideLayout ? 'grid-cols-2' : 'grid-cols-1')}>
+              <div className="flex flex-col gap-3">
                 <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden">
                   <div className="px-3 py-2 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-[10px] font-black uppercase text-slate-500">
                     <span>Ringkasan Item ({totals.qty} pcs)</span>

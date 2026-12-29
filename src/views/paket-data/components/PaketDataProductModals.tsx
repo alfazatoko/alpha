@@ -241,29 +241,29 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
       {/* POPUP 3 PILIHAN TAMBAH PRODUK */}
       {mode === 'choice' && (
         <div
-          className="fixed inset-0 z-[130] bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3"
+          className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={closeAll}
         >
           <div
-            className="w-full max-w-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-2xl"
+            className="w-full max-w-md max-h-[88vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wide">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">
                   Tambah Produk Paket Data
                 </h3>
-                <p className="text-[10px] font-medium text-slate-400">
+                <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
                   Pilih metode penambahan produk ke daftar
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closeAll}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 aria-label="Tutup pilihan"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -326,28 +326,33 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
       {/* MODAL TAMBAH / EDIT MANUAL */}
       {mode === 'form' && (
         <div
-          className="fixed inset-0 z-[130] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3"
+          className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={closeAll}
         >
           <form
             onSubmit={handleSubmitForm}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl"
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md max-h-[88vh] overflow-hidden shadow-2xl flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">
-                {editingProduct ? 'Edit Produk Paket Data' : 'Tambah Produk Baru'}
-              </h3>
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">
+                  {editingProduct ? 'Edit Produk Paket Data' : 'Tambah Produk Baru'}
+                </h3>
+                <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">
+                  Isi detail nama, harga modal, harga jual &amp; stok
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={closeAll}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 space-y-3 max-h-[75vh] overflow-y-auto">
+            <div className="p-3.5 space-y-2.5 flex-1 overflow-y-auto">
               <div>
                 <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">Nama Produk</label>
                 <input
@@ -501,55 +506,55 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
         </div>
       )}
 
-      {/* MODAL INPUT MASSAL (TEKS INSTAN + AI FOTO) DENGAN TABEL PREVIEW */}
+      {/* MODAL INPUT MASSAL (TEKS INSTAN + AI FOTO) — RAMPING MAX-W-MD */}
       {mode === 'bulk' && (
         <div
-          className="fixed inset-0 z-[130] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3"
+          className="fixed inset-0 z-[130] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
           onClick={closeAll}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl w-full max-w-md h-[92vh] max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase">Input Produk Massal (Teks / AI Nota)</h3>
-                <p className="text-[9.5px] font-medium text-slate-500">Tempel daftar harga WA/Excel atau unggah foto nota, lalu cek tabel preview sebelum simpan.</p>
+            <div className="bg-gradient-to-r from-indigo-600 to-blue-700 px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">Input Produk Massal (Teks / AI)</h3>
+                <p className="text-[10px] font-bold text-indigo-100 mt-0.5 truncate">Tempel daftar harga atau foto nota, lalu cek preview</p>
               </div>
               <button
                 type="button"
                 onClick={closeAll}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                <div className="md:col-span-8">
-                  <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">
+            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+              <div className="space-y-2">
+                <div>
+                  <label className="block text-[9.5px] font-black text-slate-600 dark:text-slate-300 uppercase mb-1">
                     Tempel Teks Daftar Harga / Salinan Excel
                   </label>
                   <textarea
-                    rows={4}
+                    rows={3}
                     value={bulkRawText}
                     onChange={(e) => setBulkRawText(e.target.value)}
-                    placeholder={'Contoh:\nTSEL 3GB 5Hr = 14000 / 16000 (10)\nISAT 5GB 7Hr = 15000 / 18000 (5)\nXL Xtra 10GB 24000 28000'}
+                    placeholder={'Contoh:\nTSEL 3GB 5Hr = 14000 / 16000 (10)\nISAT 5GB 7Hr = 15000 / 18000 (5)'}
                     className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-[11px] font-semibold text-slate-800 dark:text-white outline-none focus:border-blue-500"
                   />
                 </div>
-                <div className="md:col-span-4 flex flex-col justify-between">
-                  <label className="block text-[10px] font-black text-slate-600 dark:text-slate-300 mb-1">
+                <div>
+                  <label className="block text-[9.5px] font-black text-slate-600 dark:text-slate-300 uppercase mb-1">
                     Foto Nota / Daftar Harga (Opsional)
                   </label>
-                  <label className="flex-1 min-h-[86px] border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex flex-col items-center justify-center p-2 cursor-pointer hover:border-blue-400 transition-colors bg-slate-50/70 dark:bg-slate-900/50">
+                  <label className="min-h-[60px] border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center gap-2 p-2 cursor-pointer hover:border-blue-400 transition-colors bg-slate-50/70 dark:bg-slate-900/50">
                     {bulkImagePreview ? (
-                      <img src={bulkImagePreview} alt="Preview Nota" className="max-h-20 rounded-lg object-contain" />
+                      <img src={bulkImagePreview} alt="Preview Nota" className="max-h-16 rounded-lg object-contain" />
                     ) : (
                       <>
-                        <ImagePlus className="w-5 h-5 text-blue-500 mb-1" />
-                        <span className="text-[9.5px] font-bold text-slate-500 text-center">Pilih Foto Daftar Harga</span>
+                        <ImagePlus className="w-4 h-4 text-blue-500 shrink-0" />
+                        <span className="text-[10px] font-bold text-slate-500">Pilih Foto Daftar Harga</span>
                       </>
                     )}
                     <input type="file" accept="image/*" onChange={handleBulkImageChange} className="hidden" />
@@ -557,38 +562,38 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={handleParseBulkInstant}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Ekstrak Teks Instan (Offline)</span>
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Ekstrak Instan</span>
                 </button>
                 <button
                   type="button"
                   disabled={isAiParsing}
                   onClick={handleParseBulkAI}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[10px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[10px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  {isAiParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bot className="w-3.5 h-3.5" />}
-                  <span>{isAiParsing ? 'Memproses AI...' : 'Ekstrak dengan AI (Teks / Foto)'}</span>
+                  {isAiParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Bot className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="truncate">{isAiParsing ? 'Proses AI...' : 'Ekstrak AI (Teks/Foto)'}</span>
                 </button>
               </div>
 
               {bulkError && (
-                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-700 text-[10.5px] font-bold text-rose-700 dark:text-rose-300">
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-700 text-[10px] font-bold text-rose-700 dark:text-rose-300">
                   {bulkError}
                 </div>
               )}
 
-              {/* TABEL PREVIEW HASIL PARSING */}
+              {/* PREVIEW HASIL PARSING (KARTU VERTIKAL RAMPING) */}
               {bulkDrafts.length > 0 && (
-                <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
-                  <div className="bg-slate-50 dark:bg-slate-900 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                    <span className="text-[10.5px] font-black text-slate-700 dark:text-slate-200">
-                      Preview Tabel ({bulkDrafts.filter(d => d.selected).length}/{bulkDrafts.length} dipilih)
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[10px] font-black text-slate-700 dark:text-slate-200 uppercase">
+                      Preview ({bulkDrafts.filter(d => d.selected).length}/{bulkDrafts.length} dipilih)
                     </span>
                     <button
                       type="button"
@@ -596,100 +601,81 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
                         const allSelected = bulkDrafts.every(d => d.selected);
                         setBulkDrafts(prev => prev.map(d => ({ ...d, selected: !allSelected })));
                       }}
-                      className="text-[9.5px] font-bold text-blue-600 cursor-pointer"
+                      className="text-[10px] font-black text-blue-600 cursor-pointer"
                     >
                       Pilih / Batal Semua
                     </button>
                   </div>
-                  <div className="overflow-x-auto max-h-[240px]">
-                    <table className="w-full text-[10px] border-collapse">
-                      <thead className="bg-slate-50 dark:bg-slate-900/70 sticky top-0">
-                        <tr className="border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase">
-                          <th className="p-1.5 text-center">✓</th>
-                          <th className="p-1.5 text-left">Nama Produk</th>
-                          <th className="p-1.5 text-left">Provider</th>
-                          <th className="p-1.5 text-left">Kategori</th>
-                          <th className="p-1.5 text-right">Modal</th>
-                          <th className="p-1.5 text-right">Jual</th>
-                          <th className="p-1.5 text-center">Stok</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                        {bulkDrafts.map(d => (
-                          <tr key={d.tempId}>
-                            <td className="p-1.5 text-center">
-                              <input
-                                type="checkbox"
-                                checked={d.selected}
-                                onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, selected: e.target.checked } : x))}
-                              />
-                            </td>
-                            <td className="p-1.5">
-                              <input
-                                type="text"
-                                value={d.name}
-                                onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, name: e.target.value } : x))}
-                                className="w-full min-w-[120px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 font-bold"
-                              />
-                            </td>
-                            <td className="p-1.5">
-                              <select
-                                value={d.operator}
-                                onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, operator: e.target.value as PaketDataOperator } : x))}
-                                className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-1 py-0.5 font-bold"
-                              >
-                                {OPERATORS.map(op => <option key={op} value={op}>{op}</option>)}
-                              </select>
-                            </td>
-                            <td className="p-1.5">
-                              <select
-                                value={normalizePaketDataCategory(d.category)}
-                                onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, category: e.target.value as PaketDataCategory } : x))}
-                                className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-1 py-0.5 font-bold"
-                              >
-                                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                              </select>
-                            </td>
-                            <td className="p-1.5">
-                              <div className="relative w-24">
-                                <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400 pointer-events-none select-none">
-                                  Rp
-                                </span>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={formatInputRupiah(String(d.costPrice))}
-                                  onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, costPrice: parseNominal(e.target.value) } : x))}
-                                  className="w-full text-right bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded pl-6 pr-1.5 py-0.5 font-bold tabular-nums"
-                                />
-                              </div>
-                            </td>
-                            <td className="p-1.5">
-                              <div className="relative w-24">
-                                <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400 pointer-events-none select-none">
-                                  Rp
-                                </span>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={formatInputRupiah(String(d.sellingPrice))}
-                                  onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, sellingPrice: parseNominal(e.target.value) } : x))}
-                                  className="w-full text-right bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded pl-6 pr-1.5 py-0.5 font-bold tabular-nums"
-                                />
-                              </div>
-                            </td>
-                            <td className="p-1.5">
-                              <input
-                                type="number"
-                                value={d.currentStock}
-                                onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, currentStock: Number(e.target.value) || 0 } : x))}
-                                className="w-14 text-center bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-1 py-0.5 font-bold tabular-nums"
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div className="space-y-1.5">
+                    {bulkDrafts.map(d => (
+                      <div key={d.tempId} className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-1.5 text-[10px]">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={d.selected}
+                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, selected: e.target.checked } : x))}
+                            className="w-4 h-4 accent-blue-600 shrink-0"
+                          />
+                          <input
+                            type="text"
+                            value={d.name}
+                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, name: e.target.value } : x))}
+                            className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-black text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select
+                            value={d.operator}
+                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, operator: e.target.value as PaketDataOperator } : x))}
+                            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[10px] font-bold"
+                          >
+                            {OPERATORS.map(op => <option key={op} value={op}>{op}</option>)}
+                          </select>
+                          <select
+                            value={normalizePaketDataCategory(d.category)}
+                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, category: e.target.value as PaketDataCategory } : x))}
+                            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[10px] font-bold"
+                          >
+                            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <div className="relative">
+                            <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[8.5px] font-black text-slate-400 pointer-events-none select-none">
+                              Rp
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              title="Harga Modal"
+                              value={formatInputRupiah(String(d.costPrice))}
+                              onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, costPrice: parseNominal(e.target.value) } : x))}
+                              className="w-full text-right bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-5 pr-1.5 py-1 text-[10px] font-bold tabular-nums"
+                            />
+                          </div>
+                          <div className="relative">
+                            <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[8.5px] font-black text-slate-400 pointer-events-none select-none">
+                              Rp
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              title="Harga Jual"
+                              value={formatInputRupiah(String(d.sellingPrice))}
+                              onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, sellingPrice: parseNominal(e.target.value) } : x))}
+                              className="w-full text-right bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-5 pr-1.5 py-1 text-[10px] font-bold tabular-nums"
+                            />
+                          </div>
+                          <input
+                            type="number"
+                            title="Stok Awal"
+                            value={d.currentStock}
+                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, currentStock: Number(e.target.value) || 0 } : x))}
+                            className="w-full text-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-black tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

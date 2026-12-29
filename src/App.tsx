@@ -12,6 +12,7 @@ import AssistantBot from './components/AssistantBot'
 import SidePanel from './components/SidePanel'
 import SidebarPC from './components/SidebarPC'
 import { GlobalHeader } from './components/GlobalHeader'
+import { WalletBreakdownModal } from './components/WalletBreakdownModal'
 import TransactionForm from './components/TransactionForm'
 import SummaryCards from './components/SummaryCards'
 import LoginScreen, { type KasirAccount } from './components/LoginScreen'
@@ -58,7 +59,16 @@ import KasbonView from './views/KasbonView'
 import KontakView from './views/KontakView'
 import VoucherView from './views/VoucherView'
 import PaketDataView from './views/paket-data/PaketDataView'
-import { markPaketDataAbsenPendingOpen } from './views/paket-data/storage'
+import {
+  computePaketDataMainAppSummary,
+  markPaketDataAbsenPendingOpen,
+  PAKET_DATA_SUPABASE_SCHEMA,
+} from './views/paket-data/storage'
+import { fetchPaketDataClosingsFromCloud } from './views/paket-data/supabaseSync'
+import {
+  computePosKasirMainAppSummary,
+  fetchPosTransactionsFromCloud,
+} from './lib/posSummaryHelper'
 import KalenderView from './views/KalenderView'
 import NotaView from './views/NotaView'
 import OtomatisView from './views/OtomatisView'
@@ -497,11 +507,14 @@ const App: React.FC = () => {
     }
     if (shiftName) {
       localStorage.setItem('alphaPro_temp_shift', shiftName)
+      localStorage.setItem('alphaPro_active_shift', shiftName)
       if (account.role !== 'owner' && username.toLowerCase() !== 'owner') {
         const storedId = localStorage.getItem('alphaPro_active_store_id') || 'default'
         const safeStoreId = storedId && storedId !== 'all' ? storedId : 'default'
         markPaketDataAbsenPendingOpen(safeStoreId, account.name, shiftName)
       }
+    } else if (account.role === 'owner' || username.toLowerCase() === 'owner') {
+      localStorage.removeItem('alphaPro_active_shift')
     }
     setIsLoggedIn(true)
     setCurrentUsername(username)
@@ -741,7 +754,8 @@ const MainApp: React.FC<MainAppProps> = ({
   } = useRegisterSW()
 
   // Navigation State
-  const [activeView, setActiveView] = useState('view-beranda')
+  const [activeView, setActiveViewState] = useState('view-beranda')
+  const [pdClosingsRefreshTick, setPdClosingsRefreshTick] = useState(0)
   const [botSearchQuery, setBotSearchQuery] = useState<string | undefined>(undefined)
   const [botActiveTab, setBotActiveTab] = useState<string | undefined>(undefined)
   const [geminiApiKey, setGeminiApiKey] = useState<string>(() => localStorage.getItem('alphaPro_gemini_api_key') || '')
@@ -810,9 +824,9 @@ const MainApp: React.FC<MainAppProps> = ({
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#/', '')
       if (hashToView[hash]) {
-        setActiveView(hashToView[hash])
+        setActiveViewState(hashToView[hash])
       } else if (hash === '' || hash === '/') {
-        setActiveView('view-beranda')
+        setActiveViewState('view-beranda')
       }
     }
 
@@ -855,10 +869,63 @@ const MainApp: React.FC<MainAppProps> = ({
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light')
   const [screenSize, setScreenSize] = useState(localStorage.getItem('screen') || 'tablet')
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
+  const [showGlobalWalletModal, setShowGlobalWalletModal] = useState(false)
   
   const [appMode, setAppMode] = useState<'BRILINK' | 'POS' | 'PAKET_DATA'>(() => {
     return (localStorage.getItem('global_app_mode') as 'BRILINK' | 'POS' | 'PAKET_DATA') || 'BRILINK'
   })
+
+  const setActiveView = useCallback((view: string) => {
+    if (view === 'view-paket-data') {
+      setAppMode('PAKET_DATA')
+      return
+    }
+    if (view === 'view-paket-data-quick-sale') {
+      try {
+        sessionStorage.setItem('alphaPro_paket_data_pending_quick_sale', '1')
+      } catch {}
+      setAppMode('PAKET_DATA')
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('open-paket-data-quick-sale'))
+      }, 80)
+      return
+    }
+    setActiveViewState(view)
+  }, [])
+
+  useEffect(() => {
+    if (!targetStoreId || targetStoreId === 'all') return
+    let cancelled = false
+    const loadPdClosings = async () => {
+      const [pdData, posData] = await Promise.all([
+        fetchPaketDataClosingsFromCloud(targetStoreId),
+        fetchPosTransactionsFromCloud(targetStoreId),
+      ])
+      if (!cancelled && (pdData || posData)) {
+        setPdClosingsRefreshTick(t => t + 1)
+      }
+    }
+    void loadPdClosings()
+
+    const ch = supabase
+      .channel(`main-pd-pos-${targetStoreId}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: PAKET_DATA_SUPABASE_SCHEMA, table: 'shift_closings', filter: `store_id=eq.${targetStoreId}` },
+        () => { void loadPdClosings() }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pos_transactions', filter: `store_id=eq.${targetStoreId}` },
+        () => { void loadPdClosings() }
+      )
+      .subscribe()
+
+    return () => {
+      cancelled = true
+      void supabase.removeChannel(ch)
+    }
+  }, [targetStoreId, appMode])
 
   // Sync appMode with cashier_settings in Supabase
   useEffect(() => {
@@ -4359,22 +4426,16 @@ const MainApp: React.FC<MainAppProps> = ({
       let stokAwal = 0
       let stokAkhir = 0
       if (targetStore && targetStore !== 'all') {
-        const savedV = localStorage.getItem(`alphaPro_${targetStore}_stok_voucher_${todayStr}`)
-        if (savedV) {
-          try {
-            const dataVoucher = JSON.parse(savedV)
-            Object.values(dataVoucher).forEach((items: any) => {
-              items.forEach((item: any) => {
-                stokAwal += Number(item.awal) || 0
-                stokAkhir += Number(item.akhir) || 0
-                const laku = Math.max(0, (item.awal || 0) - (item.akhir || 0))
-                if (item.modal && laku > 0) {
-                  voucherProfit += laku * ((item.price || 0) - item.modal)
-                }
-              })
-            })
-          } catch (e) {}
-        }
+        const pdSnapSummary = computePaketDataMainAppSummary({
+          storeId: targetStore,
+          dateStr: todayStr,
+          targetKasir: kasirUsername,
+          kasirList,
+          fallbackCashierName: account?.name,
+        })
+        voucherProfit = pdSnapSummary.totalProfit
+        stokAwal = pdSnapSummary.totalInitialStock
+        stokAkhir = pdSnapSummary.totalFinalStock
       }
 
       const totalLaba = adminFee + voucherProfit
@@ -4512,19 +4573,6 @@ const MainApp: React.FC<MainAppProps> = ({
   const todayTransactions = displayTransactions.filter(t => t.timestamp.startsWith(todayISO))
 
   const walletModeEnabled = isWalletModeEnabled(financialSettings)
-  const todayWalletChannelBalances = React.useMemo(() => {
-    if (!walletModeEnabled) return undefined
-    const activeSid = activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId
-    const labels = getStoredCustomLabels(activeSid)
-    const wb = calculateWalletBalances(todayTransactions, labels)
-    return {
-      BANK: wb.channels.BANK.saldoAkhir,
-      ewallet: wb.channels.ewallet.saldoAkhir,
-      BANK_2: wb.channels.BANK_2.saldoAkhir,
-      PPOB: wb.channels.PPOB.saldoAkhir,
-      PPOB_2: wb.channels.PPOB_2.saldoAkhir,
-    }
-  }, [walletModeEnabled, todayTransactions, activeRole, pantauStoreId, activeStoreId])
 
   // Derived Calculations (Dashboard - Today Only)
   // Exclude [KHUSUS] and [NON_TUNAI] from totals that affect Cashier Drawer, but ALWAYS include Aksesoris
@@ -4575,50 +4623,70 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const kasLainnya = totalAdminDalam + totalKhusus + totalNonTunai
 
-  // Calculate Penjualan Voucher Tunai for Today (for Saldo Laci Kasir)
-  let penjualanVoucherTunai = 0;
-  if (targetStoreId) {
-    // 1. Ambil data dari shift yang sudah ditutup (detailedHandovers)
-    const savedHandovers = localStorage.getItem(`v_${targetStoreId || 'default'}_all_detailed_handovers`) || localStorage.getItem(`detailed_handovers_${targetStoreId || 'default'}`);
-    let closedHandoversToday: any[] = [];
-    if (savedHandovers) {
-      try {
-        const handovers = JSON.parse(savedHandovers);
-        closedHandoversToday = handovers.filter((h: any) => {
-           let hDate = h.date;
-           if (h.timestamp) {
-             try {
-               hDate = new Date(new Date(h.timestamp).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-             } catch(err) {}
-           }
-           const dateMatch = hDate === todayISO;
-           
-           const effectiveVoucherKasir = activeRole !== 'owner' ? username : filterKasir;
-           const cashierMatch = matchVoucherHandoverKasir(h, effectiveVoucherKasir, kasirList, account?.name);
-           
-           return dateMatch && cashierMatch;
-        });
-      } catch (e) {}
+  // Calculate Penjualan Paket Data & POS Kasir (Tunai & QRIS) for Today
+  const {
+    penjualanVoucherTunai,
+    penjualanPaketDataQris,
+    penjualanPosTunai,
+    penjualanPosQris,
+  } = (() => {
+    void pdClosingsRefreshTick;
+    if (!targetStoreId || targetStoreId === 'all') {
+      return {
+        penjualanVoucherTunai: 0,
+        penjualanPaketDataQris: 0,
+        penjualanPosTunai: 0,
+        penjualanPosQris: 0,
+      };
     }
-
-    // Hitung TUNAI dari shift yang ditutup
-    closedHandoversToday.forEach((h: any) => {
-       const tunai = (h.totalSalesAmount || 0) - (h.qrisAmount || 0);
-       penjualanVoucherTunai += tunai;
+    const effectiveKasir = activeRole !== 'owner' ? username : filterKasir;
+    const pdSum = computePaketDataMainAppSummary({
+      storeId: targetStoreId,
+      dateStr: todayISO,
+      targetKasir: effectiveKasir,
+      kasirList,
+      fallbackCashierName: account?.name,
     });
+    const posSum = computePosKasirMainAppSummary({
+      storeId: targetStoreId,
+      dateStr: todayISO,
+      targetKasir: effectiveKasir,
+      kasirList,
+      fallbackCashierName: account?.name,
+    });
+    return {
+      penjualanVoucherTunai: pdSum.totalCashAmount,
+      penjualanPaketDataQris: pdSum.totalQrisAmount,
+      penjualanPosTunai: posSum.totalCashAmount,
+      penjualanPosQris: posSum.totalQrisAmount,
+    };
+  })();
 
-    const lastHandoverTime = closedHandoversToday.length > 0
-      ? Math.max(...closedHandoversToday.map((h: any) => new Date(h.timestamp).getTime()))
-      : 0;
+  const todayWalletBalances = React.useMemo(() => {
+    const activeSid = activeRole === 'owner' ? (pantauStoreId !== 'all' ? pantauStoreId : activeStoreId) : activeStoreId
+    const labels = getStoredCustomLabels(activeSid)
+    return calculateWalletBalances(todayTransactions, labels, {
+      voucherTunai: penjualanVoucherTunai + penjualanPosTunai,
+      paketDataQris: penjualanPaketDataQris,
+      posQris: penjualanPosQris,
+    })
+  }, [todayTransactions, activeRole, pantauStoreId, activeStoreId, penjualanVoucherTunai, penjualanPosTunai, penjualanPaketDataQris, penjualanPosQris])
 
-    // (ATAS PERMINTAAN USER: DATA YANG SEDANG BERJALAN JANGAN DIHITUNG)
-    // Blok "2. Ambil data dari shift aktif" TELAH DIHAPUS.
-  }
+  const todayWalletChannelBalances = React.useMemo(() => {
+    if (!walletModeEnabled) return undefined
+    return {
+      BANK: todayWalletBalances.channels.BANK.saldoAkhir,
+      ewallet: todayWalletBalances.channels.ewallet.saldoAkhir,
+      BANK_2: todayWalletBalances.channels.BANK_2.saldoAkhir,
+      PPOB: todayWalletBalances.channels.PPOB.saldoAkhir,
+      PPOB_2: todayWalletBalances.channels.PPOB_2.saldoAkhir,
+    }
+  }, [walletModeEnabled, todayWalletBalances])
 
   const todayWalletDeltas = sumWalletCashAndBankDeltas(todayTransactions)
 
   // Saldo Laci Kasir (Cumulative Calculation)
-  const totalSaldoKas = kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik + penjualanVoucherTunai - todayWalletDeltas.laciOutDelta;
+  const totalSaldoKas = kasModal + penjualanDigital + totalAksesoris + totalAdmin - totalTarik + penjualanVoucherTunai + penjualanPosTunai - todayWalletDeltas.laciOutDelta;
 
   const totalSaldoBank = todayTransactions
     .filter(t => t.kategori === 'Isi Saldo Bank')
@@ -4645,6 +4713,8 @@ const MainApp: React.FC<MainAppProps> = ({
               storeSubtext={storeSubtext}
               storePhoto={storePhoto}
               kasirName={account?.name}
+              kasirUsername={username}
+              googleUid={googleUid}
               kasirRole={activeRole}
               kasirList={kasirList}
               filterKasir={filterKasir}
@@ -4868,12 +4938,16 @@ const MainApp: React.FC<MainAppProps> = ({
                               isOwner={activeRole === 'owner'}
                               walletMode={walletModeEnabled}
                               walletBalances={todayWalletChannelBalances}
+                              onOpenWalletModal={() => {
+                                if (walletModeEnabled) {
+                                  setShowGlobalWalletModal(true)
+                                } else {
+                                  setActiveView('view-isi-saldo')
+                                }
+                              }}
                               lastTx={todayTransactions.find(t => !t.kategori.startsWith('Isi'))}
                               onOpenVoucherJualCepat={() => {
-                                setActiveView('view-stok-voucher');
-                                setTimeout(() => {
-                                  window.dispatchEvent(new CustomEvent('open-voucher-quick-sale'));
-                                }, 100);
+                                setActiveView('view-paket-data-quick-sale');
                               }}
                               onOpenRiwayatDetail={(tx) => {
                                 setActiveView('view-transaksi');
@@ -4989,7 +5063,7 @@ const MainApp: React.FC<MainAppProps> = ({
                               {[
                                 { id: 'view-kasbon', label: 'KASBON', desc: 'Catat kasbon kasir & piutang pelanggan', icon: 'fa-file-invoice', color: 'from-blue-500 to-indigo-600', shadow: 'shadow-blue-500/20', hoverBorder: 'hover:border-blue-300 dark:hover:border-blue-800' },
                                 { id: 'view-kontak', label: 'KONTAK', desc: 'Buku nomor HP & kontak pelanggan', icon: 'fa-address-book', color: 'from-emerald-500 to-teal-600', shadow: 'shadow-emerald-500/20', hoverBorder: 'hover:border-emerald-300 dark:hover:border-emerald-800' },
-                                { id: 'view-stok-voucher', label: 'VOUCHER', desc: 'Stok voucher fisik & inject kuota', icon: 'fa-ticket', color: 'from-amber-500 to-orange-600', shadow: 'shadow-amber-500/20', hoverBorder: 'hover:border-amber-300 dark:hover:border-amber-800' },
+                                { id: 'view-paket-data', label: 'PAKET DATA', desc: 'Stok paket data & jual cepat QRIS', icon: 'fa-box-open', color: 'from-amber-500 to-orange-600', shadow: 'shadow-amber-500/20', hoverBorder: 'hover:border-amber-300 dark:hover:border-amber-800' },
                                 { id: 'view-kalender', label: 'KALENDER', desc: 'Jadwal kerja & agenda pengingat toko', icon: 'fa-calendar-days', color: 'from-rose-500 to-red-600', shadow: 'shadow-rose-500/20', hoverBorder: 'hover:border-rose-300 dark:hover:border-rose-800' },
                                 { id: 'view-nota', label: 'NOTA', desc: 'Cetak & buat struk nota belanja', icon: 'fa-receipt', color: 'from-purple-500 to-violet-600', shadow: 'shadow-purple-500/20', hoverBorder: 'hover:border-purple-300 dark:hover:border-purple-800' },
                               ].map((item) => (
@@ -5167,6 +5241,9 @@ const MainApp: React.FC<MainAppProps> = ({
                       transactions={todayTransactions}
                       financialSettings={financialSettings}
                       penjualanVoucherTunai={penjualanVoucherTunai}
+                      penjualanPaketDataQris={penjualanPaketDataQris}
+                      penjualanPosTunai={penjualanPosTunai}
+                      penjualanPosQris={penjualanPosQris}
                       isSaving={isSaving}
                       showToast={showToast}
                       storeName={storeName}
@@ -5248,6 +5325,8 @@ const MainApp: React.FC<MainAppProps> = ({
                       storeSubtext={storeSubtext}
                       storePhoto={storePhoto}
                       kasirName={account.name}
+                      kasirUsername={username}
+                      googleUid={googleUid}
                       kasirRole={activeRole}
                       kasirList={kasirList}
                       filterKasir={filterKasir}
@@ -5278,6 +5357,8 @@ const MainApp: React.FC<MainAppProps> = ({
                       totalPenjualan={totalPenjualan}
                       lastTx={todayTransactions.find(t => !t.kategori.startsWith('Isi'))}
                       handleSimpanTransaksi={handleSimpanTransaksi as any}
+                      handleSimpanIsiSaldo={handleSimpanIsiSaldo}
+                      onSimpanPindahSaldo={handleSimpanPindahSaldo}
                       handleSyncPast30Days={() => setSyncPast30Days(true)}
                       transactions={todayTransactions}
                       allTransactions={activeRole === 'owner' ? storeFilteredTransactions : displayTransactions}
@@ -5290,6 +5371,9 @@ const MainApp: React.FC<MainAppProps> = ({
                       totalSaldoKas={totalSaldoKas}
                       penjualanDigital={penjualanDigital}
                       penjualanVoucherTunai={penjualanVoucherTunai}
+                      penjualanPaketDataQris={penjualanPaketDataQris}
+                      penjualanPosTunai={penjualanPosTunai}
+                      penjualanPosQris={penjualanPosQris}
                       kasModal={kasModal}
                       kasirName={account.name}
                       kasirRole={activeRole}
@@ -5345,6 +5429,8 @@ const MainApp: React.FC<MainAppProps> = ({
             totalPenjualan={totalPenjualan}
             lastTx={todayTransactions.find(t => !t.kategori.startsWith('Isi'))}
             handleSimpanTransaksi={handleSimpanTransaksi as any}
+            handleSimpanIsiSaldo={handleSimpanIsiSaldo}
+            onSimpanPindahSaldo={handleSimpanPindahSaldo}
             handleSyncPast30Days={() => setSyncPast30Days(true)}
             transactions={todayTransactions}
             allTransactions={activeRole === 'owner' ? storeFilteredTransactions : displayTransactions}
@@ -5356,6 +5442,10 @@ const MainApp: React.FC<MainAppProps> = ({
             setFilterTanggal={setFilterTanggalLaporan}
             totalSaldoKas={totalSaldoKas}
             penjualanDigital={penjualanDigital}
+            penjualanVoucherTunai={penjualanVoucherTunai}
+            penjualanPaketDataQris={penjualanPaketDataQris}
+            penjualanPosTunai={penjualanPosTunai}
+            penjualanPosQris={penjualanPosQris}
             kasModal={kasModal}
             kasirName={account.name}
             kasirRole={activeRole}
@@ -5526,6 +5616,9 @@ const MainApp: React.FC<MainAppProps> = ({
             transactions={todayTransactions}
             financialSettings={financialSettings}
             penjualanVoucherTunai={penjualanVoucherTunai}
+            penjualanPaketDataQris={penjualanPaketDataQris}
+            penjualanPosTunai={penjualanPosTunai}
+            penjualanPosQris={penjualanPosQris}
             isSaving={isSaving}
             showToast={showToast}
             storeName={storeName}
@@ -5546,7 +5639,7 @@ const MainApp: React.FC<MainAppProps> = ({
           <KasbonView active={activeView === 'view-kasbon'} setActiveView={setActiveView} kasirName={account.name} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} />
           <KontakView active={activeView === 'view-kontak'} setActiveView={setActiveView} kasirName={account.name} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} />
           <VoucherView active={activeView === 'view-stok-voucher'} isPc={false} setActiveView={setActiveView} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} kasirRole={activeRole} kasirName={account.name} googleUid={googleUid} currentUsername={username} kasirList={kasirList} externalSearchQuery={botSearchQuery} externalTab={botActiveTab} />
-          <PaketDataView active={activeView === 'view-owner-paket-data'} isPc={false} screenSize={screenSize} setActiveView={setActiveView} onResetAppMode={() => setAppMode('BRILINK')} onOpenSidePanel={() => setIsSidePanelOpen(true)} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} storeName={storeName} storeSubtext={storeSubtext} storePhoto={storePhoto} kasirName={account.name} kasirRole={activeRole} kasirList={kasirList} filterKasir={filterKasir} setFilterKasir={setFilterKasir} pantauStoreId={pantauStoreId} setPantauStoreId={setPantauStoreId} stores={stores} />
+          <PaketDataView active={activeView === 'view-owner-paket-data'} isPc={false} screenSize={screenSize} setActiveView={setActiveView} onResetAppMode={() => setAppMode('BRILINK')} onOpenSidePanel={() => setIsSidePanelOpen(true)} showToast={showToast} onConfirm={handleConfirm} activeStoreId={targetStoreId} storeName={storeName} storeSubtext={storeSubtext} storePhoto={storePhoto} kasirName={account.name} kasirUsername={username} googleUid={googleUid} kasirRole={activeRole} kasirList={kasirList} filterKasir={filterKasir} setFilterKasir={setFilterKasir} pantauStoreId={pantauStoreId} setPantauStoreId={setPantauStoreId} stores={stores} />
           <KalenderView active={activeView === 'view-kalender'} setActiveView={setActiveView} showToast={showToast} onConfirm={handleConfirm} />
           <NotaView active={activeView === 'view-nota'} setActiveView={setActiveView} showToast={showToast} onConfirm={handleConfirm} storeName={storeName} storeSubtext={storeSubtext} kasirName={account.name} />
           <OtomatisView 
@@ -5614,12 +5707,16 @@ const MainApp: React.FC<MainAppProps> = ({
                   isOwner={activeRole === 'owner'}
                   walletMode={walletModeEnabled}
                   walletBalances={todayWalletChannelBalances}
+                  onOpenWalletModal={() => {
+                    if (walletModeEnabled) {
+                      setShowGlobalWalletModal(true)
+                    } else {
+                      setActiveView('view-isi-saldo')
+                    }
+                  }}
                   lastTx={todayTransactions.find(t => !t.kategori.startsWith('Isi'))}
                   onOpenVoucherJualCepat={() => {
-                    setActiveView('view-stok-voucher');
-                    setTimeout(() => {
-                      window.dispatchEvent(new CustomEvent('open-voucher-quick-sale'));
-                    }, 100);
+                    setActiveView('view-paket-data-quick-sale');
                   }}
                   onOpenRiwayatDetail={(tx) => {
                     setActiveView('view-transaksi');
@@ -6178,6 +6275,20 @@ const MainApp: React.FC<MainAppProps> = ({
       />
         </>
       )}
+      <WalletBreakdownModal
+        open={showGlobalWalletModal && walletModeEnabled}
+        onClose={() => setShowGlobalWalletModal(false)}
+        walletBalances={todayWalletBalances}
+        isSaving={isSaving}
+        kasirRole={activeRole}
+        filterKasir={filterKasir}
+        kasirList={kasirList}
+        effectiveStoreId={targetStoreId}
+        showToast={showToast}
+        onManageAssetClick={() => setActiveView('view-isi-saldo')}
+        handleSimpanIsiSaldo={handleSimpanIsiSaldo}
+        onSimpanPindahSaldo={handleSimpanPindahSaldo}
+      />
       <PrinterReconnectModal showToast={showToast} />
     </div>
   )

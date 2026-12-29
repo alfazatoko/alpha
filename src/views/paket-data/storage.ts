@@ -1,4 +1,5 @@
 import { formatRupiah, getLocalDateString, getLocalISOString } from '../../lib/utils';
+import { matchVoucherHandoverKasir } from '../../lib/categoryHelper';
 import { callGeminiAPI } from '../../lib/botEngine';
 import type {
   PaketDataActiveShift,
@@ -33,6 +34,7 @@ export const PAKET_DATA_SUPABASE_TABLES = {
   closings: 'paket_data.shift_closings',
   afterClosingSales: 'paket_data.after_closing_sales',
   auditLogs: 'paket_data.audit_logs',
+  storeSettings: 'paket_data.store_settings',
 } as const;
 
 const STORAGE_PREFIX = 'alpha_paket_data';
@@ -205,6 +207,61 @@ export function clearPaketDataAbsenPendingOpen(storeId: string): void {
   } catch {
     // ignore
   }
+}
+
+/**
+ * Ubah label shift dari login/absensi ('PAGI' | 'SIANG' | 'MALAM' atau teks bebas)
+ * menjadi pasangan shiftNumber & shiftName yang seragam di modul Paket Data.
+ */
+export function resolvePaketDataShiftFromName(rawShift?: string): {
+  shiftNumber: 1 | 2 | 3;
+  shiftName: string;
+} {
+  const raw = (rawShift || '').trim();
+  if (/malam|3/i.test(raw)) {
+    return { shiftNumber: 3, shiftName: 'Shift 3 (Malam)' };
+  }
+  if (/siang|sore|2/i.test(raw)) {
+    return { shiftNumber: 2, shiftName: 'Shift 2 (Siang)' };
+  }
+  return { shiftNumber: 1, shiftName: 'Shift 1 (Pagi)' };
+}
+
+/**
+ * Baca sumber shift aktif milik akun kasir yang sedang login hari ini.
+ */
+export function readPaketDataLoginShiftRaw(storeId: string, username?: string): string {
+  try {
+    const activeShiftSaved = localStorage.getItem('alphaPro_active_shift');
+    if (activeShiftSaved && activeShiftSaved.trim()) return activeShiftSaved.trim();
+
+    const safeStore = storeId && storeId.trim() ? storeId.trim() : 'default';
+    const today = getLocalDateString();
+    if (username && username.trim()) {
+      const storeAbsens = safeReadJson<Record<string, { date?: string; shift?: string }>>(
+        `alphaPro_${safeStore}_absen_harian`,
+        {}
+      );
+      const fromStore = storeAbsens[username];
+      if (fromStore?.date === today && fromStore.shift) return fromStore.shift;
+
+      const legacyAbsens = safeReadJson<Record<string, { date?: string; shift?: string }>>(
+        'alphaPro_absen_harian',
+        {}
+      );
+      const fromLegacy = legacyAbsens[username];
+      if (fromLegacy?.date === today && fromLegacy.shift) return fromLegacy.shift;
+    }
+
+    const pending = readPaketDataAbsenPendingOpen(safeStore);
+    if (pending?.shiftName) return pending.shiftName;
+
+    const tempShift = localStorage.getItem('alphaPro_temp_shift');
+    if (tempShift && tempShift.trim()) return tempShift.trim();
+  } catch {
+    // ignore
+  }
+  return '';
 }
 
 export function savePaketDataBucket<K extends keyof PaketDataDataset>(
@@ -842,5 +899,84 @@ export function buildProductStockHistory(
   });
 
   return events.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+}
+
+export interface PaketDataMainAppClosedSummary {
+  totalSoldPcs: number;
+  totalCashPcs: number;
+  totalQrisPcs: number;
+  totalOmset: number;
+  totalCashAmount: number;
+  totalQrisAmount: number;
+  totalProfit: number;
+  totalInitialStock: number;
+  totalFinalStock: number;
+}
+
+/**
+ * Ringkasan penjualan Paket Data dari shift yang SUDAH CLOSING saja
+ * (digunakan oleh Saldo Laci Kasir & Laporan Utama; jual susulan pasca closing
+ * tetap terisolasi di modul Paket Data sesuai aturan akuntansi toko).
+ */
+export function computePaketDataMainAppSummary(params: {
+  storeId: string;
+  dateStr: string;
+  targetKasir?: string | null;
+  kasirList?: Record<string, { name?: string }>;
+  fallbackCashierName?: string;
+  closingsOverride?: PaketDataClosingRecord[];
+}): PaketDataMainAppClosedSummary {
+  const result: PaketDataMainAppClosedSummary = {
+    totalSoldPcs: 0,
+    totalCashPcs: 0,
+    totalQrisPcs: 0,
+    totalOmset: 0,
+    totalCashAmount: 0,
+    totalQrisAmount: 0,
+    totalProfit: 0,
+    totalInitialStock: 0,
+    totalFinalStock: 0,
+  };
+
+  const safeStore = params.storeId && params.storeId !== 'all' ? params.storeId : 'default';
+  const sourceClosings =
+    params.closingsOverride && params.closingsOverride.length > 0
+      ? params.closingsOverride
+      : loadPaketDataDataset(safeStore).closings;
+
+  sourceClosings.forEach(c => {
+    let cDate = c.date;
+    if (!cDate && c.timestamp) {
+      try {
+        cDate = new Date(new Date(c.timestamp).getTime() - new Date().getTimezoneOffset() * 60000)
+          .toISOString()
+          .split('T')[0];
+      } catch {
+        // ignore
+      }
+    }
+    if (cDate !== params.dateStr) return;
+
+    const cashierOk = matchVoucherHandoverKasir(
+      { cashierFromName: c.cashierFromName },
+      params.targetKasir,
+      params.kasirList,
+      params.fallbackCashierName
+    );
+    if (!cashierOk) return;
+
+    const cashAmt = Math.max(0, Number(c.cashExpected ?? (c.totalOmset - c.qrisAmount)) || 0);
+    result.totalSoldPcs += Number(c.totalSoldPcs) || 0;
+    result.totalCashPcs += Number(c.totalCashPcs) || 0;
+    result.totalQrisPcs += Number(c.totalQrisPcs) || 0;
+    result.totalOmset += Number(c.totalOmset) || 0;
+    result.totalCashAmount += cashAmt;
+    result.totalQrisAmount += Number(c.qrisAmount) || 0;
+    result.totalProfit += Number(c.totalLabaBersih) || 0;
+    result.totalInitialStock += Number(c.totalInitialStock) || 0;
+    result.totalFinalStock += Number(c.totalFinalStock) || 0;
+  });
+
+  return result;
 }
 
