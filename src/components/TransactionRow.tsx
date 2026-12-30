@@ -85,6 +85,8 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
     .replace(/\[\s*(non[_\s]tunai|admin[_\s]dalam|khusus)\s*\]/gi, '')
     .replace(/\[\s*fee_net\s*\]/gi, '')
     .replace(/\[\s*sys:[^\]]*\]/gi, '')
+    .replace(/\[\s*masuk_app:[^\]]*\]/gi, '')
+    .replace(/\[\s*tarik_id:[^\]]*\]/gi, '')
     .replace(/[ \t]+/g, ' ')
     .trim();
 

@@ -36,7 +36,6 @@ jobs:
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_ALFALIA }}'
           channelId: live
           projectId: alfalia
-        continue-on-error: true
 
   # JOB 2: Build APK Android (RELEASE)
   build-android:
@@ -102,19 +101,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success()
         with:
-          tag_name: v1.7.6
-          name: "ALFAZA ALPHA POS v1.7.6"
+          tag_name: v1.7.7
+          name: "ALFAZA ALPHA POS v1.7.7"
           body: |
-            ### Pembaruan Aplikasi v1.7.6
-            - **Pembaruan Tata Letak Form Transaksi (Tema 1 Classic & Tema 2 Utama):**
-              - Wadah isian form utama berlatar soft (`#eef5ff`, `rounded-[24px]`) membungkus **Keterangan**, **Nominal & Admin**, **Multi Pay**, tombol **Simpan Transaksi** pill biru, dan kotak **Ringkasan Transaksi Ini** tepat di bawah tombol simpan.
-              - Kotak **Ringkasan Transaksi Ini** menyatu dalam 1 wadah terpadu: menampilkan **Total Jual**, **Laba/Rugi**, kolom edit **Pot. Bank** (`-Rp`, terhubung langsung ke `selectedTujuanFee` + tombol hapus `×`), serta **Saldo & Estimasi sisa** / peringatan **Kurang**.
-              - Perubahan **`2x Pay`** → **`Multi Pay`** dilengkapi ikon info **`!`** bulat yang menampilkan popup penjelasan pembayaran campuran Tunai & Transfer/Non-Tunai.
-              - Dropdown **Uang Keluar** di Tema 2 otomatis menampilkan nama luar/display label channel (mis. Bank UOB, DANA, GoPay, Order Kuota, Flip, Sinergi Pulsa), bukan ID internal.
-              - Kartu **TERAKHIR / Detail Riwayat** dirapikan dan dipisahkan jelas dari ringkasan transaksi yang sedang diisi.
-            - **Pusat Pengaturan Kasir, Beranda & Nota 58mm:**
-              - Pengaturan Kasir 4 tab terpusat, kartu Switch Toko/Kasir di Beranda Owner, perbaikan halaman Voucher, serta cetak nota 58mm.
-              - Penyelarasan **Total Modal Disetor**, **Total Aset Likuid**, dan sinkronisasi **Laci Kasir**.
+            ### Pembaruan Aplikasi v1.7.7
+            - **Performa & Sinkronisasi Real-Time Owner–Kasir:**
+              - Perbaikan saldo kasir yang sempat kosong saat dibuka dari HP Owner lain: cache snapshot harian lokal, update realtime inkremental (tanpa reset ke Rp 0), serta auto re-sync hening saat aplikasi kembali aktif dari background.
+              - Penghapusan duplikasi fetch & channel realtime saat startup serta cache pembacaan label toko per render untuk mencegah lag.
+            - **Jurnal Penyesuaian Saldo & Update Saldo Closing (10 Dompet):**
+              - Sinkronisasi penuh seluruh 10 ID dompet (`BANK`, `ewallet`, `PPOB`, `BANK_2`, `PPOB_2`, `APP_6`–`APP_10`) termasuk Operan Shift.
+              - Desain baru panel rekonsiliasi Jurnal + popup Update Saldo Closing dengan sticky summary bar, tombol cepat `= Buku`, prefill & opsi `Perbarui / Timpa`.
+            - **Pengaturan Tombol, Teks Oto, Biaya Admin, Fee Aplikasi & Popup UI:**
+              - Tampilan minimalis berbasis daftar & popup dropdown pada **Teks Oto**, **Biaya Admin**, **Fee Aplikasi**, dan **Nama Tombol** (3 kartu menu utama + popup edit/tambah dompet), serta perbaikan label `Paket Data` (`ID: VOUCHER`).
+              - Popup pengaturan Owner & Akun, detail Catatan Owner popup, urutan `Terbaru` & `Hutang Terbesar` (prioritas belum lunas) di Kasbon, serta ringkasan telat Pagi/Siang/Malam pada Absen Kasir.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

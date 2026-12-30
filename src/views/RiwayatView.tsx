@@ -7,6 +7,7 @@ import type { KasirAccount } from '../components/LoginScreen'
 import { 
   getStoredCustomLabels, 
   getChannelDisplayLabel, 
+  getVisibleTransferChannels,
   getTransactionSystemId, 
   resolveSystemId,
   isPpobTx,
@@ -170,15 +171,7 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
 
   const availableCategories = useMemo(() => {
     const labels = customLabels || getStoredCustomLabels(props.activeStoreId);
-    const channels: string[] = [
-      getChannelDisplayLabel('BANK', labels),
-      getChannelDisplayLabel('ewallet', labels),
-      getChannelDisplayLabel('BANK_2', labels),
-      getChannelDisplayLabel('PPOB', labels)
-    ];
-    if (!labels.HIDE_PPOB_2 && !labels['HIDE_SINERGI PULSA']) {
-      channels.push(getChannelDisplayLabel('PPOB_2', labels));
-    }
+    const channels: string[] = getVisibleTransferChannels(labels).map(c => c.label);
     channels.push('Tarik Tunai', 'Aksesoris');
 
     const list = ['Semua'];

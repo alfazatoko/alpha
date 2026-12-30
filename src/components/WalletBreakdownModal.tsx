@@ -1,10 +1,12 @@
 import React, { useState, useMemo } from 'react'
 import { formatRupiah, formatInputRupiah, parseNominal, parseLocalISO, cn } from '../lib/utils'
-import type {
-  TransferSystemId,
-  WalletEndpointId,
-  WalletChannelKey,
-  WalletBalancesResult
+import {
+  getConfiguredTransferChannels,
+  getStoredCustomLabels,
+  type TransferSystemId,
+  type WalletEndpointId,
+  type WalletChannelKey,
+  type WalletBalancesResult
 } from '../lib/categoryHelper'
 
 export interface WalletBreakdownModalProps {
@@ -77,10 +79,10 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
 
   const visibleChannels = useMemo(
     () =>
-      (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[])
-        .map(id => walletBalances.channels[id])
+      getConfiguredTransferChannels(getStoredCustomLabels(effectiveStoreId))
+        .map(c => walletBalances.channels[c.id])
         .filter(ch => ch && !ch.hidden),
-    [walletBalances]
+    [walletBalances, effectiveStoreId]
   )
 
   const nonOwnerCashiers = useMemo(

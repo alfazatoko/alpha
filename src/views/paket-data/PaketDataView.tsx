@@ -1475,42 +1475,9 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
             />
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h1 className="text-xs sm:text-sm font-black text-white leading-tight truncate uppercase tracking-tight">
-                  {storeName || 'LOKET ALFAZA'}
-                </h1>
-                {syncStatus.state !== 'idle' && (
-                  <span
-                    title={
-                      syncStatus.state === 'error'
-                        ? syncStatus.errorMessage || 'Gagal sinkronisasi cloud'
-                        : syncStatus.state === 'offline'
-                          ? `Offline (${syncStatus.pendingCount} antrean)`
-                          : syncStatus.state === 'syncing'
-                            ? 'Menyinkronkan ke cloud...'
-                            : 'Tersinkron ke cloud paket_data'
-                    }
-                    className={cn(
-                      'px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase shrink-0',
-                      syncStatus.state === 'synced'
-                        ? 'bg-emerald-400/25 text-emerald-100 border border-emerald-300/40'
-                        : syncStatus.state === 'syncing'
-                          ? 'bg-sky-400/30 text-white animate-pulse'
-                          : syncStatus.state === 'offline'
-                            ? 'bg-amber-400/30 text-amber-100'
-                            : 'bg-rose-500/80 text-white'
-                    )}
-                  >
-                    {syncStatus.state === 'synced'
-                      ? 'Cloud'
-                      : syncStatus.state === 'syncing'
-                        ? 'Sync...'
-                        : syncStatus.state === 'offline'
-                          ? `Offline${syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}`
-                          : 'Sync Err'}
-                  </span>
-                )}
-              </div>
+              <h1 className="text-xs sm:text-sm font-black text-white leading-tight truncate uppercase tracking-tight">
+                {storeName || 'LOKET ALFAZA'}
+              </h1>
               {cleanStoreAddress && (
                 <p className="text-[9.5px] sm:text-[10.5px] font-semibold text-blue-100/95 leading-tight truncate mt-0.5">
                   {cleanStoreAddress}
@@ -1564,14 +1531,14 @@ export const PaketDataView: React.FC<PaketDataViewProps> = ({
               </div>
             ) : (
               <div className="flex flex-col items-end justify-center text-right leading-tight">
-                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-slate-900 text-[9px] sm:text-[10px] font-black shadow-xs max-w-[165px] sm:max-w-[240px]">
+                <span className="text-[8.5px] sm:text-[9.5px] font-bold text-blue-100/95 tabular-nums whitespace-nowrap">
+                  {liveDateLabel} • {liveTimeLabel}
+                </span>
+                <div className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-slate-900 text-[9px] sm:text-[10px] font-black shadow-xs max-w-[165px] sm:max-w-[240px]">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                   <UserCheck className="w-3 h-3 text-emerald-600 shrink-0" />
                   <span className="truncate">{activeCashierDisplay} • {activeShiftDisplay}</span>
                 </div>
-                <span className="text-[8.5px] sm:text-[9.5px] font-bold text-blue-100/95 tabular-nums mt-0.5 whitespace-nowrap">
-                  {liveDateLabel} • {liveTimeLabel}
-                </span>
               </div>
             )}
 

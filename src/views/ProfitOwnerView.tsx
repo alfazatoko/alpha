@@ -4,12 +4,14 @@ import type { Transaction } from '../types';
 import { supabase } from '../lib/supabase';
 import { fetchLaporanHarianRPC, fetchLaporanBulananRPC } from '../lib/laporanService';
 import {
+  ALL_TRANSFER_CHANNEL_IDS,
   getStoredCustomLabels,
   getChannelDisplayLabel,
   getTransactionSystemId,
   isPpobTx,
   resolveSystemId,
-  getTransactionFinancials
+  getTransactionFinancials,
+  type TransferSystemId
 } from '../lib/categoryHelper';
 
 interface ProfitOwnerViewProps {
@@ -179,11 +181,9 @@ export const getNormalizedCategory = (
   customLabels?: Record<string, any>
 ): string => {
   const sysId = getTransactionSystemId(tx || { kategori: rawCategory }, customLabels);
-  if (sysId === 'BANK') return getChannelDisplayLabel('BANK', customLabels);
-  if (sysId === 'ewallet') return getChannelDisplayLabel('ewallet', customLabels);
-  if (sysId === 'PPOB') return getChannelDisplayLabel('PPOB', customLabels);
-  if (sysId === 'BANK_2') return getChannelDisplayLabel('BANK_2', customLabels);
-  if (sysId === 'PPOB_2') return getChannelDisplayLabel('PPOB_2', customLabels);
+  if ((ALL_TRANSFER_CHANNEL_IDS as string[]).includes(sysId)) {
+    return getChannelDisplayLabel(sysId as TransferSystemId, customLabels);
+  }
   if (sysId === 'TARIK') return 'Tarik Tunai';
   if (sysId === 'AKSESORIS') return 'Aksesoris';
   if (sysId === 'VOUCHER') return 'Voucher';
@@ -213,6 +213,8 @@ export const getCategoryColor = (categoryName: string, customLabels?: Record<str
   if (sysId === 'PPOB') return CATEGORY_COLORS['Order Kuota'] || '#f59e0b';
   if (sysId === 'BANK_2') return CATEGORY_COLORS['FLIP'] || '#3b82f6';
   if (sysId === 'PPOB_2') return CATEGORY_COLORS['Sinergi Pulsa'] || '#0d9488';
+  const extraIdx = ['APP_6', 'APP_7', 'APP_8', 'APP_9', 'APP_10'].indexOf(sysId);
+  if (extraIdx >= 0) return PALETTE_COLORS[(extraIdx + 3) % PALETTE_COLORS.length];
   if (sysId === 'TARIK') return CATEGORY_COLORS['Tarik Tunai'] || '#10b981';
   if (sysId === 'AKSESORIS') return CATEGORY_COLORS['Aksesoris'] || '#ec4899';
   if (sysId === 'VOUCHER') return CATEGORY_COLORS['Voucher'] || '#f97316';

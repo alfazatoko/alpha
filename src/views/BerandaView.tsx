@@ -1,6 +1,8 @@
 import { KasSummary } from '../components/KasSummary';
 import { WalletBreakdownModal } from '../components/WalletBreakdownModal';
+import { OwnerSettingsPanel } from '../components/OwnerSettingsPanel';
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { GlobalHeader } from '../components/GlobalHeader';
 import { formatRupiah, formatInputRupiah, cn, getLocalISOString, getLocalDateString, parseLocalISO, getShiftInfo, APP_VERSION, formatLocalISO, compressImage } from '../lib/utils'
 import { supabase } from '../lib/supabase'
@@ -105,6 +107,9 @@ interface BerandaViewProps {
   onSaveFinancial?: (settings: Record<string, string>) => void
   onSaveCashierSelf?: (username: string, updatedAccount: { name: string, pin: string, [key: string]: any }) => Promise<void>
   onJurnalClick?: () => void
+  googleEmail?: string
+  onUploadToCloud?: () => Promise<void>
+  onDownloadFromCloud?: (silent?: boolean) => Promise<void>
 }
 
 const BannerCarousel: React.FC<{ texts: { text: string, isMain: boolean }[] }> = ({ texts }) => {
@@ -2668,471 +2673,13 @@ const PengaturanPanel: React.FC<{
   activeStoreId: string,
   onSaveCashierSelf?: (username: string, updatedAccount: { name: string, pin: string, [key: string]: any }) => Promise<void>,
   kasirList?: Record<string, KasirAccount>,
-  userId?: string
-}> = ({ transactions, absensiList, storeName, showToast, onConfirm, activeStoreId, onSaveCashierSelf, kasirList, userId }) => {
-  if (activeStoreId === 'all') {
-    return (
-      <div className="p-6 text-center bg-amber-50 border border-amber-100 rounded-2xl">
-        <i className="fa-solid fa-store-slash text-amber-500 text-3xl mb-3"></i>
-        <p className="text-xs font-black text-amber-800 uppercase tracking-widest">PILIH TOKO TERLEBIH DAHULU</p>
-        <p className="text-[10px] text-amber-600/80 font-bold uppercase mt-1">Silakan pilih salah satu toko untuk melihat pengaturan.</p>
-      </div>
-    );
-  }
-
-  const [resetStep, setResetStep] = useState(0); // 0: init, 1: confirm, 2: processing
-  const ALL_TRANSFER_METHODS = ['BANK', 'DANA', 'FLIP', 'ORDER KUOTA'];
-  const [activeMethods, setActiveMethods] = useState<string[]>([]);
-  const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [isBackupOpen, setIsBackupOpen] = useState(false);
-  const [isFinancialOpen, setIsFinancialOpen] = useState(false);
-  const [isSecurityOpen, setIsSecurityOpen] = useState(false);
-  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
-
-  // Financial State
-  const defaultFinancial: Record<string, string> = { startDate: '', rentPeriod: 'bulanan', rentAmount: '', rentDueDate: '', electricityBill: '', wifiBill: '' }
-  const [financialSettings, setFinancialSettings] = useState<Record<string, string>>(defaultFinancial)
-
-  useEffect(() => {
-    try {
-      const key = activeStoreId && activeStoreId !== 'all' ? `alphaPro_${activeStoreId}_financial` : 'alphaPro_financial'
-      const saved = localStorage.getItem(key)
-      if (saved) {
-        setFinancialSettings({ ...defaultFinancial, ...JSON.parse(saved) })
-      } else {
-        setFinancialSettings(defaultFinancial)
-      }
-    } catch (e) {}
-  }, [activeStoreId])
-
-  const handleSaveFinancial = (key: string, value: string) => {
-    const storeKey = activeStoreId && activeStoreId !== 'all' ? `alphaPro_${activeStoreId}_financial` : 'alphaPro_financial'
-    let currentRaw: Record<string, string> = {}
-    try {
-      const stored = localStorage.getItem(storeKey)
-      if (stored) currentRaw = JSON.parse(stored)
-    } catch (e) {}
-    const newSettings = { ...currentRaw, ...financialSettings, [key]: value }
-    setFinancialSettings(newSettings)
-    localStorage.setItem(storeKey, JSON.stringify(newSettings))
-  }
-
-  // Security State
-  const storageKeyPin = activeStoreId && activeStoreId !== 'all' ? `alphaPro_${activeStoreId}_isPinEnabled` : 'alphaPro_isPinEnabled'
-  const [isPinEnabled, setIsPinEnabled] = useState(localStorage.getItem(storageKeyPin) !== 'false')
-  useEffect(() => { setIsPinEnabled(localStorage.getItem(storageKeyPin) !== 'false') }, [storageKeyPin])
-
-  const togglePin = () => {
-    const newValue = !isPinEnabled
-    setIsPinEnabled(newValue)
-    localStorage.setItem(storageKeyPin, newValue.toString())
-  }
-
-  const [ownerPinOld, setOwnerPinOld] = useState('')
-  const [ownerPinNew, setOwnerPinNew] = useState('')
-  const [ownerPinConfirm, setOwnerPinConfirm] = useState('')
-  const [showOwnerPin, setShowOwnerPin] = useState(false)
-
-  const handleSaveOwnerPin = async () => {
-    if (!ownerPinNew || ownerPinNew.length < 4) return showToast('PIN baru minimal 4 digit!');
-    if (ownerPinNew !== ownerPinConfirm) return showToast('Konfirmasi PIN tidak cocok!');
-    
-    // Verifikasi PIN lama: coba dari kasirList, fallback ke localStorage
-    const ownerAcc = kasirList?.['owner'];
-    const localPin = userId ? localStorage.getItem(`alphaPro_${userId}_ownerPin`) || '0000' : '0000'
-    const correctOldPin = (ownerAcc?.pin) || localPin
-    if (correctOldPin && correctOldPin !== ownerPinOld) return showToast('PIN lama tidak sesuai!');
-    
-    if (onSaveCashierSelf) {
-      await onSaveCashierSelf('owner', { name: 'Owner', pin: ownerPinNew, role: 'owner' })
-      setOwnerPinOld(''); setOwnerPinNew(''); setOwnerPinConfirm('');
-      showToast('PIN Owner berhasil diubah!');
-    } else {
-      showToast('Gagal: Fungsi onSaveCashierSelf tidak tersedia');
-    }
-  }
-
-  // Dashboard Filter State
-  const storageKeyFilter = activeStoreId && activeStoreId !== 'all' ? `alphaPro_${activeStoreId}_showKasirFilter` : 'alphaPro_showKasirFilter'
-  const [showKasirFilter, setShowKasirFilter] = useState(localStorage.getItem(storageKeyFilter) !== 'false')
-  useEffect(() => { setShowKasirFilter(localStorage.getItem(storageKeyFilter) !== 'false') }, [storageKeyFilter])
-
-  const toggleFilterKasir = () => {
-    const newValue = !showKasirFilter
-    setShowKasirFilter(newValue)
-    localStorage.setItem(storageKeyFilter, newValue.toString())
-    window.dispatchEvent(new Event('storage'))
-  }
-  
-  const handleExportCSV = () => {
-    const txs = transactions || [];
-    if (txs.length === 0) return showToast("Belum ada data transaksi");
-
-    const headers = ["ID Transaksi", "Tanggal", "Waktu", "Kasir", "Kategori", "Keterangan", "Nominal (Rp)", "Admin/Fee (Rp)", "Tipe"];
-    const rows = txs.map((t: any) => {
-      const date = new Date(t.timestamp);
-      const tanggal = date.toLocaleDateString('id-ID');
-      const waktu = date.toLocaleTimeString('id-ID');
-
-      return [
-        t.id,
-        tanggal,
-        waktu,
-        t.kasir_id || '-',
-        t.kategori,
-        (t.keterangan || '').replace(/,/g, ' '),
-        t.nominal,
-        t.adminFee || 0,
-        t.jenis || '-'
-      ].join(',');
-    });
-
-    const csvContent = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ALPHA_TRANSAKSI_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(`alphaPro_${activeStoreId}_transferMethods`);
-      if (saved) {
-        setActiveMethods(JSON.parse(saved));
-      } else {
-        setActiveMethods(ALL_TRANSFER_METHODS);
-      }
-    } catch (e) {
-      setActiveMethods(ALL_TRANSFER_METHODS);
-    }
-  }, [activeStoreId]);
-
-  const toggleMethod = (method: string) => {
-    let newMethods = [...activeMethods];
-    if (newMethods.includes(method)) {
-      newMethods = newMethods.filter(m => m !== method);
-    } else {
-      newMethods.push(method);
-    }
-    setActiveMethods(newMethods);
-    localStorage.setItem(`alphaPro_${activeStoreId}_transferMethods`, JSON.stringify(newMethods));
-    showToast(`Pengaturan transfer diperbarui`);
-    window.dispatchEvent(new Event('alphaSyncUpdate'));
-  };
-
-  const handleBackup = async () => {
-    try {
-      const backupData = {
-        store: storeName || "ALFAZA CELL",
-        timestamp: getLocalISOString(),
-        data: {
-          transactions,
-          absensi: absensiList || [],
-          catatanIzin: JSON.parse(localStorage.getItem(`alphaPro_${activeStoreId}_catatanIzin`) || '[]')
-        }
-      };
-
-      const jsonString = JSON.stringify(backupData, null, 2);
-      const filename = `ALPHA_BACKUP_${new Date().toISOString().slice(0, 10)}.json`;
-
-      const { Capacitor } = await import('@capacitor/core');
-      
-      if (Capacitor.isNativePlatform()) {
-        const { Filesystem, Directory } = await import('@capacitor/filesystem');
-        const { Share } = await import('@capacitor/share');
-        
-        const base64Data = btoa(unescape(encodeURIComponent(jsonString)));
-        
-        const result = await Filesystem.writeFile({
-          path: filename,
-          data: base64Data,
-          directory: Directory.Cache
-        });
-        
-        await Share.share({
-          title: "Backup Data ALPHA",
-          url: result.uri
-        });
-      } else {
-        const blob = new Blob([jsonString], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(url);
-      }
-    } catch (e: any) {
-      showToast("Gagal backup: " + e.message);
-    }
-  };
-
-  const handleReset = async () => {
-    onConfirm("RESET SISTEM", "Apakah Anda yakin? Seluruh data transaksi dan absensi akan dihapus permanen dan tidak bisa dikembalikan!", async () => {
-      setResetStep(2);
-      try {
-        let txQuery = supabase.from('transactions').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-        if (activeStoreId !== 'all') {
-          txQuery = txQuery.eq('store_id', activeStoreId);
-        }
-        const { error: txError } = await txQuery;
-        
-        let absQuery = supabase.from('absensi').delete().neq('id', 0);
-        if (activeStoreId !== 'all') {
-          absQuery = absQuery.eq('store_id', activeStoreId);
-        }
-        const { error: absError } = await absQuery;
-        
-        localStorage.removeItem(`alphaPro_${activeStoreId}_catatanIzin`);
-        
-        if (txError || absError) throw new Error("Beberapa data gagal dihapus");
-        
-        showToast("Sistem berhasil direset!");
-        setTimeout(() => window.location.reload(), 2000); 
-      } catch (e: any) {
-        showToast("Reset gagal: " + e.message);
-        setResetStep(0);
-      }
-    });
-  };
-
-  return (
-    <div className="space-y-4 pb-10">
-
-      {/* Beban & Finansial Toko */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-        <button 
-          onClick={() => setIsFinancialOpen(!isFinancialOpen)}
-          className="w-full flex items-center justify-between p-4 bg-white hover:bg-slate-50 transition-colors outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-wallet text-orange-500"></i>
-            <h3 className="font-black text-gray-800 text-[11px] tracking-widest uppercase">BEBAN & FINANSIAL TOKO</h3>
-          </div>
-          <i className={cn("fa-solid text-[10px] text-slate-400 transition-transform duration-300", isFinancialOpen ? "fa-chevron-up" : "fa-chevron-down")}></i>
-        </button>
-
-        {isFinancialOpen && (
-          <div className="p-4 border-t border-gray-100 bg-slate-50/50">
-            <p className="text-gray-400 text-[9px] font-bold uppercase tracking-widest mb-3">Sewa toko, listrik, WiFi (Otomatis Laba Bersih)</p>
-            <div className="grid grid-cols-2 gap-3 mb-3">
-              <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-tighter ml-1 mb-1 block">Tgl Mulai Sewa</label>
-                <input type="date" value={financialSettings.startDate} onChange={e => handleSaveFinancial('startDate', e.target.value)} className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all" />
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-tighter ml-1 mb-1 block">Periode Sewa</label>
-                <select value={financialSettings.rentPeriod} onChange={e => handleSaveFinancial('rentPeriod', e.target.value)} className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all">
-                  <option value="bulanan">Bulanan</option>
-                  <option value="tahunan">Tahunan</option>
-                </select>
-              </div>
-            </div>
-            <div className="mb-3">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-tighter ml-1 mb-1 block">Nominal Sewa</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">Rp</span>
-                <input type="text" value={financialSettings.rentAmount} onChange={e => handleSaveFinancial('rentAmount', e.target.value.replace(/\D/g, ''))} className="w-full bg-white border border-gray-200 rounded-xl pl-8 pr-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all" placeholder="0" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-tighter ml-1 mb-1 block">Listrik /bln</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">Rp</span>
-                  <input type="text" value={financialSettings.electricityBill} onChange={e => handleSaveFinancial('electricityBill', e.target.value.replace(/\D/g, ''))} className="w-full bg-white border border-gray-200 rounded-xl pl-8 pr-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all" placeholder="0" />
-                </div>
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-tighter ml-1 mb-1 block">WiFi /bln</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">Rp</span>
-                  <input type="text" value={financialSettings.wifiBill} onChange={e => handleSaveFinancial('wifiBill', e.target.value.replace(/\D/g, ''))} className="w-full bg-white border border-gray-200 rounded-xl pl-8 pr-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all" placeholder="0" />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Keamanan & Akses */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-        <button 
-          onClick={() => setIsSecurityOpen(!isSecurityOpen)}
-          className="w-full flex items-center justify-between p-4 bg-white hover:bg-slate-50 transition-colors outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-shield-halved text-emerald-500"></i>
-            <h3 className="font-black text-gray-800 text-[11px] tracking-widest uppercase">KEAMANAN & AKSES</h3>
-          </div>
-          <i className={cn("fa-solid text-[10px] text-slate-400 transition-transform duration-300", isSecurityOpen ? "fa-chevron-up" : "fa-chevron-down")}></i>
-        </button>
-
-        {isSecurityOpen && (
-          <div className="p-4 border-t border-gray-100 bg-slate-50/50">
-            <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm mb-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="font-black text-gray-800 text-xs tracking-widest uppercase">PIN Login Kasir</h4>
-                  <p className="text-[9px] text-gray-500 mt-1 uppercase font-bold tracking-widest">Gunakan PIN saat kasir login</p>
-                </div>
-                <button 
-                  onClick={togglePin}
-                  className={cn("w-12 h-6 rounded-full transition-colors relative", isPinEnabled ? "bg-emerald-500" : "bg-gray-200")}
-                >
-                  <div className={cn("w-5 h-5 bg-white rounded-full absolute top-0.5 transition-transform shadow-sm", isPinEnabled ? "translate-x-6.5 left-0" : "translate-x-0.5 left-0")} style={{ transform: isPinEnabled ? 'translateX(26px)' : 'translateX(2px)' }}></div>
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm">
-              <h4 className="font-black text-gray-800 text-xs tracking-widest uppercase mb-3">Ubah PIN Owner</h4>
-              <div className="space-y-3">
-                <div className="relative">
-                  <input type={showOwnerPin ? 'text' : 'password'} value={ownerPinOld} onChange={e => setOwnerPinOld(e.target.value.replace(/\D/g, ''))} placeholder="PIN Lama" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all tracking-widest text-center" maxLength={6} />
-                  <button onClick={() => setShowOwnerPin(!showOwnerPin)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"><i className={showOwnerPin ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'}></i></button>
-                </div>
-                <input type={showOwnerPin ? 'text' : 'password'} value={ownerPinNew} onChange={e => setOwnerPinNew(e.target.value.replace(/\D/g, ''))} placeholder="PIN Baru (Min 4 digit)" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all tracking-widest text-center" maxLength={6} />
-                <input type={showOwnerPin ? 'text' : 'password'} value={ownerPinConfirm} onChange={e => setOwnerPinConfirm(e.target.value.replace(/\D/g, ''))} placeholder="Konfirmasi PIN Baru" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all tracking-widest text-center" maxLength={6} />
-                <button onClick={handleSaveOwnerPin} className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest active:scale-95 transition-all shadow-md shadow-blue-500/20">Simpan PIN Baru</button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Pantau Dashboard */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-        <button 
-          onClick={() => setIsDashboardOpen(!isDashboardOpen)}
-          className="w-full flex items-center justify-between p-4 bg-white hover:bg-slate-50 transition-colors outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-eye text-indigo-500"></i>
-            <h3 className="font-black text-gray-800 text-[11px] tracking-widest uppercase">PANTAU DASHBOARD</h3>
-          </div>
-          <i className={cn("fa-solid text-[10px] text-slate-400 transition-transform duration-300", isDashboardOpen ? "fa-chevron-up" : "fa-chevron-down")}></i>
-        </button>
-
-        {isDashboardOpen && (
-          <div className="p-4 border-t border-gray-100 bg-slate-50/50">
-            <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
-              <div>
-                <h4 className="font-black text-gray-800 text-xs tracking-widest uppercase">Filter Kasir di Beranda</h4>
-                <p className="text-[9px] text-gray-500 mt-1 uppercase font-bold tracking-widest">Tampilkan tombol filter kasir</p>
-              </div>
-              <button 
-                onClick={toggleFilterKasir}
-                className={cn("w-12 h-6 rounded-full transition-colors relative", showKasirFilter ? "bg-indigo-500" : "bg-gray-200")}
-              >
-                <div className={cn("w-5 h-5 bg-white rounded-full absolute top-0.5 transition-transform shadow-sm")} style={{ transform: showKasirFilter ? 'translateX(26px)' : 'translateX(2px)' }}></div>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-      
-      {/* Pengaturan Transfer */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-        <button 
-          onClick={() => setIsTransferOpen(!isTransferOpen)}
-          className="w-full flex items-center justify-between p-4 bg-white hover:bg-slate-50 transition-colors outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-money-bill-transfer text-blue-500"></i>
-            <h3 className="font-black text-gray-800 text-[11px] tracking-widest uppercase">KATEGORI TRANSFER</h3>
-          </div>
-          <i className={cn("fa-solid text-[10px] text-slate-400 transition-transform duration-300", isTransferOpen ? "fa-chevron-up" : "fa-chevron-down")}></i>
-        </button>
-
-        {isTransferOpen && (
-          <div className="p-4 border-t border-gray-100 bg-slate-50/50">
-            <p className="text-gray-400 text-[9px] font-bold uppercase tracking-widest mb-3">Pilih kategori layanan digital yang muncul di kasir</p>
-            <div className="grid grid-cols-2 gap-2">
-              {ALL_TRANSFER_METHODS.map(method => {
-                const isActive = activeMethods.includes(method);
-                return (
-                  <label key={method} className={cn("flex items-center justify-between p-2 rounded-xl border cursor-pointer transition-all", isActive ? "bg-blue-50 border-blue-200" : "bg-gray-50 border-gray-200 opacity-60 hover:opacity-100")}>
-                    <span className={cn("text-[10px] font-black uppercase tracking-widest", isActive ? "text-blue-700" : "text-gray-500")}>{method}</span>
-                    <input 
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={() => toggleMethod(method)}
-                      className="w-3.5 h-3.5 accent-blue-600 rounded-sm cursor-pointer"
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Backup & Reset (Minimalist) */}
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-        <button 
-          onClick={() => setIsBackupOpen(!isBackupOpen)}
-          className="w-full flex items-center justify-between p-4 bg-white hover:bg-slate-50 transition-colors outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-cloud-arrow-down text-slate-600"></i>
-            <h3 className="font-black text-gray-800 text-[11px] tracking-widest uppercase">SISTEM & BACKUP</h3>
-          </div>
-          <i className={cn("fa-solid text-[10px] text-slate-400 transition-transform duration-300", isBackupOpen ? "fa-chevron-up" : "fa-chevron-down")}></i>
-        </button>
-
-        {isBackupOpen && (
-          <div className="p-4 border-t border-gray-100 bg-slate-50/50 grid grid-cols-2 gap-3">
-            <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-col items-center justify-center text-center">
-              <h3 className="font-black text-gray-800 text-[10px] tracking-widest uppercase mb-1">BACKUP DATA</h3>
-              <p className="text-gray-400 text-[8px] font-bold uppercase tracking-widest mb-3">Ekspor ke JSON</p>
-              <button 
-                onClick={handleBackup}
-                className="w-full bg-slate-100 text-slate-700 py-2.5 rounded-xl font-black text-[9px] uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center gap-1.5 hover:bg-slate-200"
-              >
-                <i className="fa-solid fa-file-export"></i> Unduh File
-              </button>
-            </div>
-
-            <div className="bg-white border border-red-100 rounded-2xl p-4 shadow-sm flex flex-col items-center justify-center text-center">
-              <h3 className="font-black text-red-600 text-[10px] tracking-widest uppercase mb-1">RESET SISTEM</h3>
-              <p className="text-gray-400 text-[8px] font-bold uppercase tracking-widest mb-3">Hapus Seluruh Data</p>
-              <button 
-                onClick={handleReset}
-                disabled={resetStep === 2}
-                className={cn(
-                  "w-full py-2.5 rounded-xl font-black text-[9px] uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center gap-1.5",
-                  resetStep === 2 ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-red-50 text-red-600 hover:bg-red-100"
-                )}
-              >
-                {resetStep === 2 ? (
-                  <><i className="fa-solid fa-circle-notch fa-spin"></i> Proses...</>
-                ) : (
-                  <><i className="fa-solid fa-trash-can"></i> Reset</>
-                )}
-              </button>
-            </div>
-            
-            <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-col items-center justify-center text-center col-span-2">
-              <h3 className="font-black text-emerald-600 text-[10px] tracking-widest uppercase mb-1">EKSPOR CSV</h3>
-              <p className="text-gray-400 text-[8px] font-bold uppercase tracking-widest mb-3">Ekspor ke CSV/Excel</p>
-              <button 
-                onClick={handleExportCSV}
-                className="w-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 py-2.5 rounded-xl font-black text-[9px] uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center gap-1.5"
-              >
-                <i className="fa-solid fa-file-excel"></i> Unduh CSV
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-    </div>
-  );
-};
+  userId?: string,
+  googleEmail?: string,
+  stores?: Store[],
+  onUploadToCloud?: () => Promise<void>,
+  onDownloadFromCloud?: (silent?: boolean) => Promise<void>,
+  onOpenCustomAplikasi?: () => void
+}> = (panelProps) => <OwnerSettingsPanel {...panelProps} />;
 
 // Extra panels removed to resolve duplicate declaration error
 
@@ -3160,7 +2707,7 @@ const CatatanPanel: React.FC<{
   const [catatanList, setCatatanList] = useState<Catatan[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailCatatan, setDetailCatatan] = useState<Catatan | null>(null);
   const [activeFolder, setActiveFolder] = useState<'semua' | 'favorit' | 'done'>('semua');
 
   // Modal Buat Catatan Baru
@@ -3579,7 +3126,6 @@ const CatatanPanel: React.FC<{
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs">
             {items.map((c, idx) => {
-              const isExpanded = expandedId === c.id;
               const cat = getCatStyle(c.kategori);
 
               return (
@@ -3628,35 +3174,37 @@ const CatatanPanel: React.FC<{
                     </div>
 
                     {/* Judul Catatan */}
-                    <h4 className={cn(
-                      "font-black text-sm tracking-tight leading-snug break-words",
-                      c.selesai ? "text-slate-400 line-through" : "text-slate-800"
-                    )}>
+                    <h4
+                      onClick={() => setDetailCatatan(c)}
+                      className={cn(
+                        "font-black text-sm tracking-tight leading-snug break-words cursor-pointer hover:text-amber-600 transition-colors",
+                        c.selesai ? "text-slate-400 line-through" : "text-slate-800"
+                      )}
+                      title="Ketuk untuk buka popup rincian"
+                    >
                       {c.judul}
                     </h4>
 
-                    {/* Isi Rincian */}
+                    {/* Isi Rincian (Ringkas — Ketuk untuk buka Popup) */}
                     <div
-                      onClick={() => setExpandedId(isExpanded ? null : c.id)}
+                      onClick={() => setDetailCatatan(c)}
                       className={cn(
-                        "text-xs leading-relaxed cursor-pointer break-words",
-                        c.selesai ? "text-slate-400 line-through font-normal" : "text-slate-600 font-medium",
-                        isExpanded ? "whitespace-pre-wrap" : "line-clamp-2"
+                        "text-xs leading-relaxed cursor-pointer break-words line-clamp-2",
+                        c.selesai ? "text-slate-400 line-through font-normal" : "text-slate-600 font-medium"
                       )}
-                      title="Ketuk untuk melihat rincian"
+                      title="Ketuk untuk buka popup rincian"
                     >
                       {c.isi}
                     </div>
 
-                    {c.isi.length > 90 && (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedId(isExpanded ? null : c.id)}
-                        className="text-[10px] font-bold text-amber-600 hover:underline"
-                      >
-                        {isExpanded ? 'Tutup rincian ▲' : 'Baca selengkapnya ▼'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDetailCatatan(c)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 text-[10px] font-bold transition-all active:scale-95"
+                    >
+                      <i className="fa-solid fa-up-right-from-square text-[8.5px]"></i>
+                      <span>Detail Rincian</span>
+                    </button>
 
                     {/* Thumbnail Foto (jika ada) */}
                     {c.foto && (
@@ -4228,12 +3776,193 @@ const CatatanPanel: React.FC<{
       )}
 
       {/* ======================================================== */}
+      {/* MODAL POPUP DETAIL RINCIAN CATATAN OWNER                 */}
+      {/* ======================================================== */}
+      {detailCatatan && createPortal(
+        (() => {
+          const cat = getCatStyle(detailCatatan.kategori);
+          return (
+            <div
+              onClick={() => setDetailCatatan(null)}
+              className="fixed inset-0 z-[9999] bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white w-full max-w-md max-h-[88vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col border border-slate-100 animate-in zoom-in-95 text-left"
+              >
+                {/* Header */}
+                <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 px-5 py-4 text-white flex items-start justify-between gap-3 shrink-0">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap mb-1.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/20 text-white text-[9.5px] font-black uppercase tracking-wider">
+                        <i className={`fa-solid ${cat.icon} text-[8.5px]`}></i>
+                        <span>{detailCatatan.kategori}</span>
+                      </span>
+                      {detailCatatan.favorit && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-yellow-300/30 text-yellow-50 text-[9.5px] font-black uppercase tracking-wider">
+                          <i className="fa-solid fa-star text-[8.5px]"></i>
+                          <span>Favorit</span>
+                        </span>
+                      )}
+                      {detailCatatan.selesai && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-400/30 text-white text-[9.5px] font-black uppercase tracking-wider">
+                          <i className="fa-solid fa-check text-[8.5px]"></i>
+                          <span>Selesai</span>
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm sm:text-base font-black tracking-tight leading-snug break-words">
+                      {detailCatatan.judul}
+                    </h3>
+                    <p className="text-[10.5px] text-amber-100 font-bold mt-1">
+                      <i className="fa-regular fa-calendar mr-1"></i>
+                      {new Date(detailCatatan.tanggal).toLocaleDateString('id-ID', {
+                        weekday: 'long',
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailCatatan(null)}
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0"
+                    title="Tutup popup"
+                  >
+                    <i className="fa-solid fa-xmark text-sm"></i>
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar">
+                  <div className="bg-slate-50 border border-slate-100 rounded-2xl p-3.5 sm:p-4">
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
+                      Isi Rincian Catatan
+                    </p>
+                    <div
+                      className={cn(
+                        "text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap break-words",
+                        detailCatatan.selesai ? "text-slate-400 line-through" : "text-slate-700 font-medium"
+                      )}
+                    >
+                      {detailCatatan.isi || '-'}
+                    </div>
+                  </div>
+
+                  {detailCatatan.foto && (
+                    <div className="bg-amber-50/40 border border-amber-100 rounded-2xl p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black text-amber-700 uppercase tracking-wider flex items-center gap-1.5">
+                          <i className="fa-solid fa-image"></i> Lampiran Foto ({getApproxKb(detailCatatan.foto)} KB)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setLightboxFotoUrl(detailCatatan.foto || null)}
+                          className="text-[10px] font-bold text-amber-600 hover:underline"
+                        >
+                          Perbesar 🔍
+                        </button>
+                      </div>
+                      <img
+                        src={detailCatatan.foto}
+                        alt="Lampiran Catatan"
+                        onClick={() => setLightboxFotoUrl(detailCatatan.foto || null)}
+                        className="w-full max-h-56 object-contain rounded-xl border border-amber-200/70 bg-white cursor-pointer"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Actions */}
+                <div className="bg-slate-50 px-4 py-3 border-t border-slate-100 shrink-0 space-y-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = detailCatatan;
+                        setDetailCatatan(null);
+                        openEditModal(target);
+                      }}
+                      className="py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <i className="fa-solid fa-pen-to-square"></i>
+                      <span>Edit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const target = detailCatatan;
+                        await toggleSelesai(target);
+                        setDetailCatatan(prev => prev ? { ...prev, selesai: !prev.selesai } : null);
+                      }}
+                      className={cn(
+                        "py-2 px-2.5 rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95 border",
+                        detailCatatan.selesai
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                      )}
+                    >
+                      <i className={cn("fa-solid", detailCatatan.selesai ? "fa-eye" : "fa-eye-slash")}></i>
+                      <span>{detailCatatan.selesai ? 'Tampilkan' : 'Sembunyikan'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => copyCatatan(detailCatatan)}
+                      className="py-2 px-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <i className="fa-regular fa-copy"></i>
+                      <span>Salin</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleBagikanFoto(detailCatatan)}
+                      className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <i className="fa-solid fa-share-nodes"></i>
+                      <span>Bagikan</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = detailCatatan.id;
+                        setDetailCatatan(null);
+                        hapusCatatan(targetId);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 font-black text-[10px] uppercase tracking-wider flex items-center gap-1 transition-all"
+                    >
+                      <i className="fa-solid fa-trash-can"></i>
+                      <span>Hapus Catatan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailCatatan(null)}
+                      className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-black text-[10px] uppercase tracking-wider transition-all active:scale-95"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })(),
+        document.body
+      )}
+
+      {/* ======================================================== */}
       {/* MODAL LIGHTBOX FOTO PENUH (PREVIEW GAMBAR)               */}
       {/* ======================================================== */}
-      {lightboxFotoUrl && (
+      {lightboxFotoUrl && createPortal(
         <div
           onClick={() => setLightboxFotoUrl(null)}
-          className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
         >
           <div className="relative max-w-3xl max-h-[90vh] flex flex-col items-center">
             <button
@@ -4249,7 +3978,8 @@ const CatatanPanel: React.FC<{
               onClick={e => e.stopPropagation()}
             />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ======================================================== */}
@@ -5389,10 +5119,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
   // Absensi Modal State
   const [absenTab, setAbsenTab] = useState<'summary' | 'full'>('summary')
-  const [absenLateHistoryId, setAbsenLateHistoryId] = useState<string | null>(null)
   const [absenLiburHistoryId, setAbsenLiburHistoryId] = useState<string | null>(null)
   const [detailedSummaryKasirId, setDetailedSummaryKasirId] = useState<string | null>(null)
   const [detailedSummaryFilter, setDetailedSummaryFilter] = useState<'ringkasan' | 'telat' | 'lembur' | 'libur' | 'log'>('ringkasan')
+  const [lateShiftFilter, setLateShiftFilter] = useState<'all' | 'Pagi' | 'Siang' | 'Malam'>('all')
   const [absenFilterMonth, setAbsenFilterMonth] = useState(() => {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -5907,6 +5637,29 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   const [ownerLabelsTick, setOwnerLabelsTick] = useState(0);
   const ownerCustomLabels = useMemo(() => getStoredCustomLabels(ownerEffectiveStoreId), [ownerEffectiveStoreId, ownerLabelsTick]);
 
+  const kasirFilterStorageKey = ownerEffectiveStoreId && ownerEffectiveStoreId !== 'all'
+    ? `alphaPro_${ownerEffectiveStoreId}_showKasirFilter`
+    : 'alphaPro_showKasirFilter';
+  const [showBerandaKasirFilter, setShowBerandaKasirFilter] = useState<boolean>(
+    () => localStorage.getItem(kasirFilterStorageKey) !== 'false'
+  );
+  useEffect(() => {
+    const syncFilterPref = () => {
+      const enabled = localStorage.getItem(kasirFilterStorageKey) !== 'false';
+      setShowBerandaKasirFilter(enabled);
+      if (!enabled && props.filterKasir && props.filterKasir !== 'Semua' && props.setFilterKasir) {
+        props.setFilterKasir('Semua');
+      }
+    };
+    syncFilterPref();
+    window.addEventListener('storage', syncFilterPref);
+    window.addEventListener('alphaShowKasirFilterChanged', syncFilterPref);
+    return () => {
+      window.removeEventListener('storage', syncFilterPref);
+      window.removeEventListener('alphaShowKasirFilterChanged', syncFilterPref);
+    };
+  }, [kasirFilterStorageKey, props.filterKasir, props.setFilterKasir]);
+
   const ownerMonthTotalAdmin = ownerMonthSalesTxs.reduce((s, t) => s + getTransactionFinancials(t, ownerCustomLabels).adminBersih, 0);
   const ownerMonthTotalTrx = ownerMonthSalesTxs.length;
 
@@ -6101,29 +5854,32 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   <i className="fa-solid fa-chevron-down absolute right-0 top-1/2 -translate-y-1/2 text-[8px] text-slate-400 pointer-events-none"></i>
                 </div>
 
-                <div className="w-[1px] h-5 bg-slate-200 dark:bg-slate-700 shrink-0"></div>
-
                 {/* Select Kasir */}
-                <div className="relative flex items-center gap-1.5">
-                  <i className="fa-solid fa-user-tie text-indigo-600 dark:text-indigo-400 text-xs"></i>
-                  <select
-                    value={props.filterKasir || 'Semua'}
-                    onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
-                    disabled={props.pantauStoreId === 'all'}
-                    className={cn(
-                      "bg-transparent text-xs font-black outline-none border-none cursor-pointer appearance-none pr-5 uppercase tracking-wider font-sans py-1 max-w-[130px] truncate",
-                      props.pantauStoreId === 'all' ? "text-slate-400 cursor-not-allowed" : "text-slate-800 dark:text-white"
-                    )}
-                  >
-                    <option value="Semua" className="text-slate-800 dark:text-slate-900">SEMUA KASIR</option>
-                    {props.kasirList && Object.entries(props.kasirList)
-                      .filter(([id, acc]) => id.toLowerCase() !== 'owner' && (acc?.role || '').toLowerCase() !== 'owner')
-                      .map(([id, acc]) => (
-                        <option key={id} value={id} className="text-slate-800 dark:text-slate-900">{acc.name}</option>
-                      ))}
-                  </select>
-                  <i className="fa-solid fa-chevron-down absolute right-0 top-1/2 -translate-y-1/2 text-[8px] text-slate-400 pointer-events-none"></i>
-                </div>
+                {showBerandaKasirFilter && (
+                  <>
+                    <div className="w-[1px] h-5 bg-slate-200 dark:bg-slate-700 shrink-0"></div>
+                    <div className="relative flex items-center gap-1.5">
+                      <i className="fa-solid fa-user-tie text-indigo-600 dark:text-indigo-400 text-xs"></i>
+                      <select
+                        value={props.filterKasir || 'Semua'}
+                        onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
+                        disabled={props.pantauStoreId === 'all'}
+                        className={cn(
+                          "bg-transparent text-xs font-black outline-none border-none cursor-pointer appearance-none pr-5 uppercase tracking-wider font-sans py-1 max-w-[130px] truncate",
+                          props.pantauStoreId === 'all' ? "text-slate-400 cursor-not-allowed" : "text-slate-800 dark:text-white"
+                        )}
+                      >
+                        <option value="Semua" className="text-slate-800 dark:text-slate-900">SEMUA KASIR</option>
+                        {props.kasirList && Object.entries(props.kasirList)
+                          .filter(([id, acc]) => id.toLowerCase() !== 'owner' && (acc?.role || '').toLowerCase() !== 'owner')
+                          .map(([id, acc]) => (
+                            <option key={id} value={id} className="text-slate-800 dark:text-slate-900">{acc.name}</option>
+                          ))}
+                      </select>
+                      <i className="fa-solid fa-chevron-down absolute right-0 top-1/2 -translate-y-1/2 text-[8px] text-slate-400 pointer-events-none"></i>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -7004,27 +6760,30 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                     <i className="fa-solid fa-chevron-down absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-blue-600 pointer-events-none"></i>
                   </div>
 
-                  <div className="w-[1px] h-5 bg-slate-200 shrink-0"></div>
-
                   {/* Pill Kanan: Nama Kasir */}
-                  <div className="flex-1 min-w-0 bg-purple-50/90 hover:bg-purple-100/70 border border-purple-200/70 rounded-lg px-2 py-1 flex items-center gap-1.5 relative transition-colors">
-                    <i className="fa-solid fa-user-tie text-purple-600 text-xs shrink-0"></i>
-                    <select
-                      value={props.filterKasir || 'Semua'}
-                      onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
-                      disabled={props.pantauStoreId === 'all'}
-                      className={cn(
-                        "flex-1 min-w-0 bg-transparent text-xs font-black outline-none border-none appearance-none pr-4 truncate leading-tight font-sans py-0.5",
-                        props.pantauStoreId === 'all' ? "text-slate-400 cursor-not-allowed" : "text-slate-900 cursor-pointer"
-                      )}
-                    >
-                      <option value="Semua" className="text-slate-900 text-sm font-bold">Semua Kasir</option>
-                      {props.kasirList && Object.entries(props.kasirList).filter(([id, acc]) => id.toLowerCase() !== 'owner' && (acc.role || '').toLowerCase() !== 'owner').map(([id, acc]) => (
-                        <option key={id} value={id} className="text-slate-900 text-sm font-bold">{acc.name}</option>
-                      ))}
-                    </select>
-                    <i className={cn("fa-solid fa-chevron-down absolute right-2 top-1/2 -translate-y-1/2 text-[9px] pointer-events-none", props.pantauStoreId === 'all' ? "text-purple-300" : "text-purple-600")}></i>
-                  </div>
+                  {showBerandaKasirFilter && (
+                    <>
+                      <div className="w-[1px] h-5 bg-slate-200 shrink-0"></div>
+                      <div className="flex-1 min-w-0 bg-purple-50/90 hover:bg-purple-100/70 border border-purple-200/70 rounded-lg px-2 py-1 flex items-center gap-1.5 relative transition-colors">
+                        <i className="fa-solid fa-user-tie text-purple-600 text-xs shrink-0"></i>
+                        <select
+                          value={props.filterKasir || 'Semua'}
+                          onChange={(e) => props.setFilterKasir && props.setFilterKasir(e.target.value)}
+                          disabled={props.pantauStoreId === 'all'}
+                          className={cn(
+                            "flex-1 min-w-0 bg-transparent text-xs font-black outline-none border-none appearance-none pr-4 truncate leading-tight font-sans py-0.5",
+                            props.pantauStoreId === 'all' ? "text-slate-400 cursor-not-allowed" : "text-slate-900 cursor-pointer"
+                          )}
+                        >
+                          <option value="Semua" className="text-slate-900 text-sm font-bold">Semua Kasir</option>
+                          {props.kasirList && Object.entries(props.kasirList).filter(([id, acc]) => id.toLowerCase() !== 'owner' && (acc.role || '').toLowerCase() !== 'owner').map(([id, acc]) => (
+                            <option key={id} value={id} className="text-slate-900 text-sm font-bold">{acc.name}</option>
+                          ))}
+                        </select>
+                        <i className={cn("fa-solid fa-chevron-down absolute right-2 top-1/2 -translate-y-1/2 text-[9px] pointer-events-none", props.pantauStoreId === 'all' ? "text-purple-300" : "text-purple-600")}></i>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -8307,9 +8066,11 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               
                               let pagi = 0
                               let siang = 0
-                              const latePagiDates: {tanggal: string, jam: string, alasan_telat?: string}[] = []
-                              
-                              // Hitung shift pagi vs siang HANYA dari kehadiran yang sah (ambil entri pertama tiap hari)
+                              let malam = 0
+                              type LateEntry = { tanggal: string; jam: string; shift: 'Pagi' | 'Siang' | 'Malam'; lateMins: number; alasan_telat?: string }
+                              const lateDates: LateEntry[] = []
+
+                              // Hitung shift pagi/siang/malam & telat per shift HANYA dari kehadiran yang sah (entri pertama tiap hari)
                               const dailyFirstEntries = new Map<string, any>()
                               attendedEntries.forEach(entry => {
                                 if (!dailyFirstEntries.has(entry.tanggal)) {
@@ -8319,18 +8080,36 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
                               dailyFirstEntries.forEach(entry => {
                                 const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift);
+                                const shiftType: 'Pagi' | 'Siang' | 'Malam' = info.isPagi
+                                  ? 'Pagi'
+                                  : info.isMalam
+                                    ? 'Malam'
+                                    : 'Siang';
+
                                 if (info.isPagi) {
                                   pagi++
-                                  if (info.isLate) {
-                                    latePagiDates.push({tanggal: entry.tanggal, jam: `${entry.jam_masuk} (-${info.lateMins}m)`, alasan_telat: entry.alasan_telat})
-                                  }
-                                } else if (info.isSiang || (!info.isPagi && entry.jam_masuk && entry.jam_masuk !== '-')) {
+                                } else if (info.isMalam) {
+                                  malam++
+                                } else if (info.isSiang || (entry.jam_masuk && entry.jam_masuk !== '-')) {
                                   siang++
                                 }
+
+                                if (info.isLate && (info.isPagi || info.isSiang || info.isMalam)) {
+                                  lateDates.push({
+                                    tanggal: entry.tanggal,
+                                    jam: `${entry.jam_masuk} (-${info.lateMins}m)`,
+                                    shift: shiftType,
+                                    lateMins: info.lateMins,
+                                    alasan_telat: entry.alasan_telat
+                                  })
+                                }
                               })
-                              
+
                               // Urutkan riwayat telat dari yang terbaru
-                              latePagiDates.sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+                              lateDates.sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+                              const latePagiDates = lateDates.filter(l => l.shift === 'Pagi')
+                              const lateSiangDates = lateDates.filter(l => l.shift === 'Siang')
+                              const lateMalamDates = lateDates.filter(l => l.shift === 'Malam')
                               
                               const liburDates: string[] = []
                               for (let i = 1; i <= effectiveDaysPassed; i++) {
@@ -8345,42 +8124,82 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               return (
                                 <div key={`rekap-${id}`} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 relative overflow-hidden group">
                                   <div className="absolute top-0 left-0 w-1 h-full bg-teal-500"></div>
-                                  <div className="flex items-center justify-between mb-3 pl-1 gap-2">
-                                    <h4 className="text-[11px] sm:text-[12px] font-black text-gray-800 uppercase tracking-widest truncate min-w-0" title={acc.name}>
-                                      {acc.name}
-                                    </h4>
+                                  <div className="flex items-center justify-between mb-3 pl-1 gap-2 flex-wrap sm:flex-nowrap">
+                                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                      <h4 className="text-[11px] sm:text-[12px] font-black text-gray-800 uppercase tracking-widest truncate" title={acc.name}>
+                                        {acc.name}
+                                      </h4>
+                                      {lateDates.length > 0 ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setDetailedSummaryKasirId(id);
+                                            setDetailedSummaryFilter('telat');
+                                            setLateShiftFilter('all');
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 border border-rose-200 text-[9px] font-black tracking-wide transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                                          title="Ketuk untuk melihat rincian keterlambatan"
+                                        >
+                                          <i className="fa-solid fa-clock text-[8px]"></i>
+                                          <span>{lateDates.length}x Terlambat</span>
+                                        </button>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[9px] font-black tracking-wide whitespace-nowrap">
+                                          <i className="fa-solid fa-check text-[8px]"></i>
+                                          <span>0x Terlambat</span>
+                                        </span>
+                                      )}
+                                    </div>
                                     <button
                                       type="button"
                                       onClick={() => {
                                         setDetailedSummaryKasirId(id);
                                         setDetailedSummaryFilter('ringkasan');
+                                        setLateShiftFilter('all');
                                       }}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200/90 text-[8px] sm:text-[8.5px] font-black uppercase tracking-wider transition-all shadow-2xs active:scale-95 shrink-0 cursor-pointer"
-                                      title="Rincian ringkasan versi lengkap"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[9px] font-black uppercase tracking-wider transition-all shadow-xs active:scale-95 shrink-0 cursor-pointer whitespace-nowrap"
+                                      title="Buka rincian lengkap"
                                     >
-                                      <i className="fa-solid fa-file-lines text-[9px] text-teal-600"></i>
-                                      <span>Rincian Versi Lengkap</span>
-                                      <i className="fa-solid fa-chevron-right text-[7px] text-teal-500"></i>
+                                      <span>Klik Rincian</span>
+                                      <i className="fa-solid fa-chevron-right text-[7.5px]"></i>
                                     </button>
                                   </div>
-                                  
+
                                   <div className="grid grid-cols-4 gap-2 text-center">
                                     <div className="bg-teal-50/50 rounded-xl p-2 border border-teal-50">
                                       <p className="text-[8px] font-bold text-teal-600 uppercase mb-1">Hadir</p>
                                       <p className="text-[12px] font-black text-teal-700">{totalHadir}</p>
                                     </div>
-                                    <div 
+                                    <div
                                       className={cn("bg-orange-50/50 rounded-xl p-2 border transition-all", latePagiDates.length > 0 ? "border-orange-300 cursor-pointer active:scale-95 shadow-sm" : "border-orange-50")}
-                                      onClick={() => latePagiDates.length > 0 ? setAbsenLateHistoryId(absenLateHistoryId === id ? null : id) : undefined}
+                                      onClick={() => {
+                                        if (latePagiDates.length > 0) {
+                                          setDetailedSummaryKasirId(id);
+                                          setDetailedSummaryFilter('telat');
+                                          setLateShiftFilter('Pagi');
+                                        }
+                                      }}
                                     >
                                       <div className="flex items-center justify-center gap-1 mb-1">
                                         <p className="text-[8px] font-bold text-orange-600 uppercase">Pagi</p>
-                                        {latePagiDates.length > 0 && <i className="fa-solid fa-circle-exclamation text-[8px] text-red-500 animate-pulse" title="Ada riwayat telat"></i>}
+                                        {latePagiDates.length > 0 && <i className="fa-solid fa-circle-exclamation text-[8px] text-red-500 animate-pulse" title="Ada riwayat telat shift pagi"></i>}
                                       </div>
                                       <p className="text-[12px] font-black text-orange-700">{pagi}</p>
                                     </div>
-                                    <div className="bg-indigo-50/50 rounded-xl p-2 border border-indigo-50">
-                                      <p className="text-[8px] font-bold text-indigo-600 uppercase mb-1">Siang</p>
+                                    <div
+                                      className={cn("bg-indigo-50/50 rounded-xl p-2 border transition-all", lateSiangDates.length > 0 ? "border-indigo-300 cursor-pointer active:scale-95 shadow-sm" : "border-indigo-50")}
+                                      onClick={() => {
+                                        if (lateSiangDates.length > 0) {
+                                          setDetailedSummaryKasirId(id);
+                                          setDetailedSummaryFilter('telat');
+                                          setLateShiftFilter('Siang');
+                                        }
+                                      }}
+                                    >
+                                      <div className="flex items-center justify-center gap-1 mb-1">
+                                        <p className="text-[8px] font-bold text-indigo-600 uppercase">Siang</p>
+                                        {lateSiangDates.length > 0 && <i className="fa-solid fa-circle-exclamation text-[8px] text-red-500 animate-pulse" title="Ada riwayat telat shift siang"></i>}
+                                      </div>
                                       <p className="text-[12px] font-black text-indigo-700">{siang}</p>
                                     </div>
                                     <div 
@@ -8395,6 +8214,31 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                     </div>
                                   </div>
                                   
+                                  {malam > 0 && (
+                                    <div
+                                      onClick={() => {
+                                        if (lateMalamDates.length > 0) {
+                                          setDetailedSummaryKasirId(id);
+                                          setDetailedSummaryFilter('telat');
+                                          setLateShiftFilter('Malam');
+                                        }
+                                      }}
+                                      className={cn(
+                                        "mt-2 text-center bg-purple-50/70 border rounded-lg p-1.5 flex items-center justify-center gap-2",
+                                        lateMalamDates.length > 0 ? "border-purple-200 cursor-pointer active:scale-95" : "border-purple-100"
+                                      )}
+                                    >
+                                      <p className="text-[10px] font-black text-purple-700 tracking-wide uppercase">
+                                        <i className="fa-solid fa-moon text-purple-500 mr-1"></i> Shift Malam: {malam} Hari
+                                      </p>
+                                      {lateMalamDates.length > 0 && (
+                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                                          {lateMalamDates.length}x Telat
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
                                   {(() => {
                                     const totalLembur = monthData.filter(e => e.status === 'Lembur').length;
                                     if (totalLembur > 0) {
@@ -8408,44 +8252,6 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                     }
                                     return null;
                                   })()}
-                                  
-                                  {absenLateHistoryId === id && latePagiDates.length > 0 && (
-                                    <div className="fixed inset-0 z-[100] flex items-start justify-center pt-24 bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
-                                      <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl relative animate-in slide-in-from-top-4">
-                                        <button onClick={() => setAbsenLateHistoryId(null)} className="absolute top-4 right-4 w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center text-gray-500 hover:bg-red-100 hover:text-red-500 transition-colors">
-                                          <i className="fa-solid fa-xmark"></i>
-                                        </button>
-                                        <h3 className="text-[14px] font-black text-gray-800 uppercase tracking-widest mb-1 flex items-center gap-2">
-                                          <i className="fa-solid fa-clock-rotate-left text-red-500"></i> Riwayat Telat
-                                        </h3>
-                                        <p className="text-[10px] text-gray-500 font-bold mb-4">Kasir: <span className="text-gray-800">{acc.name}</span></p>
-                                        <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1 custom-scrollbar">
-                                          {latePagiDates.map((late, idx) => {
-                                            const [y, m, d] = late.tanggal.split('-');
-                                            const dateObj = new Date(Number(y), Number(m)-1, Number(d));
-                                            const dateStr = dateObj.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-                                            return (
-                                              <div key={idx} className="flex flex-col gap-1 text-[11px] bg-red-50/50 px-3 py-2.5 rounded-xl border border-red-100 shadow-sm">
-                                                <div className="flex justify-between items-center">
-                                                  <span className="font-bold text-gray-700">{dateStr}</span>
-                                                  <span className="font-black text-red-600 bg-white px-2 py-1 rounded shadow-sm border border-red-100">{late.jam}</span>
-                                                </div>
-                                                {late.alasan_telat ? (
-                                                  <p className="text-[9px] text-gray-600 font-medium bg-white/50 p-1.5 rounded border border-red-50 mt-0.5">
-                                                    <span className="font-bold text-gray-800">Alasan:</span> {late.alasan_telat}
-                                                  </p>
-                                                ) : (
-                                                  <p className="text-[9px] text-gray-400 font-medium bg-white/50 p-1.5 rounded border border-red-50 mt-0.5 italic">
-                                                    Tidak ada keterangan
-                                                  </p>
-                                                )}
-                                              </div>
-                                            )
-                                          })}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  )}
                                   
                                   {absenLiburHistoryId === id && liburDates.length > 0 && (
                                     <div className="fixed inset-0 z-[100] flex items-start justify-center pt-24 bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
@@ -8475,32 +8281,32 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                   )}
 
                                   {/* MODAL RINCIAN RINGKASAN VERSI LENGKAP PER KASIR */}
-                                    {detailedSummaryKasirId === id && (
-                                      <div 
-                                        className="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-6 bg-slate-900/65 backdrop-blur-sm animate-in fade-in"
+                                    {detailedSummaryKasirId === id && createPortal(
+                                      <div
+                                        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/65 backdrop-blur-sm animate-in fade-in"
                                         onClick={() => setDetailedSummaryKasirId(null)}
                                       >
-                                        <div 
-                                          className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[78vh] sm:max-h-[85vh] mb-12 sm:mb-0 border border-slate-100 animate-in zoom-in-95 text-left"
+                                        <div
+                                          className="bg-white w-full max-w-md sm:max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh] border border-slate-100 animate-in zoom-in-95 text-left"
                                           onClick={(e) => e.stopPropagation()}
                                         >
                                           {/* Header Modal */}
-                                          <div className="bg-gradient-to-r from-teal-600 via-teal-700 to-emerald-600 px-5 py-4 text-white flex items-center justify-between shrink-0">
-                                            <div>
+                                          <div className="bg-gradient-to-r from-teal-600 via-teal-700 to-emerald-600 px-4 sm:px-5 py-3.5 sm:py-4 text-white flex items-center justify-between shrink-0">
+                                            <div className="min-w-0">
                                               <div className="flex items-center gap-2">
-                                                <span className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center text-white text-xs">
+                                                <span className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center text-white text-xs shrink-0">
                                                   <i className="fa-solid fa-file-lines"></i>
                                                 </span>
-                                                <h3 className="text-sm sm:text-base font-black tracking-tight uppercase">Rincian Ringkasan Lengkap</h3>
+                                                <h3 className="text-xs sm:text-base font-black tracking-tight uppercase truncate">Rincian Absensi Kasir</h3>
                                               </div>
-                                              <p className="text-[11px] text-teal-100 font-bold mt-1">
-                                                Kasir: <span className="text-white font-black">{acc.name}</span> • Periode: <span className="text-white font-black">{selectedMonthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</span>
+                                              <p className="text-[10.5px] sm:text-[11px] text-teal-100 font-bold mt-1 truncate">
+                                                Kasir: <span className="text-white font-black">{acc.name}</span> • <span className="text-white font-black">{selectedMonthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</span>
                                               </p>
                                             </div>
-                                            <button 
+                                            <button
                                               type="button"
                                               onClick={() => setDetailedSummaryKasirId(null)}
-                                              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 ml-2"
+                                              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 ml-2"
                                               title="Tutup"
                                             >
                                               <i className="fa-solid fa-xmark text-sm"></i>
@@ -8508,20 +8314,20 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                           </div>
 
                                           {/* Sub-tab Navigation */}
-                                          <div className="flex border-b border-slate-100 bg-slate-50/80 px-4 pt-2 gap-1.5 overflow-x-auto shrink-0 custom-scrollbar">
+                                          <div className="flex border-b border-slate-100 bg-slate-50/80 px-3 sm:px-4 pt-2 gap-1 overflow-x-auto shrink-0 custom-scrollbar">
                                             {[
                                               { id: 'ringkasan', label: 'Ringkasan', icon: 'fa-chart-pie' },
-                                              { id: 'telat', label: `Telat (${latePagiDates.length})`, icon: 'fa-clock-rotate-left', badgeColor: latePagiDates.length > 0 ? 'text-red-600' : 'text-slate-500' },
+                                              { id: 'telat', label: `Telat (${lateDates.length})`, icon: 'fa-clock-rotate-left', badgeColor: lateDates.length > 0 ? 'text-red-600' : 'text-slate-500' },
                                               { id: 'lembur', label: `Lembur (${totalLembur})`, icon: 'fa-bolt', badgeColor: totalLembur > 0 ? 'text-emerald-600' : 'text-slate-500' },
                                               { id: 'libur', label: `Libur (${totalLibur})`, icon: 'fa-mug-hot', badgeColor: 'text-amber-600' },
-                                              { id: 'log', label: `Semua Log (${monthData.length})`, icon: 'fa-calendar-days' },
+                                              { id: 'log', label: `Log (${monthData.length})`, icon: 'fa-calendar-days' },
                                             ].map(tab => (
                                               <button
                                                 key={tab.id}
                                                 type="button"
                                                 onClick={() => setDetailedSummaryFilter(tab.id as any)}
                                                 className={cn(
-                                                  "px-3 py-2 text-[10px] sm:text-[11px] font-black uppercase tracking-wider rounded-t-xl transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer",
+                                                  "px-2.5 sm:px-3 py-2 text-[10px] sm:text-[11px] font-black uppercase tracking-wider rounded-t-xl transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer",
                                                   detailedSummaryFilter === tab.id
                                                     ? "bg-white text-teal-700 border-t-2 border-teal-600 shadow-xs"
                                                     : "text-slate-500 hover:text-slate-800 hover:bg-white/50"
@@ -8534,11 +8340,11 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                           </div>
 
                                           {/* Body Modal */}
-                                          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar">
+                                          <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3.5 custom-scrollbar">
                                             {detailedSummaryFilter === 'ringkasan' && (
-                                              <div className="space-y-4">
+                                              <div className="space-y-3.5">
                                                 {/* 6 Grid Metrik Utama */}
-                                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                                                   {/* 1. Hadir */}
                                                   <div className="bg-teal-50/70 border border-teal-200/80 rounded-2xl p-3 flex flex-col justify-between shadow-2xs">
                                                     <div className="flex items-center justify-between">
@@ -8548,27 +8354,33 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                       </div>
                                                     </div>
                                                     <div className="mt-2">
-                                                      <span className="text-xl sm:text-2xl font-black text-teal-800">{totalHadir}</span>
+                                                      <span className="text-xl font-black text-teal-800">{totalHadir}</span>
                                                       <span className="text-[10px] font-bold text-teal-600 ml-1">Hari</span>
                                                     </div>
                                                   </div>
 
                                                   {/* 2. Telat */}
-                                                  <div className={cn(
-                                                    "rounded-2xl p-3 flex flex-col justify-between shadow-2xs border transition-colors",
-                                                    latePagiDates.length > 0 ? "bg-red-50/80 border-red-200/80" : "bg-slate-50 border-slate-200"
-                                                  )}>
+                                                  <div
+                                                    onClick={() => {
+                                                      setDetailedSummaryFilter('telat');
+                                                      setLateShiftFilter('all');
+                                                    }}
+                                                    className={cn(
+                                                      "rounded-2xl p-3 flex flex-col justify-between shadow-2xs border transition-colors cursor-pointer active:scale-95",
+                                                      lateDates.length > 0 ? "bg-red-50/80 border-red-200/80" : "bg-slate-50 border-slate-200"
+                                                    )}
+                                                  >
                                                     <div className="flex items-center justify-between">
-                                                      <span className={cn("text-[9px] font-black uppercase tracking-wider", latePagiDates.length > 0 ? "text-red-600" : "text-slate-500")}>
+                                                      <span className={cn("text-[9px] font-black uppercase tracking-wider", lateDates.length > 0 ? "text-red-600" : "text-slate-500")}>
                                                         Total Telat
                                                       </span>
-                                                      <div className={cn("w-6 h-6 rounded-lg flex items-center justify-center text-[10px]", latePagiDates.length > 0 ? "bg-red-500 text-white" : "bg-slate-300 text-slate-600")}>
+                                                      <div className={cn("w-6 h-6 rounded-lg flex items-center justify-center text-[10px]", lateDates.length > 0 ? "bg-red-500 text-white" : "bg-slate-300 text-slate-600")}>
                                                         <i className="fa-solid fa-clock-rotate-left"></i>
                                                       </div>
                                                     </div>
                                                     <div className="mt-2">
-                                                      <span className={cn("text-xl sm:text-2xl font-black", latePagiDates.length > 0 ? "text-red-700" : "text-slate-600")}>{latePagiDates.length}</span>
-                                                      <span className={cn("text-[10px] font-bold ml-1", latePagiDates.length > 0 ? "text-red-600" : "text-slate-500")}>Kali</span>
+                                                      <span className={cn("text-xl font-black", lateDates.length > 0 ? "text-red-700" : "text-slate-600")}>{lateDates.length}</span>
+                                                      <span className={cn("text-[10px] font-bold ml-1", lateDates.length > 0 ? "text-red-600" : "text-slate-500")}>Kali</span>
                                                     </div>
                                                   </div>
 
@@ -8581,22 +8393,29 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                       </div>
                                                     </div>
                                                     <div className="mt-2">
-                                                      <span className="text-xl sm:text-2xl font-black text-orange-800">{pagi}</span>
+                                                      <span className="text-xl font-black text-orange-800">{pagi}</span>
                                                       <span className="text-[10px] font-bold text-orange-600 ml-1">Hari</span>
                                                     </div>
                                                   </div>
 
-                                                  {/* 4. Shift Siang */}
+                                                  {/* 4. Shift Siang & Malam */}
                                                   <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-3 flex flex-col justify-between shadow-2xs">
                                                     <div className="flex items-center justify-between">
-                                                      <span className="text-[9px] font-black uppercase tracking-wider text-indigo-600">Shift Siang</span>
+                                                      <span className="text-[9px] font-black uppercase tracking-wider text-indigo-600">
+                                                        {malam > 0 ? 'Siang / Malam' : 'Shift Siang'}
+                                                      </span>
                                                       <div className="w-6 h-6 rounded-lg bg-indigo-500 text-white flex items-center justify-center text-[10px]">
                                                         <i className="fa-solid fa-cloud-sun"></i>
                                                       </div>
                                                     </div>
-                                                    <div className="mt-2">
-                                                      <span className="text-xl sm:text-2xl font-black text-indigo-800">{siang}</span>
-                                                      <span className="text-[10px] font-bold text-indigo-600 ml-1">Hari</span>
+                                                    <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
+                                                      <span className="text-xl font-black text-indigo-800">{siang}</span>
+                                                      <span className="text-[10px] font-bold text-indigo-600">Siang</span>
+                                                      {malam > 0 && (
+                                                        <span className="text-[10px] font-black text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-md">
+                                                          +{malam} Mlm
+                                                        </span>
+                                                      )}
                                                     </div>
                                                   </div>
 
@@ -8614,7 +8433,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                       </div>
                                                     </div>
                                                     <div className="mt-2">
-                                                      <span className={cn("text-xl sm:text-2xl font-black", totalLembur > 0 ? "text-emerald-700" : "text-slate-600")}>{totalLembur}</span>
+                                                      <span className={cn("text-xl font-black", totalLembur > 0 ? "text-emerald-700" : "text-slate-600")}>{totalLembur}</span>
                                                       <span className={cn("text-[10px] font-bold ml-1", totalLembur > 0 ? "text-emerald-600" : "text-slate-500")}>Hari</span>
                                                     </div>
                                                   </div>
@@ -8628,22 +8447,67 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                       </div>
                                                     </div>
                                                     <div className="mt-2">
-                                                      <span className="text-xl sm:text-2xl font-black text-rose-800">{totalLibur}</span>
+                                                      <span className="text-xl font-black text-rose-800">{totalLibur}</span>
                                                       <span className="text-[10px] font-bold text-rose-600 ml-1">Hari</span>
                                                     </div>
                                                   </div>
                                                 </div>
 
+                                                {/* Rincian Telat per Shift: Pagi, Siang, Malam */}
+                                                <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3 space-y-2">
+                                                  <div className="flex items-center justify-between">
+                                                    <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                                                      <i className="fa-solid fa-clock text-rose-500"></i> Rincian Telat per Shift
+                                                    </span>
+                                                    <span className="text-[9.5px] font-bold text-slate-400">Ketuk untuk filter</span>
+                                                  </div>
+                                                  <div className="grid grid-cols-3 gap-2 text-center">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        setDetailedSummaryFilter('telat');
+                                                        setLateShiftFilter('Pagi');
+                                                      }}
+                                                      className="bg-orange-50 hover:bg-orange-100 border border-orange-200/90 rounded-xl p-2 transition-all active:scale-95 cursor-pointer"
+                                                    >
+                                                      <p className="text-[9px] font-black text-orange-600 uppercase">Telat Pagi</p>
+                                                      <p className="text-sm font-black text-orange-800 mt-0.5">{latePagiDates.length}x</p>
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        setDetailedSummaryFilter('telat');
+                                                        setLateShiftFilter('Siang');
+                                                      }}
+                                                      className="bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/90 rounded-xl p-2 transition-all active:scale-95 cursor-pointer"
+                                                    >
+                                                      <p className="text-[9px] font-black text-indigo-600 uppercase">Telat Siang</p>
+                                                      <p className="text-sm font-black text-indigo-800 mt-0.5">{lateSiangDates.length}x</p>
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        setDetailedSummaryFilter('telat');
+                                                        setLateShiftFilter('Malam');
+                                                      }}
+                                                      className="bg-purple-50 hover:bg-purple-100 border border-purple-200/90 rounded-xl p-2 transition-all active:scale-95 cursor-pointer"
+                                                    >
+                                                      <p className="text-[9px] font-black text-purple-600 uppercase">Telat Malam</p>
+                                                      <p className="text-sm font-black text-purple-800 mt-0.5">{lateMalamDates.length}x</p>
+                                                    </button>
+                                                  </div>
+                                                </div>
+
                                                 {/* Persentase Kehadiran */}
-                                                <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-100 flex flex-col gap-2">
-                                                  <div className="flex justify-between items-center text-xs">
+                                                <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100 flex flex-col gap-2">
+                                                  <div className="flex justify-between items-center text-[11px] sm:text-xs gap-2">
                                                     <span className="font-bold text-slate-600">Tingkat Kehadiran:</span>
-                                                    <span className="font-black text-teal-700">
-                                                      {effectiveDaysPassed > 0 ? Math.round((totalHadir / effectiveDaysPassed) * 100) : 0}% ({totalHadir} dari {effectiveDaysPassed} hari)
+                                                    <span className="font-black text-teal-700 text-right">
+                                                      {effectiveDaysPassed > 0 ? Math.round((totalHadir / effectiveDaysPassed) * 100) : 0}% ({totalHadir}/{effectiveDaysPassed} hr)
                                                     </span>
                                                   </div>
                                                   <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                                                    <div 
+                                                    <div
                                                       className="bg-teal-500 h-full rounded-full transition-all duration-500"
                                                       style={{ width: `${effectiveDaysPassed > 0 ? Math.min(100, Math.round((totalHadir / effectiveDaysPassed) * 100)) : 0}%` }}
                                                     ></div>
@@ -8651,30 +8515,45 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                 </div>
 
                                                 {/* Highlight Telat / Disiplin */}
-                                                {latePagiDates.length > 0 ? (
+                                                {lateDates.length > 0 ? (
                                                   <div className="bg-red-50/80 border border-red-200 rounded-2xl p-3.5">
-                                                    <div className="flex items-center justify-between mb-2">
-                                                      <span className="text-[11px] font-black text-red-700 uppercase tracking-wide flex items-center gap-1.5">
-                                                        <i className="fa-solid fa-triangle-exclamation text-red-500"></i> {latePagiDates.length} Kali Terlambat di Shift Pagi
+                                                    <div className="flex items-center justify-between gap-2 mb-2">
+                                                      <span className="text-[10.5px] sm:text-[11px] font-black text-red-700 uppercase tracking-wide flex items-center gap-1.5">
+                                                        <i className="fa-solid fa-triangle-exclamation text-red-500"></i> {lateDates.length} Kali Terlambat
                                                       </span>
-                                                      <button 
+                                                      <button
                                                         type="button"
-                                                        onClick={() => setDetailedSummaryFilter('telat')}
-                                                        className="text-[9px] font-black text-red-600 hover:underline uppercase cursor-pointer"
+                                                        onClick={() => {
+                                                          setDetailedSummaryFilter('telat');
+                                                          setLateShiftFilter('all');
+                                                        }}
+                                                        className="text-[9.5px] font-black text-red-600 hover:underline uppercase cursor-pointer shrink-0"
                                                       >
-                                                        Lihat Rincian &rarr;
+                                                        Lihat Semua &rarr;
                                                       </button>
                                                     </div>
                                                     <div className="space-y-1.5">
-                                                      {latePagiDates.slice(0, 2).map((late, lidx) => (
-                                                        <div key={lidx} className="flex items-center justify-between text-[10px] bg-white/80 px-2.5 py-1.5 rounded-lg border border-red-100">
-                                                          <span className="font-bold text-slate-700">{late.tanggal}</span>
-                                                          <span className="font-black text-red-600">{late.jam}</span>
+                                                      {lateDates.slice(0, 2).map((late, lidx) => (
+                                                        <div key={lidx} className="flex items-center justify-between gap-2 text-[10px] bg-white/85 px-2.5 py-1.5 rounded-lg border border-red-100">
+                                                          <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span className={cn(
+                                                              "px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase shrink-0",
+                                                              late.shift === 'Pagi'
+                                                                ? "bg-orange-100 text-orange-700"
+                                                                : late.shift === 'Malam'
+                                                                  ? "bg-purple-100 text-purple-700"
+                                                                  : "bg-indigo-100 text-indigo-700"
+                                                            )}>
+                                                              {late.shift}
+                                                            </span>
+                                                            <span className="font-bold text-slate-700 truncate">{late.tanggal}</span>
+                                                          </div>
+                                                          <span className="font-black text-red-600 shrink-0">{late.jam}</span>
                                                         </div>
                                                       ))}
-                                                      {latePagiDates.length > 2 && (
-                                                        <p className="text-[9px] text-center text-red-500 font-bold pt-1">
-                                                          +{latePagiDates.length - 2} catatan telat lainnya (buka tab Telat untuk melihat semua)
+                                                      {lateDates.length > 2 && (
+                                                        <p className="text-[9px] text-center text-red-500 font-bold pt-0.5">
+                                                          +{lateDates.length - 2} catatan telat lainnya di tab Telat
                                                         </p>
                                                       )}
                                                     </div>
@@ -8686,7 +8565,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                     </div>
                                                     <div>
                                                       <p className="text-xs font-black text-emerald-800 uppercase tracking-wide">Sangat Disiplin</p>
-                                                      <p className="text-[10px] text-emerald-600 font-medium">Kasir ini tidak memiliki catatan terlambat di shift pagi bulan ini.</p>
+                                                      <p className="text-[10px] text-emerald-600 font-medium">Tidak ada catatan terlambat di shift pagi, siang, maupun malam bulan ini.</p>
                                                     </div>
                                                   </div>
                                                 )}
@@ -8694,40 +8573,97 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                             )}
 
                                             {detailedSummaryFilter === 'telat' && (
-                                              <div className="space-y-2">
-                                                <h4 className="text-[11px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-2 mb-2">
-                                                  <i className="fa-solid fa-clock-rotate-left text-red-500"></i> Daftar Tanggal Terlambat ({latePagiDates.length})
-                                                </h4>
-                                                {latePagiDates.length === 0 ? (
-                                                  <div className="text-center py-8 bg-slate-50 rounded-2xl border border-slate-100">
-                                                    <i className="fa-solid fa-circle-check text-emerald-500 text-3xl mb-2"></i>
-                                                    <p className="text-xs font-black text-slate-700">Tidak Ada Keterlambatan</p>
-                                                    <p className="text-[10px] text-slate-400 mt-0.5">Kasir selalu tepat waktu saat masuk kerja.</p>
-                                                  </div>
-                                                ) : (
-                                                  latePagiDates.map((late, lidx) => {
+                                              <div className="space-y-2.5">
+                                                <div className="flex items-center justify-between gap-2">
+                                                  <h4 className="text-[11px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                                                    <i className="fa-solid fa-clock-rotate-left text-red-500"></i> Rincian Keterlambatan ({lateDates.length})
+                                                  </h4>
+                                                </div>
+
+                                                {/* Filter Shift Pills (Pagi / Siang / Malam) */}
+                                                <div className="grid grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200/70">
+                                                  {[
+                                                    { id: 'all', label: `Semua (${lateDates.length})`, activeCls: 'bg-slate-800 text-white shadow-xs' },
+                                                    { id: 'Pagi', label: `Pagi (${latePagiDates.length})`, activeCls: 'bg-orange-500 text-white shadow-xs' },
+                                                    { id: 'Siang', label: `Siang (${lateSiangDates.length})`, activeCls: 'bg-indigo-600 text-white shadow-xs' },
+                                                    { id: 'Malam', label: `Mlm (${lateMalamDates.length})`, activeCls: 'bg-purple-600 text-white shadow-xs' },
+                                                  ].map(pill => (
+                                                    <button
+                                                      key={pill.id}
+                                                      type="button"
+                                                      onClick={() => setLateShiftFilter(pill.id as any)}
+                                                      className={cn(
+                                                        "py-1.5 px-1 rounded-xl text-[9.5px] font-black uppercase tracking-tight transition-all cursor-pointer truncate",
+                                                        lateShiftFilter === pill.id
+                                                          ? pill.activeCls
+                                                          : "text-slate-600 hover:bg-white/70"
+                                                      )}
+                                                    >
+                                                      {pill.label}
+                                                    </button>
+                                                  ))}
+                                                </div>
+
+                                                {(() => {
+                                                  const filteredLateDates = lateShiftFilter === 'all'
+                                                    ? lateDates
+                                                    : lateDates.filter(l => l.shift === lateShiftFilter);
+
+                                                  if (filteredLateDates.length === 0) {
+                                                    return (
+                                                      <div className="text-center py-8 bg-slate-50 rounded-2xl border border-slate-100 px-4">
+                                                        <i className="fa-solid fa-circle-check text-emerald-500 text-3xl mb-2"></i>
+                                                        <p className="text-xs font-black text-slate-700">
+                                                          {lateShiftFilter === 'all'
+                                                            ? 'Tidak Ada Keterlambatan'
+                                                            : `Tidak Ada Telat Shift ${lateShiftFilter}`}
+                                                        </p>
+                                                        <p className="text-[10px] text-slate-400 mt-0.5">
+                                                          {lateShiftFilter === 'all'
+                                                            ? 'Kasir selalu tepat waktu di shift pagi, siang, dan malam.'
+                                                            : `Kasir tepat waktu pada seluruh jadwal shift ${lateShiftFilter.toLowerCase()}.`}
+                                                        </p>
+                                                      </div>
+                                                    );
+                                                  }
+
+                                                  return filteredLateDates.map((late, lidx) => {
                                                     const [y, m, d] = late.tanggal.split('-');
                                                     const dObj = new Date(Number(y), Number(m)-1, Number(d));
-                                                    const dStr = dObj.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+                                                    const dStr = dObj.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
                                                     return (
-                                                      <div key={lidx} className="bg-red-50/50 rounded-xl p-3 border border-red-100 flex flex-col gap-1.5 shadow-2xs">
-                                                        <div className="flex justify-between items-center">
-                                                          <span className="text-xs font-bold text-slate-800">{dStr}</span>
-                                                          <span className="text-[10px] font-black text-red-600 bg-white px-2 py-0.5 rounded border border-red-200 shadow-2xs">
+                                                      <div key={lidx} className="bg-red-50/50 rounded-2xl p-3 border border-red-100 flex flex-col gap-1.5 shadow-2xs">
+                                                        <div className="flex justify-between items-start gap-2">
+                                                          <div className="min-w-0 flex flex-col gap-1">
+                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                              <span className={cn(
+                                                                "px-2 py-0.5 rounded-md text-[8.5px] font-black uppercase tracking-wider border",
+                                                                late.shift === 'Pagi'
+                                                                  ? "bg-orange-100 text-orange-700 border-orange-200"
+                                                                  : late.shift === 'Malam'
+                                                                    ? "bg-purple-100 text-purple-700 border-purple-200"
+                                                                    : "bg-indigo-100 text-indigo-700 border-indigo-200"
+                                                              )}>
+                                                                Shift {late.shift}
+                                                              </span>
+                                                              <span className="text-[11px] sm:text-xs font-bold text-slate-800">{dStr}</span>
+                                                            </div>
+                                                          </div>
+                                                          <span className="text-[10px] font-black text-red-600 bg-white px-2 py-1 rounded-lg border border-red-200 shadow-2xs shrink-0">
                                                             {late.jam}
                                                           </span>
                                                         </div>
                                                         {late.alasan_telat ? (
-                                                          <p className="text-[10px] text-slate-600 bg-white/70 px-2 py-1 rounded border border-red-100/70">
+                                                          <p className="text-[10px] text-slate-600 bg-white/80 px-2.5 py-1.5 rounded-xl border border-red-100/70">
                                                             <span className="font-bold text-slate-800">Alasan:</span> "{late.alasan_telat}"
                                                           </p>
                                                         ) : (
-                                                          <p className="text-[9px] text-slate-400 italic">Tidak ada alasan telat tercatat</p>
+                                                          <p className="text-[9.5px] text-slate-400 italic">Tidak ada alasan telat tercatat</p>
                                                         )}
                                                       </div>
                                                     );
-                                                  })
-                                                )}
+                                                  });
+                                                })()}
                                               </div>
                                             )}
 
@@ -8858,20 +8794,21 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                           </div>
 
                                           {/* Footer Modal */}
-                                          <div className="bg-slate-50 px-5 py-3.5 sm:py-3 border-t border-slate-100 flex items-center justify-between shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
-                                            <span className="text-[10px] text-slate-500 font-bold">
-                                              {acc.name} • {selectedMonthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
+                                          <div className="bg-slate-50 px-4 sm:px-5 py-3 border-t border-slate-100 flex items-center justify-between shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
+                                            <span className="text-[10px] text-slate-500 font-bold truncate mr-2">
+                                              {acc.name} • {selectedMonthDate.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })}
                                             </span>
                                             <button
                                               type="button"
                                               onClick={() => setDetailedSummaryKasirId(null)}
-                                              className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer"
+                                              className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer shrink-0"
                                             >
                                               Tutup
                                             </button>
                                           </div>
                                         </div>
-                                      </div>
+                                      </div>,
+                                      document.body
                                     )}
                                 </div>
                               )
@@ -9427,6 +9364,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                     onSaveCashierSelf={props.onSaveCashierSelf}
                     kasirList={props.kasirList}
                     userId={props.userId}
+                    googleEmail={props.googleEmail}
+                    stores={props.stores}
+                    onUploadToCloud={props.onUploadToCloud}
+                    onDownloadFromCloud={props.onDownloadFromCloud}
+                    onOpenCustomAplikasi={() => {
+                      sessionStorage.setItem('alphaPro_otomatis_tab', 'tombol')
+                      props.setActiveView('view-otomatis')
+                    }}
                   />
                 </div>
               )}
@@ -10836,6 +10781,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
               onSaveCashierSelf={props.onSaveCashierSelf}
               kasirList={props.kasirList}
               userId={props.userId}
+              googleEmail={props.googleEmail}
+              stores={props.stores}
+              onUploadToCloud={props.onUploadToCloud}
+              onDownloadFromCloud={props.onDownloadFromCloud}
+              onOpenCustomAplikasi={() => {
+                sessionStorage.setItem('alphaPro_otomatis_tab', 'tombol')
+                props.setActiveView('view-otomatis')
+              }}
             />
           )}
         </div>
@@ -10859,7 +10812,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 </div>
 
                 {/* Filter Kasir Selector - Conditional */}
-                {localStorage.getItem('alphaPro_showKasirFilter') !== 'false' && (
+                {showBerandaKasirFilter && (
                   <div className="relative z-50">
                     <select 
                       value={props.filterKasir || 'Semua'}

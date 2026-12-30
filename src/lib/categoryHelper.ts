@@ -13,9 +13,58 @@
  * Nama tampilan (Display Label) hanya untuk layer tampilan UI, struk, dan tombol kasir.
  */
 
-export type TransferSystemId = 'BANK' | 'ewallet' | 'PPOB' | 'BANK_2' | 'PPOB_2';
+export type TransferSystemId =
+  | 'BANK'
+  | 'ewallet'
+  | 'PPOB'
+  | 'BANK_2'
+  | 'PPOB_2'
+  | 'APP_6'
+  | 'APP_7'
+  | 'APP_8'
+  | 'APP_9'
+  | 'APP_10';
 export const TransferSystemId = {};
 export type AppSystemId = TransferSystemId | 'TARIK' | 'AKSESORIS' | 'VOUCHER' | 'OTHER';
+export type WalletAppType = 'TRANSFER' | 'PPOB';
+
+export const ALL_TRANSFER_CHANNEL_IDS: TransferSystemId[] = [
+  'BANK',
+  'ewallet',
+  'PPOB',
+  'BANK_2',
+  'PPOB_2',
+  'APP_6',
+  'APP_7',
+  'APP_8',
+  'APP_9',
+  'APP_10'
+];
+
+export const EXTRA_WALLET_IDS: TransferSystemId[] = ['APP_6', 'APP_7', 'APP_8', 'APP_9', 'APP_10'];
+export const STANDARD_ADMIN_KEY = '__STANDARD__';
+
+export interface WalletSlotConfig {
+  id: TransferSystemId;
+  label: string;
+  sub?: string;
+  type: WalletAppType;
+  icon: string;
+  hidden: boolean;
+  enabled: boolean;
+  order: number;
+  autoAdminEnabled: boolean;
+}
+
+export interface ConfiguredTransferChannel extends WalletSlotConfig {
+  sub: string;
+  isExtraSlot: boolean;
+}
+
+export interface AdminRuleItem {
+  max: number;
+  admin: number;
+}
 
 export interface PopupListItem {
   id: string;
@@ -84,7 +133,8 @@ export const mergePopupListWithDefaults = (sourceLists?: Record<string, any[]> |
     );
   }
   const res: Record<string, PopupListItem[]> = {};
-  for (const key of ['BANK', 'ORDER_KUOTA', 'FLIP', 'DANA', 'SINERGI_PULSA', 'AKSESORIS']) {
+  const defaultKeys = ['BANK', 'ORDER_KUOTA', 'FLIP', 'DANA', 'SINERGI_PULSA', 'AKSESORIS'];
+  for (const key of defaultKeys) {
     const src = sourceLists[key];
     const def = DEFAULT_POPUP_LISTS[key] || [];
     if (Array.isArray(src)) {
@@ -104,7 +154,27 @@ export const mergePopupListWithDefaults = (sourceLists?: Record<string, any[]> |
       res[key] = def.map(item => ({ ...item }));
     }
   }
+  // Preserve extra custom wallet lists (APP_6..APP_10 or custom keys)
+  for (const extraKey of Object.keys(sourceLists)) {
+    if (defaultKeys.includes(extraKey)) continue;
+    const src = sourceLists[extraKey];
+    if (Array.isArray(src)) {
+      res[extraKey] = src.map(item => ({
+        ...item,
+        fee: item.fee !== undefined && item.fee !== null && !isNaN(Number(item.fee)) ? Number(item.fee) : 0
+      }));
+    }
+  }
   return res;
+};
+
+export const getPopupListKeyForChannel = (channelId: TransferSystemId): string => {
+  if (channelId === 'BANK') return 'BANK';
+  if (channelId === 'ewallet') return 'DANA';
+  if (channelId === 'PPOB') return 'ORDER_KUOTA';
+  if (channelId === 'BANK_2') return 'FLIP';
+  if (channelId === 'PPOB_2') return 'SINERGI_PULSA';
+  return channelId;
 };
 
 /**
@@ -112,6 +182,17 @@ export const mergePopupListWithDefaults = (sourceLists?: Record<string, any[]> |
  */
 export const syncCustomLabelAliases = (labels: Record<string, any>): Record<string, any> => {
   const synced = { ...labels };
+  if (synced._WALLET_SLOTS_ && typeof synced._WALLET_SLOTS_ === 'object') {
+    for (const [id, rawSlot] of Object.entries(synced._WALLET_SLOTS_ as Record<string, any>)) {
+      if (!rawSlot || typeof rawSlot !== 'object') continue;
+      if (typeof rawSlot.label === 'string' && rawSlot.label.trim()) {
+        synced[id] = rawSlot.label.trim();
+      }
+      if (rawSlot.hidden !== undefined || rawSlot.enabled === false) {
+        synced[`HIDE_${id}`] = rawSlot.enabled === false ? true : !!rawSlot.hidden;
+      }
+    }
+  }
   if (synced.ewallet) synced.DANA = synced.ewallet;
   else if (synced.DANA) synced.ewallet = synced.DANA;
 
@@ -124,11 +205,145 @@ export const syncCustomLabelAliases = (labels: Record<string, any>): Record<stri
   if (synced.PPOB_2) synced['SINERGI PULSA'] = synced.PPOB_2;
   else if (synced['SINERGI PULSA']) synced.PPOB_2 = synced['SINERGI PULSA'];
 
+  if (synced.HIDE_BANK !== undefined && synced['HIDE_Transfer Bank'] === undefined) synced['HIDE_Transfer Bank'] = synced.HIDE_BANK;
   if (synced.HIDE_ewallet !== undefined) synced.HIDE_DANA = synced.HIDE_ewallet;
   if (synced.HIDE_PPOB !== undefined) synced['HIDE_ORDER KUOTA'] = synced.HIDE_PPOB;
   if (synced.HIDE_BANK_2 !== undefined) synced.HIDE_FLIP = synced.HIDE_BANK_2;
   if (synced.HIDE_PPOB_2 !== undefined) synced['HIDE_SINERGI PULSA'] = synced.HIDE_PPOB_2;
+
+  if (synced._TARIK_SLOTS_ && typeof synced._TARIK_SLOTS_ === 'object') {
+    for (const [id, rawSlot] of Object.entries(synced._TARIK_SLOTS_ as Record<string, any>)) {
+      if (!rawSlot || typeof rawSlot !== 'object') continue;
+      const def = (DEFAULT_TARIK_SLOTS as Record<string, TarikSlotConfig>)[id];
+      if (!def) continue;
+      if (typeof rawSlot.label === 'string' && rawSlot.label.trim()) {
+        synced[def.legacyKey] = rawSlot.label.trim();
+        synced[id] = rawSlot.label.trim();
+      }
+      if (rawSlot.hidden !== undefined) {
+        synced[def.hideKey] = !!rawSlot.hidden;
+        synced[`HIDE_${id}`] = !!rawSlot.hidden;
+      }
+    }
+  }
   return synced;
+};
+
+export type ModeLayananId = 'DIGITAL' | 'TARIK' | 'AKSESORIS' | 'VOUCHER';
+
+export interface ModeLayananDef {
+  id: ModeLayananId;
+  defaultLabel: string;
+  icon: string;
+  fungsiSummary: string;
+}
+
+export const MODE_LAYANAN_DEFS: ModeLayananDef[] = [
+  { id: 'DIGITAL', defaultLabel: 'Transfer', icon: 'fa-paper-plane', fungsiSummary: 'Transfer / E-Wallet / PPOB' },
+  { id: 'TARIK', defaultLabel: 'Tarik Tunai', icon: 'fa-money-bill-transfer', fungsiSummary: 'Tarik Tunai Laci' },
+  { id: 'AKSESORIS', defaultLabel: 'Aksesoris', icon: 'fa-headset', fungsiSummary: 'Penjualan Barang / Acc' },
+  { id: 'VOUCHER', defaultLabel: 'Paket Data', icon: 'fa-box-open', fungsiSummary: 'Jual Cepat Paket Data' }
+];
+
+export const getModeDisplayLabel = (
+  modeId: ModeLayananId,
+  customLabels?: Record<string, any>
+): string => {
+  const labels = customLabels || getStoredCustomLabels();
+  const raw = labels?.[modeId];
+  if (modeId === 'VOUCHER') {
+    if (raw && typeof raw === 'string' && raw.trim() && raw.trim().toLowerCase() !== 'voucher') {
+      return raw.trim();
+    }
+    return 'Paket Data';
+  }
+  const def = MODE_LAYANAN_DEFS.find(m => m.id === modeId);
+  if (raw && typeof raw === 'string' && raw.trim()) return raw.trim();
+  return def?.defaultLabel || modeId;
+};
+
+export type TarikSourceId = 'TARIK_EDC' | 'TARIK_QRIS' | 'TARIK_BANK' | 'TARIK_DANA' | 'TARIK_GOPAY';
+
+export const TARIK_SOURCE_IDS: TarikSourceId[] = [
+  'TARIK_EDC',
+  'TARIK_QRIS',
+  'TARIK_BANK',
+  'TARIK_DANA',
+  'TARIK_GOPAY'
+];
+
+export interface TarikSlotConfig {
+  id: TarikSourceId;
+  label: string;
+  legacyKey: string;
+  hideKey: string;
+  valueToken: string;
+  icon: string;
+  color: string;
+  hidden: boolean;
+  order: number;
+}
+
+export const DEFAULT_TARIK_SLOTS: Record<TarikSourceId, TarikSlotConfig> = {
+  TARIK_EDC:   { id: 'TARIK_EDC',   label: 'EDC/ATM', legacyKey: 'EDC / ATM',     hideKey: 'HIDE_EDC / ATM',     valueToken: 'ATM/EDC', icon: 'fa-credit-card',      color: 'text-blue-500',    hidden: false, order: 0 },
+  TARIK_QRIS:  { id: 'TARIK_QRIS',  label: 'QRIS',    legacyKey: 'QRIS',          hideKey: 'HIDE_QRIS',          valueToken: 'QRIS',    icon: 'fa-qrcode',           color: 'text-purple-500',  hidden: false, order: 1 },
+  TARIK_BANK:  { id: 'TARIK_BANK',  label: 'BANK',    legacyKey: 'TRANSFER BANK', hideKey: 'HIDE_TRANSFER BANK', valueToken: 'BANK',    icon: 'fa-building-columns', color: 'text-indigo-500',  hidden: false, order: 2 },
+  TARIK_DANA:  { id: 'TARIK_DANA',  label: 'DANA',    legacyKey: 'TARIK_DANA',    hideKey: 'HIDE_TARIK_DANA',    valueToken: 'DANA',    icon: 'fa-wallet',           color: 'text-sky-500',     hidden: false, order: 3 },
+  TARIK_GOPAY: { id: 'TARIK_GOPAY', label: 'GOPAY',   legacyKey: 'GOPAY',         hideKey: 'HIDE_GOPAY',         valueToken: 'GOPAY',   icon: 'fa-wallet',           color: 'text-emerald-500', hidden: false, order: 4 }
+};
+
+export const getConfiguredTarikSources = (
+  customLabels?: Record<string, any>
+): TarikSlotConfig[] => {
+  const labels = customLabels || getStoredCustomLabels();
+  const savedSlots = (labels && typeof labels._TARIK_SLOTS_ === 'object' && labels._TARIK_SLOTS_)
+    ? (labels._TARIK_SLOTS_ as Record<string, Partial<TarikSlotConfig>>)
+    : {};
+
+  return TARIK_SOURCE_IDS.map((id, idx) => {
+    const def = DEFAULT_TARIK_SLOTS[id];
+    const saved = savedSlots[id] || {};
+    const legacyVal = labels[def.legacyKey];
+    const fallbackLabel = (id === 'TARIK_BANK' && (!legacyVal || String(legacyVal).toUpperCase() === 'TRANSFER'))
+      ? 'BANK'
+      : String(legacyVal || def.label);
+    const rawLabel = (saved.label || labels[id] || fallbackLabel).trim() || def.label;
+    const hidden = saved.hidden !== undefined
+      ? !!saved.hidden
+      : labels['HIDE_' + id] !== undefined
+        ? !!labels['HIDE_' + id]
+        : !!labels[def.hideKey];
+    const order = typeof saved.order === 'number' && !isNaN(saved.order) ? saved.order : idx;
+    return {
+      ...def,
+      label: rawLabel,
+      hidden,
+      order
+    };
+  }).sort((a, b) => a.order - b.order);
+};
+
+export const getVisibleTarikSources = (
+  customLabels?: Record<string, any>
+): TarikSlotConfig[] => {
+  return getConfiguredTarikSources(customLabels).filter(s => !s.hidden);
+};
+
+export const resolveTarikSourceId = (
+  raw: string | undefined | null,
+  customLabels?: Record<string, any>
+): TarikSourceId | null => {
+  if (!raw) return null;
+  const upper = raw.trim().toUpperCase();
+  if ((TARIK_SOURCE_IDS as string[]).includes(upper)) return upper as TarikSourceId;
+  if (upper.includes('EDC') || upper.includes('ATM')) return 'TARIK_EDC';
+  if (upper === 'QRIS') return 'TARIK_QRIS';
+  if (upper === 'BANK' || upper === 'TRANSFER' || upper === 'TRANSFER BANK') return 'TARIK_BANK';
+  if (upper === 'DANA' || upper === 'TARIK_DANA') return 'TARIK_DANA';
+  if (upper === 'GOPAY') return 'TARIK_GOPAY';
+  const configured = getConfiguredTarikSources(customLabels);
+  const found = configured.find(s => s.label.trim().toUpperCase() === upper);
+  return found ? found.id : null;
 };
 
 export interface TransferChannelDef {
@@ -182,14 +397,201 @@ export const TRANSFER_CHANNELS: TransferChannelDef[] = [
     hideKey: 'HIDE_PPOB_2',
     legacyCategoryNames: ['Sinergi Pulsa', 'SINERGI PULSA', 'PPOB_2', 'Sinergi'],
     defaultHidden: true
+  },
+  {
+    id: 'APP_6',
+    defaultLabel: 'Aplikasi 6',
+    defaultSub: 'Dompet',
+    icon: 'fa-wallet',
+    hideKey: 'HIDE_APP_6',
+    legacyCategoryNames: ['APP_6'],
+    defaultHidden: true
+  },
+  {
+    id: 'APP_7',
+    defaultLabel: 'Aplikasi 7',
+    defaultSub: 'Dompet',
+    icon: 'fa-building-columns',
+    hideKey: 'HIDE_APP_7',
+    legacyCategoryNames: ['APP_7'],
+    defaultHidden: true
+  },
+  {
+    id: 'APP_8',
+    defaultLabel: 'Aplikasi 8',
+    defaultSub: 'Dompet',
+    icon: 'fa-mobile-screen',
+    hideKey: 'HIDE_APP_8',
+    legacyCategoryNames: ['APP_8'],
+    defaultHidden: true
+  },
+  {
+    id: 'APP_9',
+    defaultLabel: 'Aplikasi 9',
+    defaultSub: 'Dompet',
+    icon: 'fa-coins',
+    hideKey: 'HIDE_APP_9',
+    legacyCategoryNames: ['APP_9'],
+    defaultHidden: true
+  },
+  {
+    id: 'APP_10',
+    defaultLabel: 'Aplikasi 10',
+    defaultSub: 'Dompet',
+    icon: 'fa-bolt',
+    hideKey: 'HIDE_APP_10',
+    legacyCategoryNames: ['APP_10'],
+    defaultHidden: true
   }
 ];
+
+export const DEFAULT_WALLET_SLOTS: Record<TransferSystemId, WalletSlotConfig> = {
+  BANK: { id: 'BANK', label: 'Bank UOB', sub: 'Bank', type: 'TRANSFER', icon: 'fa-building-columns', hidden: false, enabled: true, order: 0, autoAdminEnabled: true },
+  ewallet: { id: 'ewallet', label: 'DANA', sub: 'E-Wallet', type: 'TRANSFER', icon: 'fa-wallet', hidden: false, enabled: true, order: 1, autoAdminEnabled: true },
+  PPOB: { id: 'PPOB', label: 'Order Kuota', sub: 'PPOB', type: 'PPOB', icon: 'fa-bolt', hidden: false, enabled: true, order: 2, autoAdminEnabled: false },
+  BANK_2: { id: 'BANK_2', label: 'Flip', sub: 'Transfer', type: 'TRANSFER', icon: 'fa-arrow-right-arrow-left', hidden: false, enabled: true, order: 3, autoAdminEnabled: true },
+  PPOB_2: { id: 'PPOB_2', label: 'Sinergi Pulsa', sub: 'PPOB', type: 'PPOB', icon: 'fa-tower-cell', hidden: true, enabled: true, order: 4, autoAdminEnabled: false },
+  APP_6: { id: 'APP_6', label: 'Aplikasi 6', sub: 'Dompet', type: 'TRANSFER', icon: 'fa-wallet', hidden: true, enabled: false, order: 5, autoAdminEnabled: true },
+  APP_7: { id: 'APP_7', label: 'Aplikasi 7', sub: 'Dompet', type: 'TRANSFER', icon: 'fa-building-columns', hidden: true, enabled: false, order: 6, autoAdminEnabled: true },
+  APP_8: { id: 'APP_8', label: 'Aplikasi 8', sub: 'Dompet', type: 'TRANSFER', icon: 'fa-mobile-screen', hidden: true, enabled: false, order: 7, autoAdminEnabled: true },
+  APP_9: { id: 'APP_9', label: 'Aplikasi 9', sub: 'Dompet', type: 'TRANSFER', icon: 'fa-coins', hidden: true, enabled: false, order: 8, autoAdminEnabled: true },
+  APP_10: { id: 'APP_10', label: 'Aplikasi 10', sub: 'Dompet', type: 'PPOB', icon: 'fa-bolt', hidden: true, enabled: false, order: 9, autoAdminEnabled: false }
+};
+
+export const getConfiguredTransferChannels = (
+  customLabels?: Record<string, any>
+): ConfiguredTransferChannel[] => {
+  const labels = customLabels || getStoredCustomLabels();
+  const savedSlots = (labels && typeof labels._WALLET_SLOTS_ === 'object' && labels._WALLET_SLOTS_)
+    ? (labels._WALLET_SLOTS_ as Record<string, Partial<WalletSlotConfig>>)
+    : {};
+
+  const legacyLabelLookup = (id: TransferSystemId, fallback: string): string => {
+    if (id === 'BANK') return String(labels.BANK || labels['Transfer Bank'] || fallback);
+    if (id === 'ewallet') return String(labels.ewallet || labels.DANA || fallback);
+    if (id === 'PPOB') return String(labels.PPOB || labels['ORDER KUOTA'] || fallback);
+    if (id === 'BANK_2') return String(labels.BANK_2 || labels.FLIP || fallback);
+    if (id === 'PPOB_2') return String(labels.PPOB_2 || labels['SINERGI PULSA'] || fallback);
+    return String(labels[id] || fallback);
+  };
+
+  const legacyHideLookup = (id: TransferSystemId, defHidden: boolean): boolean => {
+    if (id === 'BANK') return labels.HIDE_BANK !== undefined ? !!labels.HIDE_BANK : defHidden;
+    if (id === 'ewallet') return (labels.HIDE_ewallet ?? labels.HIDE_DANA) !== undefined ? !!(labels.HIDE_ewallet ?? labels.HIDE_DANA) : defHidden;
+    if (id === 'PPOB') return (labels.HIDE_PPOB ?? labels['HIDE_ORDER KUOTA']) !== undefined ? !!(labels.HIDE_PPOB ?? labels['HIDE_ORDER KUOTA']) : defHidden;
+    if (id === 'BANK_2') return (labels.HIDE_BANK_2 ?? labels.HIDE_FLIP) !== undefined ? !!(labels.HIDE_BANK_2 ?? labels.HIDE_FLIP) : defHidden;
+    if (id === 'PPOB_2') return (labels.HIDE_PPOB_2 ?? labels['HIDE_SINERGI PULSA']) !== undefined ? !!(labels.HIDE_PPOB_2 ?? labels['HIDE_SINERGI PULSA']) : defHidden;
+    return labels['HIDE_' + id] !== undefined ? !!labels['HIDE_' + id] : defHidden;
+  };
+
+  return ALL_TRANSFER_CHANNEL_IDS.map((id, idx) => {
+    const def = DEFAULT_WALLET_SLOTS[id];
+    const saved = savedSlots[id] || {};
+    const isExtraSlot = EXTRA_WALLET_IDS.includes(id);
+    const enabled = saved.enabled !== undefined ? !!saved.enabled : def.enabled;
+    const type: WalletAppType = saved.type === 'PPOB' || saved.type === 'TRANSFER' ? saved.type : def.type;
+    const rawLabel = (saved.label || legacyLabelLookup(id, def.label)).trim() || def.label;
+    const hidden = !enabled
+      ? true
+      : saved.hidden !== undefined
+        ? !!saved.hidden
+        : legacyHideLookup(id, def.hidden);
+    const autoAdminEnabled = saved.autoAdminEnabled !== undefined
+      ? !!saved.autoAdminEnabled
+      : def.autoAdminEnabled;
+    const order = typeof saved.order === 'number' && !isNaN(saved.order) ? saved.order : idx;
+    const icon = saved.icon || def.icon;
+    const sub = saved.sub || (type === 'PPOB' ? 'PPOB' : (def.sub || 'Transfer'));
+
+    return {
+      id,
+      label: rawLabel,
+      sub,
+      type,
+      icon,
+      hidden,
+      enabled,
+      order,
+      autoAdminEnabled,
+      isExtraSlot
+    };
+  }).sort((a, b) => a.order - b.order);
+};
+
+export const getVisibleTransferChannels = (
+  customLabels?: Record<string, any>
+): ConfiguredTransferChannel[] => {
+  return getConfiguredTransferChannels(customLabels).filter(ch => ch.enabled && !ch.hidden);
+};
+
+export const isChannelPpob = (
+  channelId: TransferSystemId | string | undefined | null,
+  customLabels?: Record<string, any>
+): boolean => {
+  if (!channelId) return false;
+  const ch = getConfiguredTransferChannels(customLabels).find(c => c.id === channelId);
+  if (ch) return ch.type === 'PPOB';
+  return channelId === 'PPOB' || channelId === 'PPOB_2';
+};
+
+export const isChannelAutoAdminEnabled = (
+  channelId: TransferSystemId | string | undefined | null,
+  customLabels?: Record<string, any>
+): boolean => {
+  if (!channelId) return false;
+  if (channelId === 'TARIK') return true;
+  const ch = getConfiguredTransferChannels(customLabels).find(c => c.id === channelId);
+  return ch ? ch.autoAdminEnabled : false;
+};
+
+export const resolveAdminRulesForChannel = (
+  adminRules: Record<string, AdminRuleItem[]> | undefined | null,
+  channelId: TransferSystemId | 'TARIK' | string | undefined | null,
+  customLabels?: Record<string, any>
+): AdminRuleItem[] => {
+  if (!adminRules || !channelId) return [];
+  if (channelId === 'TARIK' || channelId === 'Tarik Tunai') {
+    const tarikRules = adminRules['TARIK'] || adminRules['Tarik Tunai'] || [];
+    return Array.isArray(tarikRules) ? tarikRules : [];
+  }
+  const ch = getConfiguredTransferChannels(customLabels).find(c => c.id === channelId);
+  if (ch && !ch.autoAdminEnabled) return [];
+
+  const legacyAliases: Record<string, string[]> = {
+    BANK: ['Transfer Bank', 'Bank UOB'],
+    ewallet: ['DANA', 'Dana'],
+    BANK_2: ['FLIP', 'Flip'],
+    PPOB: ['Order Kuota'],
+    PPOB_2: ['Sinergi Pulsa']
+  };
+
+  const candidates = [
+    String(channelId),
+    ...(ch ? [ch.label] : []),
+    ...(legacyAliases[String(channelId)] || [])
+  ];
+
+  for (const key of candidates) {
+    const list = adminRules[key];
+    if (Array.isArray(list) && list.length > 0) {
+      return list;
+    }
+  }
+
+  // Fallback ke Aturan Standar (jika tidak dimatikan khusus untuk channel ini)
+  const disableStandardFlag = (adminRules as any)[`__DISABLE_STANDARD_${channelId}`];
+  if (!disableStandardFlag) {
+    const std = adminRules[STANDARD_ADMIN_KEY];
+    if (Array.isArray(std) && std.length > 0) return std;
+  }
+  return [];
+};
 
 export const DEFAULT_CUSTOM_BUTTON_LABELS: Record<string, string | boolean> = {
   DIGITAL: 'Transfer',
   TARIK: 'Tarik Tunai',
   AKSESORIS: 'Aksesoris',
-  VOUCHER: 'Voucher',
+  VOUCHER: 'Paket Data',
 
   // 5 System IDs Utama
   BANK: 'Bank UOB',
@@ -249,6 +651,8 @@ export const getChannelDisplayLabel = (
   customLabels?: Record<string, any>
 ): string => {
   const labels = customLabels || getStoredCustomLabels();
+  const slotLabel = labels?._WALLET_SLOTS_?.[channelId]?.label;
+  if (slotLabel && String(slotLabel).trim()) return String(slotLabel).trim();
   switch (channelId) {
     case 'BANK':
       return (labels.BANK || labels['Transfer Bank'] || 'Bank UOB') as string;
@@ -261,7 +665,7 @@ export const getChannelDisplayLabel = (
     case 'PPOB_2':
       return (labels.PPOB_2 || labels['SINERGI PULSA'] || 'Sinergi Pulsa') as string;
     default:
-      return channelId;
+      return String(labels[channelId] || DEFAULT_WALLET_SLOTS[channelId]?.label || channelId);
   }
 };
 
@@ -273,6 +677,11 @@ export const isChannelHidden = (
   customLabels?: Record<string, any>
 ): boolean => {
   const labels = customLabels || getStoredCustomLabels();
+  const slot = labels?._WALLET_SLOTS_?.[channelId];
+  if (slot) {
+    if (slot.enabled === false) return true;
+    if (slot.hidden !== undefined) return !!slot.hidden;
+  }
   switch (channelId) {
     case 'BANK':
       return !!labels.HIDE_BANK;
@@ -285,7 +694,7 @@ export const isChannelHidden = (
     case 'PPOB_2':
       return !!(labels.HIDE_PPOB_2 ?? labels['HIDE_SINERGI PULSA']);
     default:
-      return false;
+      return slot ? !!slot.hidden : (EXTRA_WALLET_IDS.includes(channelId) ? !labels['SHOW_' + channelId] : !!labels['HIDE_' + channelId]);
   }
 };
 
@@ -317,8 +726,8 @@ export const getTransactionSystemId = (
     lowerKatGuard === 'isi modal tunai'
   ) return 'OTHER';
 
-  // 1. Cek marker eksplisit di keterangan: [SYS:ewallet], [SYS:BANK], dll
-  const sysMatch = ket.match(/\[SYS:(BANK|ewallet|PPOB|BANK_2|PPOB_2|TARIK|AKSESORIS|VOUCHER)\]/i);
+  // 1. Cek marker eksplisit di keterangan: [SYS:ewallet], [SYS:BANK], [SYS:APP_6], dll
+  const sysMatch = ket.match(/\[SYS:(BANK|ewallet|PPOB|BANK_2|PPOB_2|APP_6|APP_7|APP_8|APP_9|APP_10|TARIK|AKSESORIS|VOUCHER)\]/i);
   if (sysMatch && sysMatch[1]) {
     const val = sysMatch[1].toUpperCase();
     if (val === 'BANK') return 'BANK';
@@ -326,32 +735,43 @@ export const getTransactionSystemId = (
     if (val === 'PPOB') return 'PPOB';
     if (val === 'BANK_2') return 'BANK_2';
     if (val === 'PPOB_2') return 'PPOB_2';
+    if (val === 'APP_6') return 'APP_6';
+    if (val === 'APP_7') return 'APP_7';
+    if (val === 'APP_8') return 'APP_8';
+    if (val === 'APP_9') return 'APP_9';
+    if (val === 'APP_10') return 'APP_10';
     if (val === 'TARIK') return 'TARIK';
     if (val === 'AKSESORIS') return 'AKSESORIS';
     if (val === 'VOUCHER') return 'VOUCHER';
   }
 
   // 2. Cek apakah kategori cocok dengan System ID langsung
-  if (kat === 'BANK') return 'BANK';
-  if (kat === 'ewallet') return 'ewallet';
-  if (kat === 'PPOB') return 'PPOB';
-  if (kat === 'BANK_2') return 'BANK_2';
-  if (kat === 'PPOB_2') return 'PPOB_2';
+  for (const chId of ALL_TRANSFER_CHANNEL_IDS) {
+    if (kat.toUpperCase() === chId.toUpperCase()) return chId;
+  }
 
-  // 3. Cek apakah kategori cocok dengan nama tampilan aktif di toko
+  // 3. Cek apakah kategori cocok dengan nama tampilan aktif di toko (slot 1 s/d 10)
   const labels = customLabels || getStoredCustomLabels();
+  const lowerKat = kat.toLowerCase();
+  const configured = getConfiguredTransferChannels(labels);
+  for (const ch of configured) {
+    if (lowerKat === ch.label.toLowerCase()) return ch.id;
+  }
+
   const ewalletLabel = (labels.ewallet || labels.DANA || 'DANA').toString().toLowerCase();
   const bankLabel = (labels.BANK || 'Bank UOB').toString().toLowerCase();
   const ppobLabel = (labels.PPOB || labels['ORDER KUOTA'] || 'Order Kuota').toString().toLowerCase();
   const bank2Label = (labels.BANK_2 || labels.FLIP || 'Flip').toString().toLowerCase();
   const ppob2Label = (labels.PPOB_2 || labels['SINERGI PULSA'] || 'Sinergi Pulsa').toString().toLowerCase();
 
-  const lowerKat = kat.toLowerCase();
   if (lowerKat === ewalletLabel) return 'ewallet';
   if (lowerKat === bankLabel) return 'BANK';
   if (lowerKat === ppobLabel) return 'PPOB';
   if (lowerKat === bank2Label) return 'BANK_2';
   if (lowerKat === ppob2Label) return 'PPOB_2';
+  if (lowerKat === (labels.TARIK || 'Tarik Tunai').toString().toLowerCase()) return 'TARIK';
+  if (lowerKat === (labels.AKSESORIS || 'Aksesoris').toString().toLowerCase()) return 'AKSESORIS';
+  if (lowerKat === (labels.VOUCHER || 'Voucher').toString().toLowerCase()) return 'VOUCHER';
 
   // 4. Cek riwayat lama (backward compatibility data lama di database)
   if (lowerKat.includes('dana') || lowerKat === 'gopay' || lowerKat === 'ovo' || lowerKat === 'shopeepay') return 'ewallet';
@@ -376,18 +796,18 @@ export const isDigitalTransferTx = (
   customLabels?: Record<string, any>
 ): boolean => {
   const sysId = getTransactionSystemId(tx, customLabels);
-  return ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].includes(sysId);
+  return ALL_TRANSFER_CHANNEL_IDS.includes(sysId as TransferSystemId);
 };
 
 /**
- * Menentukan apakah transaksi adalah PPOB (Order Kuota / Sinergi)
+ * Menentukan apakah transaksi adalah PPOB (Order Kuota / Sinergi / Slot PPOB)
  */
 export const isPpobTx = (
   tx: { kategori?: string; keterangan?: string } | undefined | null,
   customLabels?: Record<string, any>
 ): boolean => {
   const sysId = getTransactionSystemId(tx, customLabels);
-  return sysId === 'PPOB' || sysId === 'PPOB_2';
+  return isChannelPpob(sysId, customLabels);
 };
 
 /**
@@ -399,11 +819,9 @@ export const getTransactionDisplayTitle = (
 ): string => {
   if (!tx) return '-';
   const sysId = getTransactionSystemId(tx, customLabels);
-  if (sysId === 'BANK') return getChannelDisplayLabel('BANK', customLabels);
-  if (sysId === 'ewallet') return getChannelDisplayLabel('ewallet', customLabels);
-  if (sysId === 'PPOB') return getChannelDisplayLabel('PPOB', customLabels);
-  if (sysId === 'BANK_2') return getChannelDisplayLabel('BANK_2', customLabels);
-  if (sysId === 'PPOB_2') return getChannelDisplayLabel('PPOB_2', customLabels);
+  if (ALL_TRANSFER_CHANNEL_IDS.includes(sysId as TransferSystemId)) {
+    return getChannelDisplayLabel(sysId as TransferSystemId, customLabels);
+  }
   if (sysId === 'TARIK') return 'Tarik Tunai';
   if (sysId === 'AKSESORIS') return 'Aksesoris';
   if (sysId === 'VOUCHER') return 'Voucher';
@@ -435,19 +853,21 @@ export const resolveSystemId = (
   const lower = categoryLabel.toLowerCase().trim();
 
   // Cek exact match dengan System ID
-  const systemIds: AppSystemId[] = ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2', 'TARIK', 'AKSESORIS', 'VOUCHER'];
+  const systemIds: AppSystemId[] = [...ALL_TRANSFER_CHANNEL_IDS, 'TARIK', 'AKSESORIS', 'VOUCHER'];
   for (const sid of systemIds) {
     if (lower === sid.toLowerCase()) return sid;
   }
 
-  // Cek match dengan display label masing-masing channel
-  const channels: Array<{ id: TransferSystemId }> = [
-    { id: 'BANK' }, { id: 'ewallet' }, { id: 'PPOB' }, { id: 'BANK_2' }, { id: 'PPOB_2' }
-  ];
-  for (const ch of channels) {
-    const displayLabel = getChannelDisplayLabel(ch.id, labels).toLowerCase();
-    if (lower === displayLabel) return ch.id;
+  // Cek match dengan display label masing-masing channel (slot 1 s/d 10)
+  for (const id of ALL_TRANSFER_CHANNEL_IDS) {
+    const displayLabel = getChannelDisplayLabel(id, labels).toLowerCase();
+    if (lower === displayLabel) return id;
   }
+
+  // Cek match dengan nama Mode Layanan Utama aktif
+  if (lower === String(labels.TARIK || 'Tarik Tunai').toLowerCase()) return 'TARIK';
+  if (lower === String(labels.AKSESORIS || 'Aksesoris').toLowerCase()) return 'AKSESORIS';
+  if (lower === String(labels.VOUCHER || 'Voucher').toLowerCase() || lower === 'paket data') return 'VOUCHER';
 
   // Fallback label bawaan lama
   if (['transfer bank', 'bank', 'bni', 'bca', 'bri', 'mandiri'].includes(lower)) return 'BANK';
@@ -509,6 +929,8 @@ export const parseTransactionDetails = (
     .replace(/\[\s*ambil_owner\s*\]/gi, '')
     .replace(/\[\s*saldo_awal\s*\]/gi, '')
     .replace(/\[\s*sys:[^\]]+\]/gi, '')
+    .replace(/\[\s*masuk_app:[^\]]+\]/gi, '')
+    .replace(/\[\s*tarik_id:[^\]]+\]/gi, '')
     .replace(/\[\s*split:[^\]]+\]/gi, '')
     .trim();
 
@@ -523,30 +945,57 @@ export const parseTransactionDetails = (
 
   // 1. KASUS TARIK TUNAI (2 Tingkat: Kategori & Layanan/Metode)
   if (sysId === 'TARIK' || /tarik\s*tunai/i.test(tx.kategori || '') || /tarik\s*tunai/i.test(line1)) {
+    const customTarikTitle = String(labels.TARIK || 'Tarik Tunai').trim();
+    const escTarik = customTarikTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let rawSub = line1
       .replace(/tarik[_\s]*tunai/gi, '')
+      .replace(new RegExp(`^${escTarik}\\s*`, 'i'), '')
       .replace(/^\|\s*/, '')
       .trim();
     rawSub = sanitize(rawSub);
 
     let metode = 'QRIS';
     let extraNote = '';
+    const masukAppMatch = rawKet.match(/\[\s*masuk_app:([A-Z0-9_]+)\s*\]/i);
+    const matchedMasukAppId = masukAppMatch ? resolveWalletEndpoint(masukAppMatch[1], labels) : null;
+    const isMatchedWalletApp = Boolean(
+      matchedMasukAppId && ALL_TRANSFER_CHANNEL_IDS.includes(matchedMasukAppId as TransferSystemId)
+    );
+    const tarikIdMatch = rawKet.match(/\[\s*tarik_id:(TARIK_[A-Z0-9_]+)\s*\]/i);
+    const matchedTarikSlot = tarikIdMatch
+      ? getConfiguredTarikSources(labels).find(s => s.id === tarikIdMatch[1].toUpperCase())
+      : undefined;
     const upperSub = rawSub.toUpperCase();
 
-    if (upperSub.startsWith('QRIS')) {
-      metode = 'QRIS';
+    if (isMatchedWalletApp) {
+      const appDisplay = getChannelDisplayLabel(matchedMasukAppId as TransferSystemId, labels);
+      metode = appDisplay;
+      if (upperSub.startsWith(appDisplay.toUpperCase())) {
+        extraNote = sanitize(rawSub.substring(appDisplay.length));
+      } else {
+        extraNote = rawSub && rawSub.toUpperCase() !== appDisplay.toUpperCase() ? rawSub : '';
+      }
+    } else if (matchedTarikSlot) {
+      metode = matchedTarikSlot.label;
+      if (upperSub.startsWith(matchedTarikSlot.label.toUpperCase())) {
+        extraNote = sanitize(rawSub.substring(matchedTarikSlot.label.length));
+      } else {
+        extraNote = sanitize(rawSub.replace(/^(EDC\s*\/\s*ATM|ATM\s*\/\s*EDC|EDC|ATM|QRIS|BANK|TRANSFER|DANA|GOPAY)/gi, ''));
+      }
+    } else if (upperSub.startsWith('QRIS')) {
+      metode = getConfiguredTarikSources(labels).find(s => s.id === 'TARIK_QRIS')?.label || 'QRIS';
       extraNote = sanitize(rawSub.substring(4));
     } else if (upperSub.includes('EDC') || upperSub.includes('ATM')) {
-      metode = 'EDC / ATM';
+      metode = getConfiguredTarikSources(labels).find(s => s.id === 'TARIK_EDC')?.label || 'EDC / ATM';
       extraNote = sanitize(rawSub.replace(/^(EDC\s*\/\s*ATM|ATM\s*\/\s*EDC|EDC|ATM)/gi, ''));
     } else if (upperSub.startsWith('DANA')) {
-      metode = 'DANA';
+      metode = getConfiguredTarikSources(labels).find(s => s.id === 'TARIK_DANA')?.label || 'DANA';
       extraNote = sanitize(rawSub.substring(4));
     } else if (upperSub.startsWith('GOPAY')) {
-      metode = 'GoPay';
+      metode = getConfiguredTarikSources(labels).find(s => s.id === 'TARIK_GOPAY')?.label || 'GoPay';
       extraNote = sanitize(rawSub.substring(5));
     } else if (upperSub.startsWith('BANK') || upperSub.startsWith('TRANSFER')) {
-      metode = 'Bank';
+      metode = getConfiguredTarikSources(labels).find(s => s.id === 'TARIK_BANK')?.label || 'Bank';
       extraNote = sanitize(rawSub.replace(/^(BANK|TRANSFER)/gi, ''));
     } else if (rawSub) {
       metode = rawSub;
@@ -592,7 +1041,7 @@ export const parseTransactionDetails = (
   // 3. KASUS TRANSFER / DIGITAL (3 Tingkat: Kategori, Sumber Aplikasi, Layanan/Produk)
   // Dapatkan Nama Sumber Aplikasi
   let sumberNama = '';
-  if (['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].includes(sysId)) {
+  if (ALL_TRANSFER_CHANNEL_IDS.includes(sysId as TransferSystemId)) {
     sumberNama = getChannelDisplayLabel(sysId as TransferSystemId, labels);
   } else {
     if (/order\s*kuota/i.test(line1) || /order\s*kuota/i.test(tx.kategori || '')) sumberNama = getChannelDisplayLabel('PPOB', labels);
@@ -702,8 +1151,8 @@ export const getTransactionFinancials = (
   const upperKet = ket.toUpperCase();
 
   const sysId = getTransactionSystemId(tx, customLabels);
-  const isDigital = ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].includes(sysId);
-  const isPpob = sysId === 'PPOB' || sysId === 'PPOB_2';
+  const isDigital = ALL_TRANSFER_CHANNEL_IDS.includes(sysId as TransferSystemId);
+  const isPpob = isChannelPpob(sysId, customLabels);
 
   const lowerKat = (tx.kategori || '').toLowerCase();
   const isNonDigitalGuard =
@@ -877,12 +1326,24 @@ export const resolveWalletEndpoint = (
   if (upper === 'PPOB') return 'PPOB';
   if (upper === 'BANK_2') return 'BANK_2';
   if (upper === 'PPOB_2') return 'PPOB_2';
+  if (upper === 'APP_6') return 'APP_6';
+  if (upper === 'APP_7') return 'APP_7';
+  if (upper === 'APP_8') return 'APP_8';
+  if (upper === 'APP_9') return 'APP_9';
+  if (upper === 'APP_10') return 'APP_10';
   if (upper === 'UMUM') return 'UMUM';
   if (upper === 'LACI' || upper === 'LACI KASIR' || upper === 'TUNAI LACI') return 'LACI';
   if (upper === 'OWNER_NON_TUNAI' || upper === 'DOMPET OWNER') return 'OWNER_NON_TUNAI';
 
   const labels = customLabels || getStoredCustomLabels();
+  const extraLabelEntries: { id: TransferSystemId; words: string[] }[] = EXTRA_WALLET_IDS
+    .filter(id => !isChannelHidden(id, labels))
+    .map(id => ({
+      id,
+      words: [getChannelDisplayLabel(id, labels).toLowerCase(), id.toLowerCase()]
+    }));
   const labelMap: { id: TransferSystemId; words: string[] }[] = [
+    ...extraLabelEntries,
     {
       id: 'BANK',
       words: [
@@ -970,6 +1431,28 @@ export const resolveWalletEndpoint = (
   return 'UMUM';
 };
 
+/** Regex tag channel resmi untuk seluruh 10 slot dompet aplikasi + UMUM */
+export const WALLET_CH_TAG_REGEX = /\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|APP_6|APP_7|APP_8|APP_9|APP_10|UMUM)\s*\]/i;
+
+/**
+ * Mengekstrak channel dompet dari teks keterangan transaksi Closing / Operan Saldo.
+ * Prioritas 1: Tag eksplisit [CH:<SYSTEM_ID>] (mendukung BANK..APP_10 & UMUM).
+ * Prioritas 2: Fallback ke pencocokan label tampilan / alias lewat resolveWalletEndpoint.
+ */
+export const resolveClosingChannelEndpoint = (
+  rawKeterangan: string | undefined | null,
+  customLabels?: Record<string, any>
+): WalletEndpointId => {
+  const ket = (rawKeterangan || '').trim();
+  if (!ket) return 'UMUM';
+  const chMatch = ket.match(WALLET_CH_TAG_REGEX);
+  if (chMatch && chMatch[1]) {
+    return resolveWalletEndpoint(chMatch[1], customLabels);
+  }
+  const cleanKet = ket.replace(/\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return resolveWalletEndpoint(cleanKet, customLabels);
+};
+
 /**
  * Mesin Hitung Multi-Dompet Harian (Single Source of Truth untuk Kelola Aset Per-Aplikasi).
  * Menghitung saldo real-time:
@@ -1018,13 +1501,17 @@ export const calculateWalletBalances = (
     mutations: []
   });
 
-  const channels: Record<TransferSystemId, WalletChannelBalance> = {
-    BANK: createChannel('BANK', getChannelDisplayLabel('BANK', labels), 'fa-building-columns', isChannelHidden('BANK', labels)),
-    ewallet: createChannel('ewallet', getChannelDisplayLabel('ewallet', labels), 'fa-wallet', isChannelHidden('ewallet', labels)),
-    BANK_2: createChannel('BANK_2', getChannelDisplayLabel('BANK_2', labels), 'fa-arrow-right-arrow-left', isChannelHidden('BANK_2', labels)),
-    PPOB: createChannel('PPOB', getChannelDisplayLabel('PPOB', labels), 'fa-bolt', isChannelHidden('PPOB', labels)),
-    PPOB_2: createChannel('PPOB_2', getChannelDisplayLabel('PPOB_2', labels), 'fa-tower-cell', isChannelHidden('PPOB_2', labels))
-  };
+  const configuredList = getConfiguredTransferChannels(labels);
+  const channels = {} as Record<TransferSystemId, WalletChannelBalance>;
+  ALL_TRANSFER_CHANNEL_IDS.forEach(id => {
+    const cfg = configuredList.find(c => c.id === id);
+    channels[id] = createChannel(
+      id,
+      cfg ? cfg.label : getChannelDisplayLabel(id, labels),
+      cfg ? cfg.icon : 'fa-wallet',
+      cfg ? (!cfg.enabled || cfg.hidden) : isChannelHidden(id, labels)
+    );
+  });
 
   const umum = createChannel('UMUM', 'Saldo Umum', 'fa-piggy-bank', false);
 
@@ -1096,7 +1583,7 @@ export const calculateWalletBalances = (
 
     // 1. Tambah Saldo Bank / Operan Shift
     if (lowerKat === 'isi saldo bank') {
-      const chMatch = ket.match(/\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|UMUM)\s*\]/i);
+      const chMatch = ket.match(WALLET_CH_TAG_REGEX);
       const targetId: WalletChannelKey = chMatch
         ? (resolveWalletEndpoint(chMatch[1], labels) as WalletChannelKey)
         : (resolveWalletEndpoint(ket, labels) as WalletChannelKey);
@@ -1233,8 +1720,14 @@ export const calculateWalletBalances = (
     const isDigital = isDigitalTransferTx(tx, labels);
     const isTarik = kat === 'Tarik Tunai' || sysId === 'TARIK';
 
+    const masukAppMatch = ket.match(/\[\s*MASUK_APP:([A-Z0-9_]+)\s*\]/i);
+    const resolvedMasukApp = masukAppMatch ? resolveWalletEndpoint(masukAppMatch[1], labels) : null;
+    const tarikMasukAppId = (resolvedMasukApp && resolvedMasukApp !== 'LACI' && resolvedMasukApp !== 'OWNER_NON_TUNAI')
+      ? (resolvedMasukApp as WalletChannelKey)
+      : null;
+
     if (isDigital) {
-      const chKey: WalletChannelKey = (['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].includes(sysId))
+      const chKey: WalletChannelKey = ALL_TRANSFER_CHANNEL_IDS.includes(sysId as TransferSystemId)
         ? (sysId as TransferSystemId)
         : 'UMUM';
       const wallet = getTargetWallet(chKey);
@@ -1263,20 +1756,39 @@ export const calculateWalletBalances = (
       if (!isKhusus && !isNonTunai) {
         const cashKeluar = getTarikCashKeluar(tx, labels);
         laciKasir.tarikTunaiKeluar += cashKeluar;
-        // Jika TARIK + [ADMIN_DALAM], nominal (505.000) = pokok cash keluar (500.000) + admin dalam (5.000)
-        // sehingga Dompet Owner menerima pokok 500.000 + adminDalamMasuk 5.000 = 505.000, dan Laci keluar 500.000
-        dompetOwner.tarikTunaiMasuk += cashKeluar;
         const parsed = parseTransactionDetails(tx, labels);
-        dompetOwner.mutations.push({
-          id: txId,
-          timestamp: txTime,
-          type: 'TARIK_TUNAI',
-          label: `Tarik Tunai (${parsed.layananProduk || 'Transfer'})`,
-          amount: cashKeluar,
-          kasirId: tx.kasir_id,
-          rawKategori: kat,
-          rawKeterangan: ket
-        });
+        if (tarikMasukAppId) {
+          // Tarik Tunai diarahkan ke Dompet Aplikasi:
+          // - Admin Luar: pokok masuk ke Dompet Aplikasi, admin masuk Laci Kasir
+          // - Admin Dalam: total penuh (pokok + admin) masuk ke Dompet Aplikasi sesuai mutasi riil rekening aplikasi
+          const appMasukNominal = isAdminDalam ? (cashKeluar + fin.adminBersih) : cashKeluar;
+          const targetWallet = getTargetWallet(tarikMasukAppId);
+          targetWallet.pindahMasuk += appMasukNominal;
+          targetWallet.mutations.push({
+            id: txId,
+            timestamp: txTime,
+            type: 'TARIK_TUNAI',
+            label: `Masuk Tarik Tunai (${parsed.layananProduk || 'Transfer'})`,
+            amount: appMasukNominal,
+            kasirId: tx.kasir_id,
+            rawKategori: kat,
+            rawKeterangan: ket
+          });
+        } else {
+          // Jika TARIK + [ADMIN_DALAM], nominal (505.000) = pokok cash keluar (500.000) + admin dalam (5.000)
+          // sehingga Dompet Owner menerima pokok 500.000 + adminDalamMasuk 5.000 = 505.000, dan Laci keluar 500.000
+          dompetOwner.tarikTunaiMasuk += cashKeluar;
+          dompetOwner.mutations.push({
+            id: txId,
+            timestamp: txTime,
+            type: 'TARIK_TUNAI',
+            label: `Tarik Tunai (${parsed.layananProduk || 'Transfer'})`,
+            amount: cashKeluar,
+            kasirId: tx.kasir_id,
+            rawKategori: kat,
+            rawKeterangan: ket
+          });
+        }
       }
     }
 
@@ -1296,18 +1808,20 @@ export const calculateWalletBalances = (
           rawKeterangan: ket
         });
       } else if (isAdminDalam) {
-        dompetOwner.adminDalamMasuk += fin.adminBersih;
-        if (fin.adminBersih > 0) {
-          dompetOwner.mutations.push({
-            id: txId,
-            timestamp: txTime,
-            type: 'ADMIN_DALAM_MASUK',
-            label: `${kat} (Admin Dalam)`,
-            amount: fin.adminBersih,
-            kasirId: tx.kasir_id,
-            rawKategori: kat,
-            rawKeterangan: ket
-          });
+        if (!(isTarik && tarikMasukAppId)) {
+          dompetOwner.adminDalamMasuk += fin.adminBersih;
+          if (fin.adminBersih > 0) {
+            dompetOwner.mutations.push({
+              id: txId,
+              timestamp: txTime,
+              type: 'ADMIN_DALAM_MASUK',
+              label: `${kat} (Admin Dalam)`,
+              amount: fin.adminBersih,
+              kasirId: tx.kasir_id,
+              rawKategori: kat,
+              rawKeterangan: ket
+            });
+          }
         }
       } else {
         laciKasir.adminTunai += fin.adminBersih;
@@ -1317,7 +1831,7 @@ export const calculateWalletBalances = (
 
   // Finalisasi saldo akhir setiap dompet
   let totalAsetBank = 0;
-  (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[]).forEach(id => {
+  ALL_TRANSFER_CHANNEL_IDS.forEach(id => {
     const c = channels[id];
     c.saldoAkhir = c.saldoAwalMasuk + c.pindahMasuk - c.pindahKeluar - c.biayaAdminPindah - c.transaksiKeluar;
     totalAsetBank += c.saldoAkhir;
@@ -1362,6 +1876,8 @@ export const sumWalletCashAndBankDeltas = (
   transactions: Array<{
     kategori?: string;
     nominal?: number;
+    adminFee?: number;
+    admin_fee?: number;
     keterangan?: string;
   }> = [],
   customLabels?: Record<string, any>
@@ -1399,6 +1915,23 @@ export const sumWalletCashAndBankDeltas = (
       } else {
         if (dstIsApp) bankDelta -= adminPindah;
         else bankDelta -= (nominal + adminPindah);
+      }
+      continue;
+    }
+
+    const isKhusus = upperKet.includes('[KHUSUS]');
+    const isNonTunai = upperKet.includes('[NON_TUNAI]');
+    if (!isKhusus && !isNonTunai && /\[\s*MASUK_APP:/i.test(ket)) {
+      const sysId = getTransactionSystemId(tx, customLabels);
+      if (kat === 'tarik tunai' || sysId === 'TARIK') {
+        const masukAppMatch = ket.match(/\[\s*MASUK_APP:([A-Z0-9_]+)\s*\]/i);
+        const dstId = masukAppMatch ? resolveWalletEndpoint(masukAppMatch[1], customLabels) : null;
+        if (dstId && dstId !== 'LACI' && dstId !== 'OWNER_NON_TUNAI') {
+          const cashKeluar = getTarikCashKeluar(tx, customLabels);
+          const isAdminDalam = upperKet.includes('[ADMIN_DALAM]');
+          const fin = getTransactionFinancials(tx, customLabels);
+          bankDelta += isAdminDalam ? (cashKeluar + fin.adminBersih) : cashKeluar;
+        }
       }
     }
   }

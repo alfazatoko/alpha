@@ -8,6 +8,7 @@ import {
   isWalletModeEnabled,
   calculateWalletBalances,
   getStoredCustomLabels,
+  getVisibleTransferChannels,
   type TransferSystemId,
   type WalletEndpointId,
   type WalletChannelKey
@@ -725,11 +726,11 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   );
 
   const activeChannelIds = useMemo<TransferSystemId[]>(() => {
-    const visible = (['BANK', 'ewallet', 'BANK_2', 'PPOB', 'PPOB_2'] as TransferSystemId[]).filter(
-      id => !walletBalances.channels[id].hidden
-    );
+    const visible = getVisibleTransferChannels(customLabels)
+      .map(c => c.id)
+      .filter(id => !walletBalances.channels[id]?.hidden);
     return visible.length > 0 ? visible : ['BANK'];
-  }, [walletBalances]);
+  }, [walletBalances, customLabels]);
 
   const [selectedInspectWallet, setSelectedInspectWallet] = useState<WalletChannelKey | 'LACI' | 'OWNER_NON_TUNAI'>('BANK');
   const [showInspectDrawer, setShowInspectDrawer] = useState<boolean>(true);
@@ -808,6 +809,36 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
       badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
       ring: 'ring-2 ring-emerald-500 border-emerald-400',
       iconBg: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400'
+    },
+    APP_6: {
+      bg: 'from-purple-600 to-fuchsia-700',
+      badge: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800',
+      ring: 'ring-2 ring-purple-500 border-purple-400',
+      iconBg: 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-400'
+    },
+    APP_7: {
+      bg: 'from-indigo-600 to-blue-700',
+      badge: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800',
+      ring: 'ring-2 ring-indigo-500 border-indigo-400',
+      iconBg: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-400'
+    },
+    APP_8: {
+      bg: 'from-cyan-600 to-teal-700',
+      badge: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800',
+      ring: 'ring-2 ring-cyan-500 border-cyan-400',
+      iconBg: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/40 dark:text-cyan-400'
+    },
+    APP_9: {
+      bg: 'from-rose-600 to-pink-700',
+      badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
+      ring: 'ring-2 ring-rose-500 border-rose-400',
+      iconBg: 'bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-400'
+    },
+    APP_10: {
+      bg: 'from-teal-600 to-emerald-700',
+      badge: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800',
+      ring: 'ring-2 ring-teal-500 border-teal-400',
+      iconBg: 'bg-teal-100 text-teal-600 dark:bg-teal-900/40 dark:text-teal-400'
     },
     UMUM: {
       bg: 'from-slate-600 to-slate-700',

@@ -29,6 +29,8 @@ import {
   getStoredCustomLabels,
   getTransactionFinancials,
   resolveWalletEndpoint,
+  resolveClosingChannelEndpoint,
+  WALLET_CH_TAG_REGEX,
   getChannelDisplayLabel,
   sumWalletCashAndBankDeltas,
   matchVoucherHandoverKasir,
@@ -248,18 +250,21 @@ const App: React.FC = () => {
       }
     };
 
-    CapApp.addListener('appUrlOpen', handleAppUrlOpen);
+    const urlOpenSub = CapApp.addListener('appUrlOpen', handleAppUrlOpen);
 
-    // Refresh sesi otomatis ketika aplikasi HP kembali dibuka dari background
+    // Refresh sesi otomatis + sinkron transaksi ketika aplikasi HP kembali dibuka dari background
     const handleAppStateChange = async (state: { isActive: boolean }) => {
       if (state.isActive) {
         await ensureValidSupabaseSession();
+        window.dispatchEvent(new Event('alphaAppResume'));
       }
     };
-    CapApp.addListener('appStateChange', handleAppStateChange);
+    const appStateSub = CapApp.addListener('appStateChange', handleAppStateChange);
 
     return () => {
       subscription.unsubscribe();
+      urlOpenSub.then(h => h.remove()).catch(() => {});
+      appStateSub.then(h => h.remove()).catch(() => {});
     }
   }, [])
 
@@ -440,8 +445,13 @@ const App: React.FC = () => {
     }
 
     fetchStoreSettings()
+  }, [activeStoreId, googleSession?.user?.id])
 
-    // Realtime subscription for store_settings (sync jam absen shift & presets popup fee antar perangkat)
+  // Realtime subscription khusus sebelum login (LoginScreen); setelah login ditangani bannerChannel MainApp
+  useEffect(() => {
+    const googleUid = googleSession?.user?.id
+    if (!googleUid || activeStoreId === 'all' || isLoggedIn) return
+
     let storeSettingsChannel: any = null
     try {
       const channelName = `rt_store_settings_${activeStoreId}_${Date.now()}_${Math.random().toString(36).substring(7)}`
@@ -493,7 +503,7 @@ const App: React.FC = () => {
         } catch(e) {}
       }
     }
-  }, [activeStoreId, googleSession?.user?.id])
+  }, [activeStoreId, googleSession?.user?.id, isLoggedIn])
 
   // ── Login / Logout Handlers ──
   const handleLogin = useCallback((username: string, account: KasirAccount, alasan_telat?: string, shiftName?: string) => {
@@ -1198,7 +1208,9 @@ const MainApp: React.FC<MainAppProps> = ({
       } catch (err) {}
     }
 
-    fetchFreshBanners()
+    if (targetStoreId === 'all') {
+      fetchFreshBanners()
+    }
 
     // 3. Realtime subscription: saat Owner ganti banner atau edit pilihan fee/nama transaksi di HP lain,
     // semua HP di toko tersebut langsung ter-update otomatis tanpa perlu refresh atau login ulang
@@ -2844,72 +2856,124 @@ const MainApp: React.FC<MainAppProps> = ({
   }
 
 
-  // Fetch from Supabase
+  // Fetch from Supabase (with instant local cache, incremental realtime & resume auto-sync)
   const [fetchedDates, setFetchedDates] = useState<Set<string>>(new Set())
+  const lastTxStoreKeyRef = useRef<string | null>(null)
+  const txFetchSeqRef = useRef(0)
 
   useEffect(() => {
-    const fetchTransactions = async () => {
-      // CLEAR TRANSACTIONS SEBELUM FETCH AGAR TIDAK TERJADI STATE LEAK (SALDO TERCAMPUR)
-      setTransactions([])
-      setFetchedDates(new Set())
-      
-      const todayStr = getLocalDateString();
-      let allRawData: any[] = [];
-      let from = 0;
-      const step = 1000;
-      let hasMore = true;
+    if (!googleUid) return
 
-      while (hasMore) {
+    let isCancelled = false
+    const todayStr = getLocalDateString()
+    const storeKey = `${googleUid}_${targetStoreId}`
+    const cacheStorageKey = `alphaPro_txCache_${storeKey}_${todayStr}`
+
+    // Bersihkan state HANYA jika user benar-benar berpindah toko/akun (hindari saldo kedip Rp 0 saat refresh)
+    if (lastTxStoreKeyRef.current !== storeKey) {
+      lastTxStoreKeyRef.current = storeKey
+      setFetchedDates(new Set())
+      let hydratedFromCache = false
+      try {
+        const cachedRaw = localStorage.getItem(cacheStorageKey)
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw)
+          if (Array.isArray(parsed)) {
+            setTransactions(parsed)
+            hydratedFromCache = true
+          }
+        }
+      } catch {}
+      if (!hydratedFromCache) {
+        setTransactions([])
+      }
+    }
+
+    const mapDbRowToTx = (row: any): Transaction => ({
+      id: row.id,
+      kategori: row.kategori,
+      nominal: Number(row.nominal),
+      adminFee: Number(row.admin_fee),
+      keterangan: row.keterangan || '-',
+      timestamp: row.timestamp,
+      kasir_id: row.kasir_id,
+      store_id: row.store_id,
+      trx_seq_lifetime: row.trx_seq_lifetime != null ? Number(row.trx_seq_lifetime) : undefined,
+      trx_seq_daily: row.trx_seq_daily != null ? Number(row.trx_seq_daily) : undefined
+    })
+
+    const saveTodayCache = (txList: Transaction[]) => {
+      try {
+        const todayOnly = txList.filter(t => t.timestamp && t.timestamp.startsWith(todayStr))
+        localStorage.setItem(cacheStorageKey, JSON.stringify(todayOnly.slice(0, 1500)))
+      } catch {}
+    }
+
+    const fetchTransactions = async () => {
+      const seq = ++txFetchSeqRef.current
+      const activeTodayStr = getLocalDateString()
+      let allRawData: any[] = []
+      let from = 0
+      const step = 1000
+      let hasMore = true
+      let hadError = false
+
+      while (hasMore && !isCancelled && seq === txFetchSeqRef.current) {
         let query = supabase
           .from('transactions')
           .select('*')
           .eq('user_id', googleUid)
-          .gte('timestamp', `${todayStr}T00:00:00`)
-          .lte('timestamp', `${todayStr}T23:59:59`)
+          .gte('timestamp', `${activeTodayStr}T00:00:00`)
+          .lte('timestamp', `${activeTodayStr}T23:59:59`)
           .order('timestamp', { ascending: false })
-          .range(from, from + step - 1);
+          .range(from, from + step - 1)
 
         if (targetStoreId !== 'all') {
           query = query.eq('store_id', targetStoreId)
         }
 
-        const { data, error } = await query;
+        const { data, error } = await query
         if (error) {
-          console.error('Error fetching today transactions:', error);
-          hasMore = false;
+          console.error('Error fetching today transactions:', error)
+          hadError = true
+          hasMore = false
         } else if (data && data.length > 0) {
-          allRawData = [...allRawData, ...data];
-          from += step;
-          if (data.length < step) hasMore = false;
+          allRawData = [...allRawData, ...data]
+          from += step
+          if (data.length < step) hasMore = false
         } else {
-          hasMore = false;
+          hasMore = false
         }
-        
-        if (from >= 15000) hasMore = false;
+
+        if (from >= 15000) hasMore = false
       }
 
-      if (allRawData.length > 0) {
-        const mappedTx = allRawData.map(row => ({
-          id: row.id,
-          kategori: row.kategori,
-          nominal: Number(row.nominal),
-          adminFee: Number(row.admin_fee),
-          keterangan: row.keterangan || '-',
-          timestamp: row.timestamp,
-          kasir_id: row.kasir_id,
-          store_id: row.store_id,
-          trx_seq_lifetime: row.trx_seq_lifetime != null ? Number(row.trx_seq_lifetime) : undefined,
-          trx_seq_daily: row.trx_seq_daily != null ? Number(row.trx_seq_daily) : undefined
-        }))
-        setTransactions(mappedTx)
-      }
+      if (isCancelled || seq !== txFetchSeqRef.current || hadError) return
+
+      const mappedToday = allRawData.map(mapDbRowToTx)
+      const offlinePending = getOfflineQueue()
+        .filter((tx: any) =>
+          tx &&
+          tx.timestamp?.startsWith(activeTodayStr) &&
+          (targetStoreId === 'all' || tx.store_id === targetStoreId)
+        )
+        .map(mapDbRowToTx)
+
+      setTransactions(prev => {
+        const pastRows = prev.filter(t => t.timestamp && !t.timestamp.startsWith(activeTodayStr))
+        const combined = [...offlinePending, ...mappedToday, ...pastRows]
+        const unique = Array.from(new Map(combined.map(item => [item.id, item])).values())
+        unique.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+        saveTodayCache(unique)
+        return unique
+      })
     }
 
-    fetchTransactions()
+    void fetchTransactions()
 
-    // Realtime Subscription
+    // Realtime Subscription Inkremental: update langsung 1 baris yang berubah tanpa mengosongkan/re-download semua data
     const channel = supabase
-      .channel(`schema-db-changes-${Date.now()}-${Math.random()}`)
+      .channel(`schema-db-changes-${googleUid}-${targetStoreId}-${Date.now()}`)
       .on(
         'postgres_changes',
         {
@@ -2919,18 +2983,57 @@ const MainApp: React.FC<MainAppProps> = ({
           filter: `user_id=eq.${googleUid}`
         },
         (payload: any) => {
-          if (targetStoreId !== 'all') {
-            const row = payload.new || payload.old
-            if (row && row.store_id !== targetStoreId) {
-              return
-            }
+          const activeTodayStr = getLocalDateString()
+          const row = payload.new || payload.old
+          if (targetStoreId !== 'all' && row && row.store_id !== targetStoreId) {
+            return
           }
-          fetchTransactions()
+
+          if (payload.eventType === 'DELETE' && payload.old?.id) {
+            setTransactions(prev => {
+              const next = prev.filter(t => t.id !== payload.old.id)
+              saveTodayCache(next)
+              return next
+            })
+            return
+          }
+
+          if (payload.new) {
+            const mapped = mapDbRowToTx(payload.new)
+            // Abaikan event realtime untuk hari lain kecuali memang sedang dilihat di list
+            setTransactions(prev => {
+              const existsInList = prev.some(t => t.id === mapped.id)
+              const isToday = mapped.timestamp?.startsWith(activeTodayStr)
+              if (!isToday && !existsInList) return prev
+              const filtered = prev.filter(t => t.id !== mapped.id)
+              const next = [mapped, ...filtered].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+              saveTodayCache(next)
+              return next
+            })
+          }
         }
       )
       .subscribe()
 
+    // Auto silent re-sync saat aplikasi HP dibuka kembali dari background / layar menyala
+    let lastResumeSyncAt = Date.now()
+    const handleResumeSync = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastResumeSyncAt < 2000) return
+      lastResumeSyncAt = now
+      void ensureValidSupabaseSession().then(() => {
+        if (!isCancelled) void fetchTransactions()
+      })
+    }
+
+    document.addEventListener('visibilitychange', handleResumeSync)
+    window.addEventListener('alphaAppResume', handleResumeSync)
+
     return () => {
+      isCancelled = true
+      document.removeEventListener('visibilitychange', handleResumeSync)
+      window.removeEventListener('alphaAppResume', handleResumeSync)
       supabase.removeChannel(channel)
     }
   }, [googleUid, targetStoreId, activeRole])
@@ -3030,12 +3133,23 @@ const MainApp: React.FC<MainAppProps> = ({
 
     manageAbsensi()
 
-    // Realtime attendance updates: HANYA memperbarui daftar absensi (JANGAN re-call manageAbsensi agar tidak insert ulang)
+    // Realtime attendance updates: difilter per user_id agar tidak terpicu transaksi/absen akun lain
     const channel = supabase
-      .channel(`absensi-changes-${Date.now()}-${Math.random()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'absensi' }, () => {
-        fetchAttendanceList()
-      })
+      .channel(`absensi-changes-${googleUid}-${targetStoreId}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'absensi',
+          filter: `user_id=eq.${googleUid}`
+        },
+        (payload: any) => {
+          const row = payload.new || payload.old
+          if (targetStoreId !== 'all' && row?.store_id && row.store_id !== targetStoreId) return
+          fetchAttendanceList()
+        }
+      )
       .subscribe()
 
     return () => { supabase.removeChannel(channel) }
@@ -3194,13 +3308,24 @@ const MainApp: React.FC<MainAppProps> = ({
     let calcAdminFee = 0
     let calcTarikTunai = 0
 
+    const effectLabelsCache = new Map<string, Record<string, any>>()
+    const getEffectLabels = (sid?: string | null) => {
+      const k = sid || targetStoreId || 'default'
+      let cached = effectLabelsCache.get(k)
+      if (!cached) {
+        cached = getStoredCustomLabels(sid || targetStoreId)
+        effectLabelsCache.set(k, cached)
+      }
+      return cached
+    }
+
     todayTxs.forEach(tx => {
       const isKhusus = (tx.keterangan || '').includes('[KHUSUS]');
       const isNonTunai = (tx.keterangan || '').includes('[NON_TUNAI]');
       const isAdminDalam = (tx.keterangan || '').includes('[ADMIN_DALAM]');
       const isAksesoris = tx.kategori === 'Aksesoris';
       
-      const storeLabels = getStoredCustomLabels(tx.store_id || targetStoreId);
+      const storeLabels = getEffectLabels(tx.store_id);
       const fin = getTransactionFinancials(tx, storeLabels);
 
       if (tx.kategori === 'Isi Saldo Bank') calcSaldoBank += tx.nominal
@@ -4155,9 +4280,9 @@ const MainApp: React.FC<MainAppProps> = ({
     }
   }
 
-  const handleSimpanSaldoRealAplikasi = (
+  const handleSimpanSaldoRealAplikasi = async (
     rows: { nominal: number; keterangan: string; channelId?: TransferSystemId }[],
-    operkanInfo?: { isOperkan: boolean; targetKasirId: string }
+    operkanInfo?: { isOperkan: boolean; targetKasirId: string; replaceExisting?: boolean; targetDateStr?: string }
   ) => {
     if (isSaving || rows.length === 0) return
     const validRows = rows.filter(r => r.nominal > 0)
@@ -4170,12 +4295,20 @@ const MainApp: React.FC<MainAppProps> = ({
       setIsSaving(false)
       return showToast('Pilih cabang (toko) terlebih dahulu!')
     }
-    
-    const nowISO = getLocalISOString()
+
+    const targetDate = operkanInfo?.targetDateStr || todayISO
+    const nowLocal = getLocalISOString()
+    const saveISO = targetDate === todayISO ? nowLocal : `${targetDate}${nowLocal.slice(10)}`
+    const storeLabels = getStoredCustomLabels(finalStoreId)
+
     const newTxs: any[] = validRows.map((row, index) => {
-      const baseKet = (row.keterangan || 'Update Saldo Real HP').trim()
-      const hasChTag = /\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|UMUM)\s*\]/i.test(baseKet)
-      const chTag = row.channelId && !hasChTag ? ` [CH:${row.channelId}]` : ''
+      const rawKet = (row.keterangan || 'Update Saldo Real HP').trim()
+      const baseKet = rawKet.replace(/\[\s*CH:[^\]]+\]/gi, '').trim() || 'Update Saldo Real HP'
+      const resolvedId = row.channelId || (() => {
+        const ep = resolveClosingChannelEndpoint(rawKet, storeLabels)
+        return ep !== 'UMUM' && ep !== 'LACI' && ep !== 'OWNER_NON_TUNAI' ? (ep as TransferSystemId) : undefined
+      })()
+      const chTag = resolvedId ? ` [CH:${resolvedId}]` : ''
       return {
         id: Date.now().toString() + '-' + index,
         user_id: googleUid,
@@ -4184,48 +4317,83 @@ const MainApp: React.FC<MainAppProps> = ({
         nominal: row.nominal,
         admin_fee: 0,
         keterangan: `${baseKet}${chTag}`,
-        timestamp: nowISO,
+        timestamp: saveISO,
         store_id: finalStoreId
       }
     })
 
-    // CATATAN: Operkan saldo sekarang menggunakan sistem titipan (2 tahap).
-    // Tidak lagi langsung insert transaksi ke kasir penerima.
-    // Fungsi handleKirimOperkanSaldo() akan dipanggil terpisah setelah insert saldo real.
+    // Opsi Timpa/Perbarui: hapus batch closing hari & kasir bersangkutan agar nominal tidak dobel
+    const idsToDelete = operkanInfo?.replaceExisting
+      ? transactions
+          .filter(t =>
+            t.kategori === 'Isi Saldo Real Aplikasi' &&
+            (t.store_id ? t.store_id === finalStoreId : true) &&
+            t.timestamp.startsWith(targetDate) &&
+            (activeRole !== 'owner'
+              ? t.kasir_id === username
+              : (filterKasir && filterKasir !== 'Semua' ? t.kasir_id === filterKasir : true))
+          )
+          .map(t => t.id)
+      : []
 
-    supabase.from('transactions').insert(newTxs).then(({ error }) => {
-      setIsSaving(false)
-      if (error) {
-        showToast('Gagal update: ' + error.message)
-      } else {
-        const optimisticTxs: Transaction[] = newTxs.map(tx => ({
-          id: tx.id,
-          kategori: tx.kategori,
-          nominal: tx.nominal,
-          adminFee: tx.admin_fee,
-          keterangan: tx.keterangan,
-          timestamp: tx.timestamp,
-          kasir_id: tx.kasir_id,
-          store_id: tx.store_id || undefined
-        }))
-        setTransactions(prev => [...optimisticTxs, ...prev])
-
-        // Trigger Closing Snapshot on Saldo Real Input
-        const totalSaldoRealInput = validRows.reduce((s, r) => s + r.nominal, 0)
-        saveClosingSnapshot(username, finalStoreId, totalSaldoRealInput)
-
-        // Kirim operan sebagai titipan (sistem 2 tahap) jika diaktifkan
-        if (operkanInfo?.isOperkan && operkanInfo.targetKasirId) {
-          const operanRows = validRows.map(r => ({
-            nominal: r.nominal,
-            keterangan: (r.keterangan || '').replace(/\[\s*CH:[^\]]+\]/gi, '').trim()
-          }))
-          handleKirimOperkanSaldo(operanRows, operkanInfo.targetKasirId, finalStoreId)
-        } else {
-          showToast('Saldo Real Aplikasi Diperbarui!')
+    try {
+      if (idsToDelete.length > 0) {
+        const { error: delError } = await supabase
+          .from('transactions')
+          .delete()
+          .in('id', idsToDelete)
+        if (delError) {
+          showToast('Gagal memperbarui data lama: ' + delError.message)
+          return
         }
       }
-    })
+
+      // CATATAN: Operkan saldo menggunakan sistem titipan (2 tahap).
+      const { error } = await supabase.from('transactions').insert(newTxs)
+      if (error) {
+        showToast('Gagal update: ' + error.message)
+        return
+      }
+
+      const optimisticTxs: Transaction[] = newTxs.map(tx => ({
+        id: tx.id,
+        kategori: tx.kategori,
+        nominal: tx.nominal,
+        adminFee: tx.admin_fee,
+        keterangan: tx.keterangan,
+        timestamp: tx.timestamp,
+        kasir_id: tx.kasir_id,
+        store_id: tx.store_id || undefined
+      }))
+      setTransactions(prev => [
+        ...optimisticTxs,
+        ...prev.filter(t => !idsToDelete.includes(t.id))
+      ])
+
+      // Trigger Closing Snapshot on Saldo Real Input
+      const totalSaldoRealInput = validRows.reduce((s, r) => s + r.nominal, 0)
+      saveClosingSnapshot(username, finalStoreId, totalSaldoRealInput)
+
+      // Kirim operan sebagai titipan (sistem 2 tahap) jika diaktifkan — pertahankan [CH:<ID>] untuk 10 dompet
+      if (operkanInfo?.isOperkan && operkanInfo.targetKasirId) {
+        const operanRows = validRows.map(r => {
+          const clean = (r.keterangan || '').replace(/\[\s*CH:[^\]]+\]/gi, '').trim()
+          const resolvedEp = r.channelId || resolveClosingChannelEndpoint(r.keterangan, storeLabels)
+          const chTag = resolvedEp && resolvedEp !== 'UMUM' && resolvedEp !== 'LACI' && resolvedEp !== 'OWNER_NON_TUNAI'
+            ? ` [CH:${resolvedEp}]`
+            : ''
+          return {
+            nominal: r.nominal,
+            keterangan: `${clean}${chTag}`.trim()
+          }
+        })
+        handleKirimOperkanSaldo(operanRows, operkanInfo.targetKasirId, finalStoreId)
+      } else {
+        showToast(idsToDelete.length > 0 ? 'Saldo Real Closing Diperbarui!' : 'Saldo Real Aplikasi Disimpan!')
+      }
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   // ── Kirim operan saldo sebagai titipan (belum masuk ke kasir penerima) ──
@@ -4335,9 +4503,10 @@ const MainApp: React.FC<MainAppProps> = ({
 
       const storeLabels = getStoredCustomLabels(finalStoreId)
       const newTxs = operkan.items.map((row, index) => {
-        const hasTag = /\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|UMUM)\s*\]/i.test(row.keterangan || '')
-        const resolvedEp = resolveWalletEndpoint(row.keterangan, storeLabels)
-        const chTag = !hasTag && resolvedEp !== 'UMUM' && resolvedEp !== 'LACI' && resolvedEp !== 'OWNER_NON_TUNAI'
+        const rawKet = row.keterangan || ''
+        const cleanKet = rawKet.replace(/\[\s*CH:[^\]]+\]/gi, '').trim()
+        const resolvedEp = resolveClosingChannelEndpoint(rawKet, storeLabels)
+        const chTag = resolvedEp !== 'UMUM' && resolvedEp !== 'LACI' && resolvedEp !== 'OWNER_NON_TUNAI'
           ? ` [CH:${resolvedEp}]`
           : ''
         return {
@@ -4347,7 +4516,7 @@ const MainApp: React.FC<MainAppProps> = ({
           kategori: 'Isi Saldo Bank',
           nominal: row.nominal,
           admin_fee: 0,
-          keterangan: `${labelPrefix} (${row.keterangan})${chTag}`,
+          keterangan: `${labelPrefix} (${cleanKet || resolvedEp})${chTag}`,
           timestamp: nowISO,
           store_id: finalStoreId
         }
@@ -4574,16 +4743,28 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const walletModeEnabled = isWalletModeEnabled(financialSettings)
 
+  // Cache label custom per toko untuk mencegah JSON.parse(localStorage) berulang di dalam loop reduce
+  const renderStoreLabelsCache = new Map<string, Record<string, any>>()
+  const getCachedStoreLabels = (sid?: string | null) => {
+    const key = sid || targetStoreId || 'default'
+    let cached = renderStoreLabelsCache.get(key)
+    if (!cached) {
+      cached = getStoredCustomLabels(sid || targetStoreId)
+      renderStoreLabelsCache.set(key, cached)
+    }
+    return cached
+  }
+
   // Derived Calculations (Dashboard - Today Only)
   // Exclude [KHUSUS] and [NON_TUNAI] from totals that affect Cashier Drawer, but ALWAYS include Aksesoris
   
   const totalTarik = todayTransactions
     .filter(t => t.kategori === 'Tarik Tunai' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + getTarikCashKeluar(t, getStoredCustomLabels(t.store_id || targetStoreId)), 0)
+    .reduce((s, t) => s + getTarikCashKeluar(t, getCachedStoreLabels(t.store_id)), 0)
 
   const totalAdmin = todayTransactions
     .filter(t => !t.kategori.startsWith('Isi') && !(t.keterangan || '').includes('[ADMIN_DALAM]') && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).adminBersih, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, getCachedStoreLabels(t.store_id)).adminBersih, 0)
 
   const totalAksesoris = todayTransactions
     .filter(t => t.kategori === 'Aksesoris' && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
@@ -4591,12 +4772,12 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const totalVolume = todayTransactions
     .filter(t => !t.kategori.startsWith('Isi'))
-    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).modalRiil, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, getCachedStoreLabels(t.store_id)).modalRiil, 0)
   
   // Penjualan Digital: Transfer + DANA + FLIP + Kuota (Today Only, Cashier drawer only)
   const penjualanDigital = todayTransactions
-    .filter(t => isDigitalTransferTx(t, getStoredCustomLabels(t.store_id || targetStoreId)) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
-    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).modalRiil, 0)
+    .filter(t => isDigitalTransferTx(t, getCachedStoreLabels(t.store_id)) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]'))
+    .reduce((s, t) => s + getTransactionFinancials(t, getCachedStoreLabels(t.store_id)).modalRiil, 0)
 
   // Saldo Real Aplikasi: Akumulasi dari input manual di Isi Saldo (Today Only)
   const totalSaldoReal = todayTransactions
@@ -4606,20 +4787,20 @@ const MainApp: React.FC<MainAppProps> = ({
   const totalKhusus = todayTransactions
     .filter(t => (t.keterangan || '').includes('[KHUSUS]'))
     .reduce((s, t) => {
-      const fin = getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId));
+      const fin = getTransactionFinancials(t, getCachedStoreLabels(t.store_id));
       return s + (fin.modalRiil + fin.adminBersih);
     }, 0)
 
   const totalNonTunai = todayTransactions
     .filter(t => (t.keterangan || '').includes('[NON_TUNAI]'))
     .reduce((s, t) => {
-      const fin = getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId));
+      const fin = getTransactionFinancials(t, getCachedStoreLabels(t.store_id));
       return s + (fin.modalRiil + fin.adminBersih);
     }, 0)
 
   const totalAdminDalam = todayTransactions
     .filter(t => (t.keterangan || '').includes('[ADMIN_DALAM]'))
-    .reduce((s, t) => s + getTransactionFinancials(t, getStoredCustomLabels(t.store_id || targetStoreId)).adminBersih, 0)
+    .reduce((s, t) => s + getTransactionFinancials(t, getCachedStoreLabels(t.store_id)).adminBersih, 0)
 
   const kasLainnya = totalAdminDalam + totalKhusus + totalNonTunai
 
@@ -5405,6 +5586,9 @@ const MainApp: React.FC<MainAppProps> = ({
                       setPantauStoreId={setPantauStoreId}
                       stores={stores}
                       isPc={screenSize === 'pc'}
+                      googleEmail={googleEmail}
+                      onUploadToCloud={handleUploadToCloud}
+                      onDownloadFromCloud={handleDownloadFromCloud}
                       financialSettings={financialSettings}
                       onSaveFinancial={saveFinancial}
                       onSaveCashierSelf={handleSaveCashierSelf}
@@ -5475,6 +5659,9 @@ const MainApp: React.FC<MainAppProps> = ({
             pantauStoreId={pantauStoreId}
             setPantauStoreId={setPantauStoreId}
             stores={stores}
+            googleEmail={googleEmail}
+            onUploadToCloud={handleUploadToCloud}
+            onDownloadFromCloud={handleDownloadFromCloud}
             gajiBonusList={gajiBonusList}
             fetchGajiBonus={fetchGajiBonus}
             financialSettings={financialSettings}

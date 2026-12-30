@@ -1,5 +1,24 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { Receipt, Plus, Trash2, Edit, Check, Search, Ban, X, Camera, ImageIcon, Loader2 } from "lucide-react";
+import { Receipt, Plus, Trash2, Edit, Check, Search, Ban, X, Camera, ImageIcon, Loader2, ArrowUpDown } from "lucide-react";
+
+const getRecordSortTime = (h: HutangRecord): number => {
+  const numId = Number(h.id);
+  if (!Number.isNaN(numId) && numId > 1_000_000_000_000) return numId;
+  if (h.tanggal) {
+    if (/^\d{4}-\d{2}-\d{2}/.test(h.tanggal)) {
+      const ts = Date.parse(h.tanggal);
+      if (!Number.isNaN(ts)) return ts;
+    }
+    const parts = h.tanggal.split(/[\/\-]/);
+    if (parts.length === 3) {
+      const [d, m, y] = parts.map(Number);
+      if (y > 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return new Date(y, m - 1, d).getTime();
+      }
+    }
+  }
+  return 0;
+};
 import { formatRupiah, formatInputRupiah, parseNominal, cn, compressImage } from "../lib/utils";
 import { supabase } from "../lib/supabase";
 
@@ -31,6 +50,7 @@ const KasbonView: React.FC<{
   const [searchText, setSearchText] = useState("");
   const [activeTab, setActiveTab] = useState<'belum'|'lunas'|'semua'>('belum');
   const [showLunas, setShowLunas] = useState(false);
+  const [sortMode, setSortMode] = useState<'newest'|'highest'>('newest');
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState<HutangRecord | null>(null);
 
@@ -192,8 +212,14 @@ const KasbonView: React.FC<{
       const q = searchText.toLowerCase();
       list = list.filter(h => h.nama.toLowerCase().includes(q) || (h.keterangan || "").toLowerCase().includes(q));
     }
-    return list;
-  }, [hutangList, activeTab, searchText]);
+    return [...list].sort((a, b) => {
+      if (sortMode === 'highest') {
+        if (a.lunas !== b.lunas) return a.lunas ? 1 : -1;
+        if (b.nominal !== a.nominal) return b.nominal - a.nominal;
+      }
+      return getRecordSortTime(b) - getRecordSortTime(a);
+    });
+  }, [hutangList, activeTab, searchText, sortMode]);
 
   const totalHutang = hutangList.filter(h => !h.lunas).reduce((sum, h) => sum + h.nominal, 0);
   const totalLunas = hutangList.filter(h => h.lunas).reduce((sum, h) => sum + h.nominal, 0);
@@ -351,10 +377,42 @@ const KasbonView: React.FC<{
                 />
               </div>
 
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setSortMode('newest')}
+                    className={cn(
+                      "px-3 py-2 rounded-xl font-black text-[10px] tracking-wider uppercase transition-all flex items-center gap-1",
+                      sortMode === 'newest'
+                        ? "bg-amber-500 text-white shadow-sm"
+                        : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                    )}
+                  >
+                    <ArrowUpDown className="w-3 h-3" />
+                    <span>Terbaru</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortMode('highest')}
+                    className={cn(
+                      "px-3 py-2 rounded-xl font-black text-[10px] tracking-wider uppercase transition-all",
+                      sortMode === 'highest'
+                        ? "bg-rose-600 text-white shadow-sm"
+                        : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                    )}
+                  >
+                    Hutang Terbesar
+                  </button>
+                </div>
+
                 <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Tampilkan Lunas:</span>
                 <button
-                  onClick={() => setShowLunas(!showLunas)}
+                  onClick={() => {
+                    const next = !showLunas;
+                    setShowLunas(next);
+                    setActiveTab(next ? 'semua' : 'belum');
+                  }}
                   className={cn(
                     "px-4 py-3 rounded-2xl border font-black text-[10px] tracking-wider transition-all",
                     showLunas
@@ -512,6 +570,41 @@ const KasbonView: React.FC<{
           className="flex items-center gap-1.5 px-4 py-3 rounded-xl font-black text-[10px] text-white uppercase tracking-wide shadow-md active:scale-95 transition-all whitespace-nowrap"
           style={{background:'#e8621a'}}
         ><Plus className="w-4 h-4" /> KASBON BARU</button>
+      </div>
+
+      {/* Mobile Sort Filter */}
+      <div className="px-4 mt-2.5 flex items-center justify-between gap-2">
+        <span className="text-[10px] font-black text-gray-500 uppercase tracking-wider flex items-center gap-1">
+          <ArrowUpDown className="w-3 h-3 text-gray-400" />
+          Urutkan:
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSortMode('newest')}
+            className={cn(
+              "px-3 py-1.5 rounded-xl font-black text-[10px] uppercase tracking-wide transition-all border",
+              sortMode === 'newest'
+                ? "text-white border-transparent shadow-sm"
+                : "bg-white text-gray-500 border-gray-200"
+            )}
+            style={sortMode === 'newest' ? { background: '#e8621a' } : undefined}
+          >
+            Terbaru
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortMode('highest')}
+            className={cn(
+              "px-3 py-1.5 rounded-xl font-black text-[10px] uppercase tracking-wide transition-all border",
+              sortMode === 'highest'
+                ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                : "bg-white text-gray-500 border-gray-200"
+            )}
+          >
+            Hutang Terbesar
+          </button>
+        </div>
       </div>
 
       {/* List / Empty */}

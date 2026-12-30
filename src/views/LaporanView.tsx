@@ -1,5 +1,6 @@
 import { KasSummary } from '../components/KasSummary';
 import React, { useState, useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { GlobalHeader } from '../components/GlobalHeader';
 import { SaldoRealClosingModal, type ClosingInputRow, type WalletClosingChannelInfo } from '../components/SaldoRealClosingModal';
 import { formatRupiah, formatInputRupiah, cn } from '../lib/utils'
@@ -20,6 +21,8 @@ import {
   TRANSFER_CHANNELS,
   getStoredCustomLabels,
   getChannelDisplayLabel,
+  getConfiguredTransferChannels,
+  getVisibleTransferChannels,
   getTransactionSystemId,
   isDigitalTransferTx,
   isPpobTx,
@@ -30,6 +33,7 @@ import {
   getTarikCashKeluar,
   isWalletModeEnabled,
   resolveWalletEndpoint,
+  resolveClosingChannelEndpoint,
   type TransferSystemId
 } from '../lib/categoryHelper'
 
@@ -52,7 +56,7 @@ interface LaporanViewProps {
   filterTanggal: string
   setFilterTanggal: (v: string) => void
   saldoReal: number
-  onUpdateSaldoReal?: (rows: ClosingInputRow[], operkanInfo?: { isOperkan: boolean, targetKasirId: string }) => void
+  onUpdateSaldoReal?: (rows: ClosingInputRow[], operkanInfo?: { isOperkan: boolean, targetKasirId: string, replaceExisting?: boolean, targetDateStr?: string }) => void
   isSaving?: boolean
   onEdit: (tx: Transaction) => void
   onDelete?: (tx: Transaction) => void
@@ -183,7 +187,7 @@ const initialDataVoucher: Record<string, VoucherItem[]> = {
 const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const [currentTime, setCurrentTime] = useState(new Date())
   const [showSaldoRealModal, setShowSaldoRealModal] = useState(false)
-  const [showPerAppClosing, setShowPerAppClosing] = useState(false)
+  const [showAllZeroWallets, setShowAllZeroWallets] = useState(false)
   const [showVoucherModal, setShowVoucherModal] = useState(false)
   const [showPosModal, setShowPosModal] = useState(false)
   const [showKasDetailModal, setShowKasDetailModal] = useState(false)
@@ -301,12 +305,16 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     return () => window.removeEventListener('alphaCustomLabelsUpdated', handleLabelsUpdate);
   }, []);
 
-  const DEFAULT_CLOSING_SALDO_OPTIONS = useMemo(() => [
-    getChannelDisplayLabel('BANK', customLabels),
-    getChannelDisplayLabel('BANK_2', customLabels),
-    getChannelDisplayLabel('PPOB', customLabels),
-    getChannelDisplayLabel('ewallet', customLabels)
-  ], [customLabels]);
+  const DEFAULT_CLOSING_SALDO_OPTIONS = useMemo(() => {
+    const visible = getVisibleTransferChannels(customLabels);
+    if (visible.length > 0) return visible.map(c => c.label);
+    return [
+      getChannelDisplayLabel('BANK', customLabels),
+      getChannelDisplayLabel('ewallet', customLabels),
+      getChannelDisplayLabel('PPOB', customLabels),
+      getChannelDisplayLabel('BANK_2', customLabels)
+    ];
+  }, [customLabels]);
 
   const [quickOptions, setQuickOptions] = useState<string[]>(() => {
     const storeId = props.activeStoreId || 'default';
@@ -785,7 +793,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const walletLaciBreakdown = walletBalances.laciKasir;
 
   const walletClosingChannels: WalletClosingChannelInfo[] = useMemo(() => {
-    return TRANSFER_CHANNELS
+    return getVisibleTransferChannels(customLabels)
       .map(c => walletBalances.channels[c.id])
       .filter(ch => ch && !ch.hidden)
       .map(ch => ({
@@ -793,13 +801,13 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         label: ch.label,
         saldoAkhir: ch.saldoAkhir
       }));
-  }, [walletBalances]);
+  }, [walletBalances, customLabels]);
 
-  const perAppClosingRows = useMemo(() => {
+  const { perAppClosingRows, existingClosingMap } = useMemo(() => {
     const realMap: Record<string, number> = {};
     (props.transactions || []).forEach(tx => {
       if (tx.kategori !== 'Isi Saldo Real Aplikasi') return;
-      const ep = resolveWalletEndpoint(tx.keterangan || '', customLabels);
+      const ep = resolveClosingChannelEndpoint(tx.keterangan || '', customLabels);
       realMap[ep] = (realMap[ep] || 0) + (Number(tx.nominal || 0) || 0);
     });
 
@@ -829,7 +837,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         isKosongZero: false
       });
     }
-    return rows;
+    return { perAppClosingRows: rows, existingClosingMap: realMap };
   }, [props.transactions, customLabels, walletClosingChannels, walletBalances.umum.saldoAkhir]);
 
   // Hitung ulang total berdasarkan transaksi yang difilter agar laporan akurat sesuai tanggal terpilih
@@ -935,12 +943,24 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   }, [props.allTransactions, props.filterTanggal, customLabels]);
 
   const categoryBreakdown = useMemo(() => {
+    const paletteStyles = [
+      { color: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200/50', printColor: 'bg-blue-100 text-blue-700' },
+      { color: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400 border border-cyan-200/50', printColor: 'bg-cyan-100 text-cyan-700' },
+      { color: 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border border-orange-200/50', printColor: 'bg-orange-100 text-orange-700' },
+      { color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200/50', printColor: 'bg-emerald-100 text-emerald-700' },
+      { color: 'bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400 border border-teal-200/50', printColor: 'bg-teal-100 text-teal-700' },
+      { color: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 border border-indigo-200/50', printColor: 'bg-indigo-100 text-indigo-700' },
+      { color: 'bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400 border border-violet-200/50', printColor: 'bg-violet-100 text-violet-700' },
+      { color: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200/50', printColor: 'bg-amber-100 text-amber-700' }
+    ];
     const channelConfigs: { sysId: string; label: string; icon: string; color: string; printColor: string }[] = [
-      { sysId: 'BANK', label: getChannelDisplayLabel('BANK', customLabels), icon: 'fa-building-columns', color: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200/50', printColor: 'bg-blue-100 text-blue-700' },
-      { sysId: 'ewallet', label: getChannelDisplayLabel('ewallet', customLabels), icon: 'fa-wallet', color: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400 border border-cyan-200/50', printColor: 'bg-cyan-100 text-cyan-700' },
-      { sysId: 'BANK_2', label: getChannelDisplayLabel('BANK_2', customLabels), icon: 'fa-arrow-right-arrow-left', color: 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border border-orange-200/50', printColor: 'bg-orange-100 text-orange-700' },
-      { sysId: 'PPOB', label: getChannelDisplayLabel('PPOB', customLabels), icon: 'fa-wifi', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200/50', printColor: 'bg-emerald-100 text-emerald-700' },
-      { sysId: 'PPOB_2', label: getChannelDisplayLabel('PPOB_2', customLabels), icon: 'fa-bolt', color: 'bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400 border border-teal-200/50', printColor: 'bg-teal-100 text-teal-700' },
+      ...getConfiguredTransferChannels(customLabels).map((ch, idx) => ({
+        sysId: ch.id,
+        label: ch.label,
+        icon: ch.icon || 'fa-wallet',
+        color: paletteStyles[idx % paletteStyles.length].color,
+        printColor: paletteStyles[idx % paletteStyles.length].printColor
+      })),
       { sysId: 'TARIK', label: 'Tarik Tunai', icon: 'fa-hand-holding-dollar', color: 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400 border border-rose-200/50', printColor: 'bg-rose-100 text-rose-700' },
       { sysId: 'AKSESORIS', label: 'Aksesoris', icon: 'fa-headphones', color: 'bg-fuchsia-50 text-fuchsia-700 dark:bg-fuchsia-900/30 dark:text-fuchsia-400 border border-fuchsia-200/50', printColor: 'bg-fuchsia-100 text-fuchsia-700' },
       { sysId: 'KHUSUS', label: 'Transaksi Khusus', icon: 'fa-star', color: 'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200/50', printColor: 'bg-purple-100 text-purple-700' },
@@ -1656,7 +1676,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
   const handleSaveFromModal = (
     finalRows: ClosingInputRow[],
-    options: { isOperkan: boolean; targetKasirId: string },
+    options: { isOperkan: boolean; targetKasirId: string; replaceExisting?: boolean },
     catatan: string,
     andShareWA: boolean
   ) => {
@@ -1666,7 +1686,10 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       localStorage.setItem(`alphaPro_${props.activeStoreId}_catatan_laporan_${props.filterTanggal}`, catatan);
     }
 
-    props.onUpdateSaldoReal?.(finalRows, options);
+    props.onUpdateSaldoReal?.(finalRows, {
+      ...options,
+      targetDateStr: props.filterTanggal,
+    });
     setIsOperkanSaldo(false);
     setTargetKasirId('');
     setShowSaldoRealModal(false);
@@ -1681,9 +1704,9 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
   const renderManageClosingOptionsModal = () => {
     if (!showManageClosingOptionsModal) return null;
 
-    return (
+    return createPortal(
       <div
-        className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+        className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-200"
         onClick={(e) => {
           e.stopPropagation();
           setShowManageClosingOptionsModal(false);
@@ -1797,80 +1820,247 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             </div>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body
     );
   };
 
-  const renderPerAppClosingBreakdown = () => {
-    if (!walletMode || perAppClosingRows.length === 0) return null;
-    const mismatchCount = perAppClosingRows.filter(r => !r.isKosongZero && r.selisih !== 0).length;
+  const renderJurnalRekonsiliasiCard = () => {
+    const selisih = props.saldoReal - currentSaldoBank;
+    const isKlop = selisih === 0;
+    const isSurplus = selisih > 0;
+    const hasClosingInput = props.saldoReal > 0;
+
+    const priorityRows = perAppClosingRows.filter(r => !r.isKosongZero);
+    const zeroRows = perAppClosingRows.filter(r => r.isKosongZero);
+    const displayedWalletRows = showAllZeroWallets ? perAppClosingRows : priorityRows;
+    const mismatchCount = priorityRows.filter(r => r.selisih !== 0).length;
 
     return (
-      <div className="mt-2.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700/70 overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowPerAppClosing(v => !v)}
-          className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-        >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                Kroscek Closing Per-Aplikasi
+      <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-700/70 overflow-hidden">
+        {/* Top Accent Strip */}
+        <div
+          className={cn(
+            "h-1.5 w-full",
+            !hasClosingInput && currentSaldoBank !== 0
+              ? "bg-amber-400"
+              : isKlop
+                ? "bg-emerald-500"
+                : isSurplus
+                  ? "bg-blue-500"
+                  : "bg-rose-500"
+          )}
+        />
+
+        <div className="p-4 sm:p-5 space-y-3.5">
+          {/* Header Row */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center text-sm shrink-0 shadow-xs">
+                <i className="fa-solid fa-scale-balanced"></i>
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-black text-xs sm:text-sm text-slate-800 dark:text-slate-100 tracking-wider uppercase truncate">
+                  Jurnal Penyesuaian Saldo
+                </h3>
+                <p className="text-[10px] text-slate-400 font-bold truncate">
+                  Audit Buku Sistem vs Real HP ({perAppClosingRows.length} dompet aktif)
+                </p>
+              </div>
+            </div>
+
+            {props.onUpdateSaldoReal && (
+              <button
+                type="button"
+                onClick={() => setShowSaldoRealModal(true)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 transition-all shrink-0 cursor-pointer"
+                title="Input atau perbarui saldo closing aplikasi"
+              >
+                <i className="fa-solid fa-pen-to-square text-[10px]"></i>
+                <span>{hasClosingInput ? 'Update' : 'Input Closing'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Arus Saldo Masuk & Penjualan Digital */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/60">
+              <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
+                + Modal / Isi Saldo
               </span>
-              {mismatchCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
-                  {mismatchCount} Beda
+              <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 tabular-nums mt-0.5 block">
+                {formatRupiah(currentIsiBank)}
+              </span>
+            </div>
+
+            <div className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/60">
+              <span className="text-[9px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-wider block">
+                - Penjualan Digital
+              </span>
+              <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 tabular-nums mt-0.5 block">
+                -{formatRupiah(currentPenjualanDigital)}
+              </span>
+            </div>
+          </div>
+
+          {/* Perbandingan Utama: Saldo Buku vs Saldo Real HP */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/50">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[9px] font-black text-blue-700 dark:text-blue-400 uppercase tracking-wider">
+                  Saldo Buku
                 </span>
+                <i className="fa-solid fa-book-open text-[10px] text-blue-500"></i>
+              </div>
+              <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums mt-1 leading-tight">
+                {formatRupiah(currentSaldoBank)}
+              </p>
+              <span className="text-[8.5px] font-bold text-slate-400 block mt-0.5">Hitungan sistem</span>
+            </div>
+
+            <div
+              onClick={() => props.onUpdateSaldoReal && setShowSaldoRealModal(true)}
+              className={cn(
+                "p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50",
+                props.onUpdateSaldoReal && "cursor-pointer hover:border-emerald-400 transition-colors"
+              )}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[9px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                  Saldo Real HP
+                </span>
+                <i className="fa-solid fa-mobile-screen text-[10px] text-emerald-600"></i>
+              </div>
+              <p className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-1 leading-tight">
+                {formatRupiah(props.saldoReal)}
+              </p>
+              <span className="text-[8.5px] font-bold text-slate-400 block mt-0.5">
+                {hasClosingInput ? 'Hasil input closing' : 'Belum diinput'}
+              </span>
+            </div>
+          </div>
+
+          {/* Banner Status Audit Total */}
+          <div className={cn(
+            "px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 border",
+            isKlop
+              ? "bg-emerald-600 border-emerald-500 text-white"
+              : isSurplus
+                ? "bg-blue-600 border-blue-500 text-white"
+                : "bg-rose-600 border-rose-500 text-white"
+          )}>
+            <div className="min-w-0">
+              <p className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5">
+                {isKlop ? (
+                  <><i className="fa-solid fa-circle-check"></i> STATUS: KLOP / MATCH</>
+                ) : isSurplus ? (
+                  <><i className="fa-solid fa-arrow-trend-up"></i> STATUS: SURPLUS</>
+                ) : (
+                  <><i className="fa-solid fa-triangle-exclamation"></i> STATUS: SELISIH</>
+                )}
+              </p>
+              <p className="text-[9px] opacity-90 font-medium mt-0.5 truncate">
+                {isKlop
+                  ? 'Total saldo HP cocok sempurna dengan buku'
+                  : isSurplus
+                    ? 'Saldo riil di HP lebih besar dari catatan buku'
+                    : 'Saldo riil di HP lebih kecil dari catatan buku'}
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="text-xs sm:text-sm font-black tabular-nums block">
+                {isKlop ? '✓ Rp 0' : `${selisih > 0 ? '+' : ''}${formatRupiah(selisih)}`}
+              </span>
+            </div>
+          </div>
+
+          {/* Rincian Kroscek 10 Dompet Aktif (Langsung Terbuka - Opsi 3A) */}
+          {walletMode && perAppClosingRows.length > 0 && (
+            <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/40 overflow-hidden">
+              <div className="px-3 py-2 border-b border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
+                    Kroscek 10 Dompet Aplikasi
+                  </span>
+                  {mismatchCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 shrink-0">
+                      {mismatchCount} Beda
+                    </span>
+                  )}
+                </div>
+                <span className="text-[8.5px] font-bold text-slate-400 shrink-0">Buku vs Real HP</span>
+              </div>
+
+              {displayedWalletRows.length === 0 ? (
+                <div className="px-3 py-3 text-center text-[10px] font-bold text-slate-400">
+                  Semua dompet aktif saat ini masih bersaldo Rp 0.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-700/60">
+                  {displayedWalletRows.map(row => (
+                    <div
+                      key={row.id}
+                      onClick={() => props.onUpdateSaldoReal && setShowSaldoRealModal(true)}
+                      className={cn(
+                        "px-3 py-2 flex items-center justify-between gap-2 text-[10px] bg-white/80 dark:bg-slate-800/60",
+                        props.onUpdateSaldoReal && "cursor-pointer hover:bg-emerald-50/50 dark:hover:bg-slate-800 transition-colors"
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-black text-slate-800 dark:text-slate-100 uppercase truncate">
+                            {row.label}
+                          </span>
+                          <span className="px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-[7.5px] font-bold text-slate-500 dark:text-slate-300 shrink-0">
+                            {row.id}
+                          </span>
+                        </div>
+                        <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 flex items-center gap-2 flex-wrap">
+                          <span>Buku: <b className="text-slate-700 dark:text-slate-200">{formatRupiah(row.saldoSistem)}</b></span>
+                          <span>•</span>
+                          <span>Real: <b className="text-emerald-700 dark:text-emerald-300">{formatRupiah(row.saldoReal)}</b></span>
+                        </div>
+                      </div>
+
+                      {row.isKosongZero ? (
+                        <span className="px-2 py-0.5 rounded-full text-[8px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-400 shrink-0">
+                          Rp 0
+                        </span>
+                      ) : row.selisih === 0 ? (
+                        <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
+                          ✓ KLOP
+                        </span>
+                      ) : row.selisih > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0 tabular-nums">
+                          +{formatRupiah(row.selisih)}
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0 tabular-nums">
+                          {formatRupiah(row.selisih)}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {zeroRows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllZeroWallets(v => !v)}
+                  className="w-full py-2 px-3 border-t border-slate-200/70 dark:border-slate-700/70 text-[9.5px] font-black text-slate-500 hover:text-emerald-600 dark:text-slate-400 flex items-center justify-center gap-1.5 bg-slate-50/90 dark:bg-slate-900/50 transition-colors cursor-pointer"
+                >
+                  <i className={cn("fa-solid text-[8.5px]", showAllZeroWallets ? "fa-chevron-up" : "fa-chevron-down")}></i>
+                  <span>
+                    {showAllZeroWallets
+                      ? 'Sembunyikan dompet Rp 0'
+                      : `Tampilkan semua (${zeroRows.length} dompet Rp 0 lainnya)`}
+                  </span>
+                </button>
               )}
             </div>
-            <span className="text-[8.5px] font-bold text-slate-400 block">
-              Sistem vs Real HP
-            </span>
-          </div>
-          <i
-            className={cn(
-              "fa-solid fa-chevron-right text-xs text-slate-400 transition-transform duration-200 shrink-0",
-              showPerAppClosing && "rotate-90 text-blue-600"
-            )}
-          ></i>
-        </button>
-
-        {showPerAppClosing && (
-          <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/60 space-y-1.5">
-            {perAppClosingRows.map(row => (
-              <div
-                key={row.id}
-                className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[10px]"
-              >
-                <div className="min-w-0">
-                  <div className="font-black text-slate-800 dark:text-slate-100 uppercase truncate">
-                    {row.label}
-                  </div>
-                  <div className="text-[8.5px] font-bold text-slate-400 tabular-nums truncate">
-                    Sistem: {formatRupiah(row.saldoSistem)} • Real: {formatRupiah(row.saldoReal)}
-                  </div>
-                </div>
-                {row.isKosongZero ? (
-                  <span className="px-2 py-0.5 rounded-full text-[8px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 shrink-0">
-                    Kosong Rp 0
-                  </span>
-                ) : row.selisih === 0 ? (
-                  <span className="px-2 py-0.5 rounded-full text-[8px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
-                    ✓ KLOP
-                  </span>
-                ) : row.selisih > 0 ? (
-                  <span className="px-2 py-0.5 rounded-full text-[8px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0 tabular-nums">
-                    LEBIH +{formatRupiah(row.selisih)}
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[8px] font-black bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0 tabular-nums">
-                    KURANG {formatRupiah(row.selisih)}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+          )}
+        </div>
       </div>
     );
   };
@@ -1898,6 +2088,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           walletMode={walletMode}
           walletChannels={walletClosingChannels}
           existingClosingTotal={props.saldoReal}
+          existingClosingMap={existingClosingMap}
         />
         {renderManageClosingOptionsModal()}
       </>
@@ -2456,108 +2647,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           {/* RIGHT COLUMN: JURNAL PENYESUAIAN, VOUCHER, & CATATAN (5 COLUMNS) */}
           <div className="xl:col-span-5 flex flex-col gap-5">
             {/* Card 1: Jurnal Penyesuaian Saldo */}
-            <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700/60">
-              <div className="flex justify-between items-center mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-xs shadow-sm">
-                    <i className="fa-solid fa-scale-balanced"></i>
-                  </div>
-                  <div>
-                    <h3 className="font-black text-xs text-slate-800 dark:text-slate-200 tracking-wider uppercase">
-                      Jurnal Penyesuaian Saldo
-                    </h3>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-tight">Audit komparasi saldo bank vs riil HP</p>
-                  </div>
-                </div>
-                <span className="text-[9px] bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400 px-2 py-0.5 rounded-full font-black uppercase">
-                  Otomatis
-                </span>
-              </div>
-
-              <div className="space-y-2.5">
-                {/* 1. Modal Saldo Bank */}
-                <div className="flex justify-between items-center p-2.5 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-2xl border border-indigo-100/60 dark:border-indigo-900/30">
-                  <div>
-                    <p className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-tight">1. Modal Saldo Bank (Isi)</p>
-                    <p className="text-[9px] text-slate-400 font-medium italic mt-0.5">Total setoran saldo bank hari ini</p>
-                  </div>
-                  <span className="font-black text-xs text-indigo-900 dark:text-white">
-                    {formatRupiah(currentIsiBank)}
-                  </span>
-                </div>
-
-                {/* 2. Penjualan Digital */}
-                <div className="flex justify-between items-center p-2.5 bg-orange-50/40 dark:bg-orange-950/20 rounded-2xl border border-orange-100/60 dark:border-orange-900/30">
-                  <div>
-                    <p className="text-xs font-bold text-orange-700 dark:text-orange-400 uppercase tracking-tight">2. Penjualan Digital</p>
-                    <p className="text-[9px] text-slate-400 font-medium italic mt-0.5">Saldo terpakai untuk transaksi digital</p>
-                  </div>
-                  <span className="font-black text-xs text-orange-600 dark:text-orange-400">-{formatRupiah(currentPenjualanDigital)}</span>
-                </div>
-
-                {/* 3. Sisa Saldo (Buku) */}
-                <div className="flex justify-between items-center p-2.5 bg-blue-50/60 dark:bg-blue-950/30 rounded-2xl border-2 border-blue-100 dark:border-blue-900/50">
-                  <div>
-                    <p className="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-tight">3. Sisa Saldo (Buku)</p>
-                    <p className="text-[9px] text-slate-400 font-medium italic mt-0.5">Sisa saldo di bank secara catatan buku</p>
-                  </div>
-                  <span className="font-black text-xs text-blue-900 dark:text-white">{formatRupiah(currentSaldoBank)}</span>
-                </div>
-
-                {/* 4. Saldo Real App (HP) */}
-                <div className="p-2.5 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-2xl border border-emerald-100/60 dark:border-emerald-900/30">
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-tight">4. Saldo Real App (HP)</p>
-                      <p className="text-[9px] text-slate-400 font-medium italic mt-0.5">Sisa saldo riil di aplikasi HP</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-xs text-emerald-600 dark:text-emerald-400">{formatRupiah(props.saldoReal)}</span>
-                      {props.onUpdateSaldoReal && (
-                        <button
-                          onClick={() => setShowSaldoRealModal(true)}
-                          className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1 shadow-sm active:scale-95 transition-all"
-                          title="Input Sisa Saldo M-Banking"
-                        >
-                          <i className="fa-solid fa-pen-to-square text-[9px]"></i>
-                          <span>Update</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Selisih Verification Box */}
-                {(() => {
-                  const selisih = props.saldoReal - currentSaldoBank;
-
-                  return (
-                    <div className={cn(
-                      "p-3.5 rounded-2xl flex justify-between items-center border-2 transition-all shadow-sm",
-                      selisih === 0 ? "bg-emerald-600 border-emerald-400 text-white shadow-emerald-500/10" :
-                        selisih > 0 ? "bg-blue-600 border-blue-400 text-white shadow-blue-500/10" : "bg-rose-600 border-rose-400 text-white shadow-rose-500/10"
-                    )}>
-                      <div>
-                        <p className="text-xs font-black uppercase tracking-widest flex items-center gap-1.5 leading-none">
-                          {selisih === 0 ? <><i className="fa-solid fa-circle-check"></i> KLOP / MATCH</> :
-                            selisih > 0 ? <><i className="fa-solid fa-circle-exclamation"></i> SURPLUS</> :
-                              <><i className="fa-solid fa-circle-xmark"></i> SELISIH</>}
-                        </p>
-                        <p className="text-[9px] opacity-90 font-bold italic mt-1 leading-tight">
-                          {selisih === 0 ? 'Catatan sisa saldo HP & buku pas sempurna' :
-                            selisih > 0 ? 'Saldo di HP surplus dibanding catatan buku' : 'Uang di bank riil kurang dari catatan'}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-black text-sm block">{selisih === 0 ? '✓ MATCH (Rp 0)' : formatRupiah(selisih)}</span>
-                        {selisih !== 0 && <span className="text-[8px] font-black opacity-80 uppercase tracking-widest">Cek Kembali</span>}
-                      </div>
-                    </div>
-                  );
-                })()}
-                {renderPerAppClosingBreakdown()}
-              </div>
-            </div>
+            {renderJurnalRekonsiliasiCard()}
 
             {/* Card 2: Ringkasan Penjualan Paket Data & QRIS */}
             {(totalUangKeseluruhan > 0 || totalQtyLaku > 0) && (
@@ -2852,8 +2942,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         )}
 
         {/* BOTTOM SHEET / MODAL: PILIH KASIR PENERIMA (PC View) */}
-        {showKasirPenerimaSheet && (
-          <div className="fixed inset-0 z-[280] flex items-center justify-center p-4 animate-in fade-in duration-200">
+        {showKasirPenerimaSheet && createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 animate-in fade-in duration-200">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowKasirPenerimaSheet(false)}></div>
             <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-[2rem] shadow-2xl relative z-10 overflow-hidden animate-in zoom-in-95 duration-200">
               <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-white dark:bg-slate-800">
@@ -2903,7 +2993,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                   })}
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </div>
     );
@@ -3421,175 +3512,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         </div>
 
         {/* JURNAL PENYESUAIAN SALDO BLOCK */}
-        <div className="mt-4 flex flex-col gap-2 relative w-full overflow-hidden">
-
-          {/* Header Block */}
-          <div className="bg-gradient-to-r from-[#004bb8] to-[#0073e6] rounded-2xl p-4 flex items-center justify-between shadow-lg relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-full opacity-20 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-white via-transparent to-transparent"></div>
-            <div className="flex items-center gap-3 relative z-10">
-              <div className="w-10 h-10 border border-white/30 rounded-xl flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-inner">
-                <i className="fa-solid fa-scale-balanced text-white text-xl"></i>
-              </div>
-              <div>
-                <h3 className="text-white font-black text-[15px] sm:text-base uppercase tracking-tight leading-none mb-1 shadow-sm">Jurnal Penyesuaian</h3>
-                <p className="text-blue-100/90 text-[10px] sm:text-xs">Sinkronisasi saldo aplikasi & fisik</p>
-              </div>
-            </div>
-            <div className="relative z-10 border border-white/30 rounded-full px-2.5 py-1.5 flex items-center gap-1.5 bg-white/10 backdrop-blur-sm cursor-default hover:bg-white/20 transition-colors">
-              <i className="fa-solid fa-arrows-rotate text-white text-[10px]"></i>
-              <span className="text-white text-[9px] font-black uppercase tracking-widest">Otomatis</span>
-            </div>
-          </div>
-
-          {/* Row 1 */}
-          <div className="grid grid-cols-2 gap-2 mt-1">
-            {/* Saldo Masuk Card */}
-            <div className="bg-white dark:bg-slate-800 rounded-2xl p-3 border-l-4 border-l-emerald-500 shadow-sm relative overflow-hidden flex flex-col justify-center border-t border-r border-b border-slate-100 dark:border-slate-700/50">
-              <div className="absolute top-3 right-3 w-6 h-6 rounded-full bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center">
-                <i className="fa-solid fa-arrow-up text-emerald-500 text-[10px]"></i>
-              </div>
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-6 h-6 rounded-full bg-emerald-600 flex items-center justify-center text-white text-[10px] shadow-sm">
-                  <i className="fa-solid fa-plus"></i>
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-black text-[#003d99] dark:text-blue-400 uppercase tracking-wide">Saldo Masuk</span>
-              </div>
-              <p className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 leading-tight tracking-tight">{formatRupiah(currentIsiBank)}</p>
-              <p className="text-[8px] sm:text-[9px] text-slate-500 dark:text-slate-400 italic mt-1 font-medium">Total tambah saldo hari ini</p>
-            </div>
-
-            {/* Saldo Keluar Card */}
-            <div className="bg-white dark:bg-slate-800 rounded-2xl p-3 border-l-4 border-l-rose-600 shadow-sm relative overflow-hidden flex flex-col justify-center border-t border-r border-b border-slate-100 dark:border-slate-700/50">
-              <div className="absolute top-3 right-3 w-6 h-6 rounded-full bg-rose-50 dark:bg-rose-500/10 flex items-center justify-center">
-                <i className="fa-solid fa-arrow-up text-rose-500 text-[10px]"></i>
-              </div>
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-6 h-6 rounded-full bg-rose-600 flex items-center justify-center text-white text-[10px] shadow-sm">
-                  <i className="fa-solid fa-minus"></i>
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-black text-[#003d99] dark:text-blue-400 uppercase tracking-wide">Saldo Keluar</span>
-              </div>
-              <p className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 leading-tight tracking-tight">-{formatRupiah(currentPenjualanDigital)}</p>
-              <p className="text-[8px] sm:text-[9px] text-slate-500 dark:text-slate-400 italic mt-1 font-medium">Total Transaksi digital (keluar)</p>
-            </div>
-          </div>
-
-          {/* HASIL AKHIR Divider */}
-          <div className="flex items-center justify-center relative my-0.5">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-300 dark:border-slate-600"></div>
-            </div>
-            <div className="relative bg-[#f1f5f9] dark:bg-slate-900 px-3 text-[10px] font-black text-[#0066ff] dark:text-blue-400 uppercase tracking-widest">
-              Hasil Akhir
-            </div>
-          </div>
-
-          {/* Row 2 */}
-          <div className="grid grid-cols-2 gap-2 relative z-0">
-            {/* VS Badge */}
-            <div className="absolute top-[45%] left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 bg-[#0052cc] rounded-full flex items-center justify-center border-[3px] border-white dark:border-slate-800 shadow-md">
-              <span className="text-white text-[9px] sm:text-[10px] font-black uppercase tracking-tighter">VS</span>
-            </div>
-
-            {/* Saldo Pembukuan Card */}
-            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-blue-100 dark:border-slate-700 shadow-sm flex flex-col relative overflow-hidden">
-              {/* Header decorative bg */}
-              <div className="absolute top-0 left-0 right-0 h-16 bg-gradient-to-b from-blue-50 to-transparent dark:from-blue-900/20 dark:to-transparent opacity-80 pointer-events-none"></div>
-
-              <div className="p-2.5 sm:p-3 relative z-10 flex flex-col h-full justify-between gap-2.5">
-                <div>
-                  <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5">
-                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#0066ff] flex items-center justify-center text-white text-[10px] sm:text-xs shrink-0 shadow-sm shadow-blue-500/30">
-                      <i className="fa-solid fa-wallet"></i>
-                    </div>
-                    <span className="text-[8px] sm:text-[9px] font-black text-[#003d99] dark:text-blue-300 uppercase leading-tight tracking-tight line-clamp-2">Saldo Pembukuan</span>
-                  </div>
-                  <p className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-none mb-1">{formatRupiah(currentSaldoBank)}</p>
-                </div>
-
-                <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-1.5 sm:p-2 flex items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 mt-auto">
-                  <div className="text-blue-500 text-xs w-4 text-center shrink-0"><i className="fa-solid fa-book-open"></i></div>
-                  <p className="text-[7px] sm:text-[8px] text-slate-600 dark:text-slate-400 leading-tight font-medium">Pencatatan sisa saldo sistem otomatis</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Saldo Riil Card */}
-            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-blue-100 dark:border-slate-700 shadow-sm flex flex-col relative overflow-hidden">
-              {/* Header decorative bg */}
-              <div className="absolute top-0 left-0 right-0 h-16 bg-gradient-to-b from-blue-50 to-transparent dark:from-blue-900/20 dark:to-transparent opacity-80 pointer-events-none"></div>
-
-              <div className="p-2.5 sm:p-3 relative z-10 flex flex-col h-full justify-between gap-2.5">
-                <div>
-                  <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5">
-                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#0066ff] flex items-center justify-center text-white text-[10px] sm:text-xs shrink-0 shadow-sm shadow-blue-500/30">
-                      <i className="fa-solid fa-building-columns"></i>
-                    </div>
-                    <span className="text-[8px] sm:text-[9px] font-black text-[#003d99] dark:text-blue-300 uppercase leading-tight tracking-tight line-clamp-2">Saldo Real Bank</span>
-                  </div>
-                  <p className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-none mb-1">{formatRupiah(props.saldoReal)}</p>
-                </div>
-
-                <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-1.5 sm:p-2 flex items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 mt-auto">
-                  <div className="text-blue-500 text-xs w-4 text-center shrink-0"><i className="fa-solid fa-mobile-screen"></i></div>
-                  <p className="text-[7px] sm:text-[8px] text-slate-600 dark:text-slate-400 leading-tight font-medium">Pencatatan Saldo Real di Mbanking (Manual)</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Update Button Row */}
-          {props.onUpdateSaldoReal && (
-            <div className="bg-white dark:bg-slate-800 rounded-2xl p-1.5 sm:p-2 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between gap-2 mt-0.5 relative z-10">
-              <div className="flex items-center gap-2 pl-1 overflow-hidden">
-                <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-blue-50 dark:bg-blue-900/30 text-[#0066ff] flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-800/50">
-                  <i className="fa-solid fa-pen text-[9px] sm:text-xs"></i>
-                </div>
-                <div className="w-px h-4 sm:h-5 bg-slate-200 dark:bg-slate-700 shrink-0"></div>
-                <span className="text-[7px] sm:text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest whitespace-nowrap overflow-hidden text-ellipsis">Input Saldo M.Bangking Disini</span>
-              </div>
-
-              <button
-                onClick={() => setShowSaldoRealModal(true)}
-                className="bg-[#0052cc] hover:bg-[#0040a3] active:bg-[#003380] text-white rounded-xl px-3 py-1.5 sm:px-4 sm:py-2.5 flex items-center gap-1.5 sm:gap-2 transition-all shadow-md shadow-blue-500/20 shrink-0"
-              >
-                <i className="fa-solid fa-pen text-[8px] sm:text-[10px]"></i>
-                <span className="text-[8px] sm:text-[10px] font-black uppercase tracking-widest">Update <i className="fa-solid fa-arrow-right ml-0.5 sm:ml-1"></i></span>
-              </button>
-            </div>
-          )}
-
-          {/* Status Selisih/Match */}
-          {(() => {
-            const selisih = props.saldoReal - currentSaldoBank;
-            const isKlop = selisih === 0;
-            const isSurplus = selisih > 0;
-
-            return (
-              <div className={cn(
-                "p-3 sm:p-4 rounded-2xl flex justify-between items-center shadow-lg transition-all mt-0.5",
-                isKlop ? "bg-gradient-to-r from-emerald-500 to-teal-500 shadow-emerald-500/30 text-white" :
-                  isSurplus ? "bg-gradient-to-r from-blue-500 to-indigo-500 shadow-blue-500/30 text-white" : "bg-gradient-to-r from-rose-500 to-red-500 shadow-rose-500/30 text-white"
-              )}>
-                <div>
-                  <p className="text-[10px] sm:text-xs font-black uppercase tracking-widest flex items-center gap-1.5">
-                    {isKlop ? <><i className="fa-solid fa-circle-check"></i> STATUS: KLOP</> :
-                      isSurplus ? <><i className="fa-solid fa-circle-exclamation"></i> STATUS: SURPLUS</> :
-                        <><i className="fa-solid fa-circle-xmark"></i> STATUS: SELISIH</>}
-                  </p>
-                  <p className="text-[7px] sm:text-[9px] opacity-90 font-bold italic mt-0.5">
-                    {isKlop ? 'Sisa saldo di HP cocok dengan catatan' :
-                      isSurplus ? 'Saldo di HP lebih besar dari catatan' : 'Saldo di HP lebih kecil (Uang kurang)'}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="font-black text-xs sm:text-base block leading-none flex items-center justify-end gap-1">{isKlop ? <><i className="fa-solid fa-check text-sm"></i> MATCH</> : formatRupiah(selisih)}</span>
-                  {!isKlop && <span className="text-[7px] sm:text-[8px] font-black opacity-90 uppercase tracking-widest mt-1 block">Periksa Kembali</span>}
-                </div>
-              </div>
-            );
-          })()}
-          {renderPerAppClosingBreakdown()}
+        <div className="mt-4">
+          {renderJurnalRekonsiliasiCard()}
         </div>
 
 
@@ -3867,8 +3791,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       )}
 
       {/* BOTTOM SHEET: PILIH KASIR PENERIMA */}
-      {showKasirPenerimaSheet && (
-        <div className="fixed inset-0 z-[280] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+      {showKasirPenerimaSheet && createPortal(
+        <div className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowKasirPenerimaSheet(false)}></div>
           <div className="bg-white dark:bg-slate-800 w-full sm:max-w-md rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl relative z-10 overflow-hidden animate-in slide-in-from-bottom-10 sm:slide-in-from-bottom-4 duration-300">
             {/* Header */}
@@ -3938,7 +3862,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 })}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL KAS DETAIL (UKURAN POPUP SAMA DENGAN ASET BANK & LACI BERANDA) */}

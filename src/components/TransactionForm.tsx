@@ -4,16 +4,32 @@ import { formatInputRupiah, formatRupiah, cn } from '../lib/utils'
 import { supabase } from '../lib/supabase'
 import { 
   TRANSFER_CHANNELS, 
+  ALL_TRANSFER_CHANNEL_IDS,
   DEFAULT_CUSTOM_BUTTON_LABELS, 
   DEFAULT_POPUP_ITEMS,
   DEFAULT_POPUP_LISTS,
+  DEFAULT_WALLET_SLOTS,
+  DEFAULT_TARIK_SLOTS,
+  EXTRA_WALLET_IDS,
+  MODE_LAYANAN_DEFS,
   mergePopupListWithDefaults,
   getChannelDisplayLabel, 
+  getConfiguredTransferChannels,
+  getVisibleTransferChannels,
+  getConfiguredTarikSources,
+  getVisibleTarikSources,
+  getPopupListKeyForChannel,
   isChannelHidden, 
+  isChannelPpob,
   getTransactionSystemId, 
   isPpobTx, 
   resolveSystemId,
-  TransferSystemId,
+  resolveTarikSourceId,
+  resolveAdminRulesForChannel,
+  syncCustomLabelAliases,
+  type TransferSystemId,
+  type WalletSlotConfig,
+  type TarikSlotConfig,
   parseTransactionDetails 
 } from '../lib/categoryHelper'
 
@@ -189,25 +205,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             ? localStorage.getItem('alphaPro_active_store_id')!
             : undefined;
 
-      // Pastikan sync dua arah antara System ID dan legacy keys
-      const syncedLabels = { ...tempLabels };
-      if (syncedLabels.ewallet) syncedLabels.DANA = syncedLabels.ewallet;
-      else if (syncedLabels.DANA) syncedLabels.ewallet = syncedLabels.DANA;
-
-      if (syncedLabels.PPOB) syncedLabels['ORDER KUOTA'] = syncedLabels.PPOB;
-      else if (syncedLabels['ORDER KUOTA']) syncedLabels.PPOB = syncedLabels['ORDER KUOTA'];
-
-      if (syncedLabels.BANK_2) syncedLabels.FLIP = syncedLabels.BANK_2;
-      else if (syncedLabels.FLIP) syncedLabels.BANK_2 = syncedLabels.FLIP;
-
-      if (syncedLabels.PPOB_2) syncedLabels['SINERGI PULSA'] = syncedLabels.PPOB_2;
-      else if (syncedLabels['SINERGI PULSA']) syncedLabels.PPOB_2 = syncedLabels['SINERGI PULSA'];
-
-      // Hide flags sync
-      if (syncedLabels.HIDE_ewallet !== undefined) syncedLabels.HIDE_DANA = syncedLabels.HIDE_ewallet;
-      if (syncedLabels.HIDE_PPOB !== undefined) syncedLabels['HIDE_ORDER KUOTA'] = syncedLabels.HIDE_PPOB;
-      if (syncedLabels.HIDE_BANK_2 !== undefined) syncedLabels.HIDE_FLIP = syncedLabels.HIDE_BANK_2;
-      if (syncedLabels.HIDE_PPOB_2 !== undefined) syncedLabels['HIDE_SINERGI PULSA'] = syncedLabels.HIDE_PPOB_2;
+      // Pastikan sync dua arah antara System ID, _WALLET_SLOTS_, dan legacy keys
+      const syncedLabels = syncCustomLabelAliases(tempLabels);
 
       const storeKey = effectiveStoreId ? `alphaPro_${effectiveStoreId}_custom_labels` : 'alphaPro_custom_labels';
       setCustomLabels(syncedLabels);
@@ -218,7 +217,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         detail: { labels: syncedLabels, storeId: effectiveStoreId } 
       }));
 
-      const visibleTransfer = ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'].filter(m => !isChannelHidden(m as any, syncedLabels));
+      const visibleTransfer = getVisibleTransferChannels(syncedLabels).map(c => c.id);
       if (visibleTransfer.length > 0) {
         setActiveTransferMethods(visibleTransfer);
         if (isChannelHidden(sumberAplikasi as any, syncedLabels)) {
@@ -278,9 +277,22 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   };
 
   const handleResetCustomLabels = () => {
-    const resetObj: Record<string, any> = { ...DEFAULT_CUSTOM_BUTTON_LABELS };
-    ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2', 'DANA', 'ORDER KUOTA', 'FLIP', 'SINERGI PULSA', 'EDC / ATM', 'QRIS', 'TRANSFER BANK', 'TARIK_DANA', 'GOPAY'].forEach(k => {
-      resetObj['HIDE_' + k] = (k === 'PPOB_2' || k === 'SINERGI PULSA');
+    const resetSlots: Record<string, WalletSlotConfig> = {};
+    Object.values(DEFAULT_WALLET_SLOTS).forEach(s => {
+      resetSlots[s.id] = { ...s };
+    });
+    const resetTarikSlots: Record<string, TarikSlotConfig> = {};
+    Object.values(DEFAULT_TARIK_SLOTS).forEach(s => {
+      resetTarikSlots[s.id] = { ...s };
+    });
+    const resetObj: Record<string, any> = {
+      ...DEFAULT_CUSTOM_BUTTON_LABELS,
+      _WALLET_SLOTS_: resetSlots,
+      _TARIK_SLOTS_: resetTarikSlots
+    };
+    resetObj['TRANSFER BANK'] = 'BANK';
+    ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2', 'APP_6', 'APP_7', 'APP_8', 'APP_9', 'APP_10', 'DANA', 'ORDER KUOTA', 'FLIP', 'SINERGI PULSA', 'EDC / ATM', 'QRIS', 'TRANSFER BANK', 'TARIK_DANA', 'GOPAY', 'TARIK_EDC', 'TARIK_QRIS', 'TARIK_BANK', 'TARIK_GOPAY'].forEach(k => {
+      resetObj['HIDE_' + k] = (k === 'PPOB_2' || k === 'SINERGI PULSA' || EXTRA_WALLET_IDS.includes(k as TransferSystemId));
     });
     setTempLabels(resetObj);
   };
@@ -313,8 +325,15 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [selectedBank, setSelectedBank] = useState('BRI')
   const [selectedSumber, setSelectedSumber] = useState('QRIS')
+  const [tarikMasukAppId, setTarikMasukAppId] = useState<'OWNER' | TransferSystemId>('OWNER')
   const [sumberAplikasi, setSumberAplikasi] = useState('')
-  const [classicPopupMode, setClassicPopupMode] = useState<'BANK'|'ORDER_KUOTA'|'FLIP'|'DANA'|'SINERGI_PULSA'|'AKSESORIS'|null>(null)
+  const [classicPopupMode, setClassicPopupMode] = useState<string | null>(null)
+  const [isMoreAppsPopupOpen, setIsMoreAppsPopupOpen] = useState(false)
+  const configuredChannels = React.useMemo(() => getConfiguredTransferChannels(customLabels), [customLabels]);
+  const visibleChannels = React.useMemo(() => configuredChannels.filter(c => c.enabled && !c.hidden), [configuredChannels]);
+  const frontFourChannels = React.useMemo(() => visibleChannels.slice(0, 4), [visibleChannels]);
+  const extraPopupChannels = React.useMemo(() => visibleChannels.slice(4), [visibleChannels]);
+  const visibleTarikSources = React.useMemo(() => getVisibleTarikSources(customLabels), [customLabels]);
   const [selectedTujuan, setSelectedTujuan] = useState('')
   const [selectedTujuanFee, setSelectedTujuanFee] = useState(0)
   const [tujuanMasuk, setTujuanMasuk] = useState('TUNAI LACI KASIR')
@@ -325,6 +344,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   const [isTujuanModalOpen, setIsTujuanModalOpen] = useState(false)
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false)
   const [showMultiPayInfo, setShowMultiPayInfo] = useState(false)
+  const [showTarikMasukInfo, setShowTarikMasukInfo] = useState(false)
   const [orderKuotaMode, setOrderKuotaMode] = useState<'MODAL_JUAL' | 'NOMINAL_ADMIN'>(() => {
     const username = localStorage.getItem('alphaPro_username') || 'unknown';
     const isExplicit = localStorage.getItem(`app_order_kuota_explicit_${username}`) === 'true';
@@ -565,30 +585,34 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     }
   };
 
+  const normalizeChannelKey = (raw: string): TransferSystemId | null => {
+    if (!raw) return null;
+    if ((ALL_TRANSFER_CHANNEL_IDS as string[]).includes(raw)) return raw as TransferSystemId;
+    if (raw === 'DANA' || raw === 'Dana') return 'ewallet';
+    if (raw === 'ORDER KUOTA' || raw === 'ORDER_KUOTA' || raw === 'Order Kuota') return 'PPOB';
+    if (raw === 'FLIP' || raw === 'Flip') return 'BANK_2';
+    if (raw === 'SINERGI PULSA' || raw === 'SINERGI_PULSA' || raw === 'Sinergi Pulsa') return 'PPOB_2';
+    const resolved = resolveSystemId(raw, customLabels);
+    return (ALL_TRANSFER_CHANNEL_IDS as string[]).includes(resolved)
+      ? (resolved as TransferSystemId)
+      : null;
+  };
+
   const getKategoriForSumber = (src: string): string => {
-    if (src === 'BANK') return (customLabels['BANK'] || 'Bank UOB');
-    if (src === 'ewallet' || src === 'DANA') return (customLabels['ewallet'] || customLabels['DANA'] || 'DANA');
-    if (src === 'PPOB' || src === 'ORDER KUOTA') return (customLabels['PPOB'] || customLabels['ORDER KUOTA'] || 'Order Kuota');
-    if (src === 'BANK_2' || src === 'FLIP') return (customLabels['BANK_2'] || customLabels['FLIP'] || 'Flip');
-    if (src === 'PPOB_2' || src === 'SINERGI PULSA') return (customLabels['PPOB_2'] || customLabels['SINERGI PULSA'] || 'Sinergi Pulsa');
+    const sysId = normalizeChannelKey(src);
+    if (sysId) return getChannelDisplayLabel(sysId, customLabels);
     return src || 'Transfer Bank';
   };
 
-  const getPopupMode = (categoryKey: string): 'BANK' | 'ORDER_KUOTA' | 'FLIP' | 'DANA' | 'SINERGI_PULSA' | null => {
-    if (categoryKey === 'BANK') return 'BANK';
-    if (categoryKey === 'PPOB' || categoryKey === 'ORDER KUOTA' || categoryKey === 'ORDER_KUOTA') return 'ORDER_KUOTA';
-    if (categoryKey === 'BANK_2' || categoryKey === 'FLIP') return 'FLIP';
-    if (categoryKey === 'ewallet' || categoryKey === 'DANA') return 'DANA';
-    if (categoryKey === 'PPOB_2' || categoryKey === 'SINERGI PULSA' || categoryKey === 'SINERGI_PULSA') return 'SINERGI_PULSA';
+  const getPopupMode = (categoryKey: string): string | null => {
+    if (categoryKey === 'AKSESORIS') return 'AKSESORIS';
+    const sysId = normalizeChannelKey(categoryKey);
+    if (sysId) return getPopupListKeyForChannel(sysId);
     return null;
   };
 
   const handleTransferCategoryClick = (categoryKey: string, isExplicitDoubleClick: boolean = false) => {
-    let sysKey = categoryKey;
-    if (categoryKey === 'DANA') sysKey = 'ewallet';
-    if (categoryKey === 'ORDER KUOTA') sysKey = 'PPOB';
-    if (categoryKey === 'FLIP') sysKey = 'BANK_2';
-    if (categoryKey === 'SINERGI PULSA') sysKey = 'PPOB_2';
+    const sysKey = normalizeChannelKey(categoryKey) || categoryKey;
 
     const mode = getPopupMode(sysKey);
     const isAlreadyActive = (sumberAplikasi === sysKey);
@@ -639,7 +663,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     if (name && name.trim()) {
       const trimmedName = name.trim().toUpperCase();
       let fee = 0;
-      if (classicPopupMode === 'ORDER_KUOTA' || classicPopupMode === 'FLIP' || classicPopupMode === 'BANK' || classicPopupMode === 'DANA' || classicPopupMode === 'SINERGI_PULSA') {
+      if (classicPopupMode !== 'AKSESORIS') {
         const feeStr = window.prompt(`Atur Fee Aplikasi untuk "${trimmedName}":\n(Isi nominal angka fee, atau isi 0 jika tidak ada fee)`, "0");
         if (feeStr !== null) {
           const cleanDigits = feeStr.trim().replace(/[^0-9]/g, '');
@@ -709,32 +733,16 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           }
         }
 
-        // Normalize any legacy names to System IDs
-        const normalized = Array.from(new Set(methods.map(m => {
-          if (m === 'DANA' || m === 'ewallet') return 'ewallet';
-          if (m === 'ORDER KUOTA' || m === 'Order Kuota' || m === 'PPOB') return 'PPOB';
-          if (m === 'FLIP' || m === 'Flip' || m === 'BANK_2') return 'BANK_2';
-          if (m === 'SINERGI PULSA' || m === 'Sinergi Pulsa' || m === 'PPOB_2') return 'PPOB_2';
-          if (m === 'TRANSFER BANK' || m === 'Transfer Bank' || m === 'BANK') return 'BANK';
-          return m;
-        })));
-
-        // Pastikan seluruh 5 channel default ada
-        const fullList: TransferSystemId[] = ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'];
-        fullList.forEach(ch => {
-          if (!normalized.includes(ch)) normalized.push(ch);
-        });
-
-        const visible = normalized.filter(m => !isChannelHidden(m as TransferSystemId, customLabels));
-        const finalMethods = visible.length > 0 ? visible : fullList;
+        const visible = getVisibleTransferChannels(customLabels).map(c => c.id);
+        const finalMethods = visible.length > 0 ? visible : [...ALL_TRANSFER_CHANNEL_IDS];
         setActiveTransferMethods(finalMethods);
         setSumberAplikasi(prev => {
-          const normPrev = prev === 'DANA' ? 'ewallet' : prev === 'ORDER KUOTA' ? 'PPOB' : prev === 'FLIP' ? 'BANK_2' : prev === 'SINERGI PULSA' ? 'PPOB_2' : prev;
-          return finalMethods.includes(normPrev) ? normPrev : (finalMethods[0] || 'BANK');
+          const normPrev = normalizeChannelKey(prev) || prev;
+          return finalMethods.includes(normPrev as TransferSystemId) ? normPrev : (finalMethods[0] || 'BANK');
         });
       } catch (e) {
-        const fallback = (['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2'] as TransferSystemId[]).filter(m => !isChannelHidden(m, customLabels));
-        setActiveTransferMethods(fallback.length > 0 ? fallback : ['BANK', 'ewallet', 'PPOB', 'BANK_2', 'PPOB_2']);
+        const fallback = getVisibleTransferChannels(customLabels).map(c => c.id);
+        setActiveTransferMethods(fallback.length > 0 ? fallback : [...ALL_TRANSFER_CHANNEL_IDS]);
       }
     };
     handleUpdate();
@@ -742,27 +750,39 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     return () => window.removeEventListener('alphaSyncUpdate', handleUpdate);
   }, [activeStoreId, presets, customLabels]);
 
-  React.useEffect(() => {
-    const isCurrentTarikHidden = (
-      (selectedSumber === 'QRIS' && customLabels['HIDE_QRIS']) ||
-      (selectedSumber === 'DANA' && customLabels['HIDE_TARIK_DANA']) ||
-      ((selectedSumber === 'ATM' || selectedSumber === 'ATM/EDC') && customLabels['HIDE_EDC / ATM']) ||
-      (selectedSumber === 'GOPAY' && customLabels['HIDE_GOPAY']) ||
-      ((selectedSumber === 'BANK' || selectedSumber === 'TRANSFER') && customLabels['HIDE_TRANSFER BANK'])
-    );
-    if (isCurrentTarikHidden) {
-      const visibleTarik = ITEMS['TARIK_TUNAI'].filter(item => {
-        const hKey = item.id === 'DANA' ? 'HIDE_TARIK_DANA' : 'HIDE_' + item.id;
-        return !customLabels[hKey];
-      });
-      if (visibleTarik.length > 0) {
-        const first = visibleTarik[0];
-        const val = first.name === 'EDC/ATM' ? 'ATM/EDC' : first.name === 'TRANSFER' ? 'BANK' : first.name;
-        setSelectedSumber(val);
-        setTujuanMasuk(val);
-      }
+  const handleSelectTarikMasukApp = (nextVal: string) => {
+    const val = (nextVal || 'OWNER') as 'OWNER' | TransferSystemId;
+    setTarikMasukAppId(val);
+    setSelectedTujuanFee(0);
+    setIsKetAuto(true);
+    if (val !== 'OWNER') {
+      setSelectedSumber('');
+      setTujuanMasuk(getChannelDisplayLabel(val, customLabels));
+    } else if (!selectedSumber && visibleTarikSources.length > 0) {
+      const first = visibleTarikSources[0];
+      setSelectedSumber(first.valueToken);
+      setTujuanMasuk(first.valueToken);
     }
-  }, [customLabels, selectedSumber]);
+  };
+
+  React.useEffect(() => {
+    if (tarikMasukAppId !== 'OWNER') return;
+    const curTarikId = resolveTarikSourceId(selectedSumber, customLabels);
+    const isCurrentTarikHidden = curTarikId
+      ? !visibleTarikSources.some(s => s.id === curTarikId)
+      : false;
+    if (isCurrentTarikHidden && visibleTarikSources.length > 0) {
+      const first = visibleTarikSources[0];
+      setSelectedSumber(first.valueToken);
+      setTujuanMasuk(first.valueToken);
+    }
+  }, [visibleTarikSources, customLabels, selectedSumber, tarikMasukAppId]);
+
+  React.useEffect(() => {
+    if (tarikMasukAppId !== 'OWNER' && !visibleChannels.some(c => c.id === tarikMasukAppId)) {
+      setTarikMasukAppId('OWNER');
+    }
+  }, [visibleChannels, tarikMasukAppId]);
   // --- KALKULATOR STATE ---
   const [showCalc, setShowCalc] = useState(false)
   const [calcDisplay, setCalcDisplay] = useState('0')
@@ -900,11 +920,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
     // Mode TARIK TUNAI
     if (activeMode === 'TARIK') {
-      const tarikSubLabel = selectedSumber === 'DANA' 
-        ? (customLabels['TARIK_DANA'] || 'DANA') 
-        : (selectedSumber === 'BANK' || selectedSumber === 'TRANSFER')
-        ? 'BANK'
-        : (customLabels[selectedSumber] || selectedSumber);
+      if (tarikMasukAppId !== 'OWNER') {
+        const appDisplay = getChannelDisplayLabel(tarikMasukAppId, customLabels).trim();
+        return `${level1} > ${appDisplay}`.toUpperCase();
+      }
+      const matchedTarik = getConfiguredTarikSources(customLabels).find(
+        s => s.id === resolveTarikSourceId(selectedSumber, customLabels)
+      );
+      const tarikSubLabel = matchedTarik?.label || selectedSumber;
       
       if (selectedSumber) {
         return `${level1} > ${tarikSubLabel}`.toUpperCase();
@@ -931,6 +954,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     selectedBank, 
     selectedTujuan, 
     selectedSumber, 
+    tarikMasukAppId,
     popupLists, 
     customLabels, 
     isLainnyaActive, 
@@ -983,20 +1007,45 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
     const activeChannelSysId: TransferSystemId | null = (() => {
       if (activeMode !== 'DIGITAL') return null;
-      const raw = (sumberAplikasi || '').trim();
-      if (raw === 'BANK' || raw === 'ewallet' || raw === 'BANK_2' || raw === 'PPOB' || raw === 'PPOB_2') {
-        return raw;
-      }
-      const upper = raw.toUpperCase();
-      if (upper === 'DANA') return 'ewallet';
-      if (upper === 'FLIP') return 'BANK_2';
-      if (upper === 'ORDER KUOTA') return 'PPOB';
-      if (upper === 'SINERGI PULSA') return 'PPOB_2';
-      return null;
+      return normalizeChannelKey(sumberAplikasi);
     })();
 
     const renderWalletLiveBadge = () => {
-      if (!walletMode || activeMode !== 'DIGITAL' || !activeChannelSysId || !walletBalances) return null;
+      if (!walletMode || !walletBalances) return null;
+      if (activeMode === 'TARIK') {
+        if (tarikMasukAppId === 'OWNER') {
+          const curDompetOwner = walletBalances['OWNER_NON_TUNAI'] ?? 0;
+          const pokokMasuk = m > 0 ? Math.max(0, isAdminNonTunai ? m - a : m) : 0;
+          return (
+            <div className="bg-slate-50 border border-slate-200 px-3 py-1 rounded-xl flex items-center justify-between gap-2">
+              <span className="text-[9.5px] font-bold text-slate-600 truncate">
+                Masuk: <b className="text-slate-800">Dompet Owner (Non Tunai)</b>
+              </span>
+              {m > 0 && (
+                <span className="text-[9px] font-black text-emerald-700 whitespace-nowrap shrink-0 tabular-nums">
+                  +{formatRupiah(pokokMasuk + (isAdminNonTunai ? a : 0))} (Saldo: {formatRupiah(curDompetOwner + pokokMasuk + (isAdminNonTunai ? a : 0))})
+                </span>
+              )}
+            </div>
+          );
+        }
+        const curSaldo = walletBalances[tarikMasukAppId] ?? 0;
+        const appLabel = getChannelDisplayLabel(tarikMasukAppId, customLabels);
+        const masukKeApp = m;
+        return (
+          <div className="bg-emerald-50/80 border border-emerald-200 px-3 py-1 rounded-xl flex items-center justify-between gap-2">
+            <span className="text-[9.5px] font-bold text-emerald-900 truncate">
+              Masuk {appLabel}: <b className="text-emerald-950">{formatRupiah(curSaldo)}</b>
+            </span>
+            {m > 0 && (
+              <span className="text-[9px] font-black text-emerald-700 whitespace-nowrap shrink-0 tabular-nums">
+                +{formatRupiah(masukKeApp)} → {formatRupiah(curSaldo + masukKeApp)}
+              </span>
+            )}
+          </div>
+        );
+      }
+      if (activeMode !== 'DIGITAL' || !activeChannelSysId) return null;
       const sisaSaldo = walletBalances[activeChannelSysId] ?? 0;
       const appLabel = getChannelDisplayLabel(activeChannelSysId, customLabels);
       const modalKeluar = m > 0 ? m + (selectedTujuanFee || 0) : 0;
@@ -1351,20 +1400,19 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   const [isAdminManuallyEdited, setIsAdminManuallyEdited] = useState(false);
 
   React.useEffect(() => {
-    if (isPpobTx({ kategori }, customLabels) || !kategori || !activeStoreId) return;
+    if ((activeMode && activeMode !== 'DIGITAL' && activeMode !== 'TARIK') || !kategori || !activeStoreId) return;
     if (isAdminManuallyEdited) return; // Prevent overwriting if user typed manually
     
     try {
       if (adminRules) {
         const sysId = getTransactionSystemId({ kategori }, customLabels);
-        const catRules = adminRules[kategori] || 
-          (sysId ? adminRules[sysId] : undefined) || 
-          (sysId === 'ewallet' ? adminRules['DANA'] : undefined) || 
-          (sysId === 'BANK' ? adminRules['Transfer Bank'] : undefined) || 
-          (sysId === 'BANK_2' ? adminRules['FLIP'] : undefined) || 
-          (sysId === 'PPOB_2' ? adminRules['Sinergi Pulsa'] : undefined) || [];
+        const channelKeyForAdmin = activeMode === 'TARIK'
+          ? 'TARIK'
+          : (normalizeChannelKey(sumberAplikasi) || sysId || kategori);
+        const catRules = resolveAdminRulesForChannel(adminRules, channelKeyForAdmin, customLabels);
+        if (!catRules || catRules.length === 0) return;
+
         const numNominal = parseInt(nominal.replace(/[^0-9]/g, '')) || 0;
-        
         let foundAdmin = 0;
         for (const rule of catRules) {
           if (numNominal <= rule.max) {
@@ -1386,7 +1434,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     } catch (e) {
       console.error('Failed to parse admin rules', e);
     }
-  }, [nominal, kategori, activeStoreId, isAdminManuallyEdited, setAdmin, adminRules]);
+  }, [nominal, kategori, activeMode, sumberAplikasi, customLabels, activeStoreId, isAdminManuallyEdited, setAdmin, adminRules]);
   
   // --- KALKULATOR LOGIC ---
   const handleCalcBtn = (btn: string) => {
@@ -1622,7 +1670,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     const pModal = Number(p.modal) || 0;
     const pJual = Number(p.jual) || 0;
     const pSysId = resolveSystemId(pCat, customLabels);
-    const isOrderKuota = pSysId === 'PPOB' || pSysId === 'PPOB_2' || pCat.toLowerCase() === 'order kuota';
+    const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
     const hasPresetPricing = pModal > 0 && pJual > 0;
 
     // 1. Sinkronkan nama tujuan transaksi sesuai produk preset otomatis
@@ -1713,13 +1761,16 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     
     // Combine manual keterangan with auto prefix (Format 2 Baris: Opsi A)
     let finalKeteranganBase = '';
+    const isMasukDompetApp = activeMode === 'TARIK' && tarikMasukAppId !== 'OWNER';
+    const selectedTarikSlot = (activeMode === 'TARIK' && !isMasukDompetApp)
+      ? getConfiguredTarikSources(customLabels).find(s => s.id === resolveTarikSourceId(selectedSumber, customLabels))
+      : undefined;
     if (activeMode === 'TARIK') {
-      const tarikSubLabel = selectedSumber === 'DANA' 
-        ? (customLabels['TARIK_DANA'] || 'DANA') 
-        : (selectedSumber === 'BANK' || selectedSumber === 'TRANSFER')
-        ? 'Bank'
-        : (customLabels[selectedSumber] || selectedSumber);
-      const tarikPrefix = `TARIK TUNAI > ${tarikSubLabel}`.toUpperCase();
+      const tarikLevel1 = (customLabels['TARIK'] || 'TARIK TUNAI').toString().trim();
+      const tarikSubLabel = isMasukDompetApp
+        ? getChannelDisplayLabel(tarikMasukAppId, customLabels).trim()
+        : (selectedTarikSlot?.label || selectedSumber || 'QRIS');
+      const tarikPrefix = `${tarikLevel1} > ${tarikSubLabel}`.toUpperCase();
       const cleanManualKet = keterangan.replace(/^TARIK_TUNAI\|/i, '').trim();
       finalKeteranganBase = cleanManualKet ? `${tarikPrefix}\n${cleanManualKet}` : tarikPrefix;
     } else {
@@ -1743,6 +1794,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       let ketAksesoris = finalKeteranganBase
       if (isNonTunai && !ketAksesoris.toUpperCase().includes('[NON_TUNAI]')) {
         ketAksesoris += ' [NON_TUNAI]'
+      }
+      if (!ketAksesoris.toUpperCase().includes('[SYS:')) {
+        ketAksesoris = `${ketAksesoris} [SYS:AKSESORIS]`.trim();
       }
       onSave(
         { kategori, nominal, admin: '0', keterangan: ketAksesoris }, 
@@ -1828,6 +1882,17 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       if (activeMode === 'DIGITAL' && sumberAplikasi && !withSysKet.includes('[SYS:')) {
         withSysKet = `${withSysKet} [SYS:${sumberAplikasi}]`.trim();
       }
+      if (activeMode === 'TARIK') {
+        if (!withSysKet.includes('[SYS:')) {
+          withSysKet = `${withSysKet} [SYS:TARIK]`.trim();
+        }
+        if (selectedTarikSlot && !withSysKet.includes('[TARIK_ID:')) {
+          withSysKet = `${withSysKet} [TARIK_ID:${selectedTarikSlot.id}]`.trim();
+        }
+        if (tarikMasukAppId !== 'OWNER' && !withSysKet.includes('[MASUK_APP:')) {
+          withSysKet = `${withSysKet} [MASUK_APP:${tarikMasukAppId}]`.trim();
+        }
+      }
       
       if (tujuanMasuk === '2X BAYAR (TUNAI & NON TUNAI)') {
         const nonTunaiAmount = parseInt(nominalNonTunaiSplit.replace(/\D/g, '') || '0', 10)
@@ -1878,9 +1943,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       setNominalCashSplit('')
       setNominalNonTunaiSplit('')
       setSelectedTujuanFee(0)
+      setTarikMasukAppId('OWNER')
+      if (!selectedSumber && visibleTarikSources.length > 0) {
+        setSelectedSumber(visibleTarikSources[0].valueToken)
+      }
     }
     setPrevSaving(isSaving)
-  }, [isSaving, prevSaving])
+  }, [isSaving, prevSaving, selectedSumber, visibleTarikSources])
 
   return (
     <div className={cn("relative w-full outline-none font-sans rounded-3xl overflow-hidden", activeTheme !== 'TEMA_3' ? "pb-3 pt-2.5" : "pb-4 pt-3")} onKeyDown={handleGlobalKeyDown} tabIndex={0}>
@@ -2123,9 +2192,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   <i className="fa-solid fa-chevron-down text-[8px] opacity-70 ml-0.5 group-hover:translate-y-0.5 transition-transform"></i>
                 </button>
               </div>
-              <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).length)}, minmax(0, 1fr))` }}>
-                {SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).map(src => {
-                  const isSel = (sumberAplikasi === src.id) || (src.id === 'ewallet' && sumberAplikasi === 'DANA') || (src.id === 'PPOB' && sumberAplikasi === 'ORDER KUOTA') || (src.id === 'BANK_2' && sumberAplikasi === 'FLIP') || (src.id === 'PPOB_2' && sumberAplikasi === 'SINERGI PULSA');
+              <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, frontFourChannels.length + (extraPopupChannels.length > 0 ? 1 : 0))}, minmax(0, 1fr))` }}>
+                {frontFourChannels.map(src => {
+                  const normSumber = normalizeChannelKey(sumberAplikasi);
+                  const isSel = normSumber === src.id || sumberAplikasi === src.id;
                   return (
                     <button
                       key={src.id}
@@ -2144,11 +2214,41 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                       <div className={cn("w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center mb-0.5 shrink-0", isSel ? "bg-[#0c1f44] text-white" : "bg-blue-50 text-[#0066ff]")}>
                         <i className={cn("fa-solid text-[10px] sm:text-xs", src.icon)}></i>
                       </div>
-                      <span className={cn("text-[7.5px] sm:text-[8.5px] font-black leading-tight text-center truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-gray-700")}>{getChannelDisplayLabel(src.id, customLabels)}</span>
+                      <span className={cn("text-[7.5px] sm:text-[8.5px] font-black leading-tight text-center truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-gray-700")}>{src.label}</span>
                       <span className="text-[6px] sm:text-[6.5px] font-bold text-gray-400 leading-none truncate">{src.sub}</span>
                     </button>
                   )
                 })}
+                {extraPopupChannels.length > 0 && (() => {
+                  const normSumber = normalizeChannelKey(sumberAplikasi);
+                  const activeExtra = extraPopupChannels.find(c => c.id === normSumber);
+                  const isSel = Boolean(activeExtra);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setIsMoreAppsPopupOpen(true)}
+                      className={cn(
+                        "relative flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl border-2 transition-all duration-300 min-w-0 cursor-pointer",
+                        isSel ? "border-[#0c1f44] bg-blue-50/40 shadow-sm scale-[1.02]" : "border-dashed border-slate-300 hover:border-blue-400 bg-slate-50/70"
+                      )}
+                    >
+                      {isSel && (
+                        <div className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center border border-white shadow-sm z-10">
+                          <i className="fa-solid fa-check text-[6.5px]"></i>
+                        </div>
+                      )}
+                      <div className={cn("w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center mb-0.5 shrink-0", isSel ? "bg-[#0c1f44] text-white" : "bg-slate-200 text-slate-600")}>
+                        <i className={cn("fa-solid text-[10px] sm:text-xs", activeExtra ? activeExtra.icon : "fa-grip")}></i>
+                      </div>
+                      <span className={cn("text-[7.5px] sm:text-[8.5px] font-black leading-tight text-center truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-slate-700")}>
+                        {activeExtra ? activeExtra.label : 'Lainnya'}
+                      </span>
+                      <span className="text-[6px] sm:text-[6.5px] font-bold text-slate-400 leading-none truncate">
+                        +{extraPopupChannels.length} App
+                      </span>
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -2157,22 +2257,57 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         {/* Quick Picker - Sumber (Tarik Tunai) */}
         {activeMode === 'TARIK' && (
           <div className="animate-in fade-in slide-in-from-top-2 duration-300 bg-gray-50/80 rounded-2xl border border-gray-100 p-2">
-            <div className="flex items-center justify-between mb-1.5">
-              <p className="text-[9px] font-black text-gray-500 uppercase tracking-widest flex items-center gap-1"><i className="fa-solid fa-credit-card text-emerald-500"></i> Pilih Sumber Masuk:</p>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <p className="text-[9px] font-black text-gray-600 uppercase tracking-widest flex items-center gap-1 shrink-0">
+                <i className="fa-solid fa-credit-card text-emerald-500"></i> Pilih Sumber Masuk:
+              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <select
+                  value={tarikMasukAppId}
+                  onChange={e => handleSelectTarikMasukApp(e.target.value)}
+                  className={cn(
+                    "text-[9.5px] font-black rounded-xl border px-2 py-1 outline-none transition-all cursor-pointer max-w-[165px] truncate",
+                    tarikMasukAppId === 'OWNER'
+                      ? "bg-white border-gray-200 text-slate-700"
+                      : "bg-emerald-50 border-emerald-400 text-emerald-800"
+                  )}
+                  title="Pilih tujuan dompet aplikasi untuk uang non-tunai masuk"
+                >
+                  <option value="OWNER">Dompet Owner (Default)</option>
+                  {visibleChannels.map(ch => (
+                    <option key={ch.id} value={ch.id}>
+                      Masuk: {ch.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowTarikMasukInfo(true);
+                  }}
+                  title="Info Tujuan Uang Masuk Tarik Tunai"
+                  aria-label="Penjelasan Tujuan Uang Masuk Tarik Tunai"
+                  className="w-5 h-5 rounded-full bg-slate-200 hover:bg-blue-100 text-slate-700 hover:text-[#0066ff] flex items-center justify-center text-[10px] font-black leading-none transition-colors shrink-0 cursor-pointer"
+                >
+                  !
+                </button>
+              </div>
             </div>
-            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, ITEMS['TARIK_TUNAI'].filter(item => !customLabels[item.id === 'DANA' ? 'HIDE_TARIK_DANA' : 'HIDE_' + item.id]).length)}, minmax(0, 1fr))` }}>
-              {ITEMS['TARIK_TUNAI'].filter(item => !customLabels[item.id === 'DANA' ? 'HIDE_TARIK_DANA' : 'HIDE_' + item.id]).map((item) => {
-                const isSelected = selectedSumber === (item.name === 'EDC/ATM' ? 'ATM/EDC' : item.name === 'TRANSFER' ? 'BANK' : item.name);
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTarikSources.length)}, minmax(0, 1fr))` }}>
+              {visibleTarikSources.map((item) => {
+                const isSelected = tarikMasukAppId === 'OWNER' && resolveTarikSourceId(selectedSumber, customLabels) === item.id;
                 return (
                   <button
                     key={item.id}
                     onClick={() => { 
-                      const val = item.name === 'EDC/ATM' ? 'ATM/EDC' : item.name === 'TRANSFER' ? 'BANK' : item.name;
-                      setSelectedSumber(val); 
+                      setTarikMasukAppId('OWNER');
+                      setSelectedSumber(item.valueToken); 
                       setSelectedTujuanFee(0);
                       setIsKetAuto(true);
                       setSumberAplikasi('TUNAI LACI KASIR');
-                      setTujuanMasuk(val);
+                      setTujuanMasuk(item.valueToken);
                       setTimeout(() => keteranganRef.current?.focus(), 100);
                     }}
                     className={cn(
@@ -2194,7 +2329,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     <span className={cn(
                       "text-[8px] font-black uppercase text-center leading-tight",
                       isSelected ? "text-[#0c1f44]" : "text-gray-500"
-                    )}>{item.id === 'DANA' ? (customLabels['TARIK_DANA'] || 'DANA') : (item.id === 'TRANSFER BANK' || item.name === 'TRANSFER') ? 'BANK' : (customLabels[item.id] || item.name)}</span>
+                    )}>{item.label}</span>
                   </button>
                 )
               })}
@@ -2324,7 +2459,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   const pKet = p.keterangan || '';
                   const pModal = Number(p.modal) || 0;
                   const pJual = Number(p.jual) || 0;
-                  const isOrderKuota = pCat.toLowerCase() === 'order kuota';
+                  const pSysId = resolveSystemId(pCat, customLabels);
+                  const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
                   return (
                     <button
                       key={p.id}
@@ -2673,20 +2809,21 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         {/* SUMBER / METODE */}
         {activeMode === 'DIGITAL' && (
           <div className="mb-1.5 px-3">
-            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).length)}, minmax(0, 1fr))` }}>
-              {SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).map(src => {
-                const isSel = (sumberAplikasi === src.id) || (src.id === 'ewallet' && sumberAplikasi === 'DANA') || (src.id === 'PPOB' && sumberAplikasi === 'ORDER KUOTA') || (src.id === 'BANK_2' && sumberAplikasi === 'FLIP') || (src.id === 'PPOB_2' && sumberAplikasi === 'SINERGI PULSA');
-                // Warna icon per sumber
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, frontFourChannels.length + (extraPopupChannels.length > 0 ? 1 : 0))}, minmax(0, 1fr))` }}>
+              {frontFourChannels.map(src => {
+                const normSumber = normalizeChannelKey(sumberAplikasi);
+                const isSel = normSumber === src.id || sumberAplikasi === src.id;
                 const iconColors: Record<string, string> = {
                   'BANK': 'bg-[#0066ff]',
                   'ewallet': 'bg-blue-500',
-                  'DANA': 'bg-blue-500',
                   'PPOB': 'bg-amber-500',
-                  'ORDER KUOTA': 'bg-amber-500',
                   'BANK_2': 'bg-orange-500',
-                  'FLIP': 'bg-orange-500',
                   'PPOB_2': 'bg-teal-500',
-                  'SINERGI PULSA': 'bg-teal-500',
+                  'APP_6': 'bg-purple-600',
+                  'APP_7': 'bg-indigo-600',
+                  'APP_8': 'bg-cyan-600',
+                  'APP_9': 'bg-rose-600',
+                  'APP_10': 'bg-emerald-600'
                 };
                 return (
                   <button
@@ -2709,31 +2846,96 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     )}>
                       <i className={cn("fa-solid text-[10px] sm:text-[11px]", src.icon, isSel ? "text-white" : "text-slate-500")}></i>
                     </div>
-                    <span className={cn("text-[7.5px] sm:text-[8px] font-black uppercase tracking-tight text-center leading-tight truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-gray-600")}>{getChannelDisplayLabel(src.id, customLabels)}</span>
+                    <span className={cn("text-[7.5px] sm:text-[8px] font-black uppercase tracking-tight text-center leading-tight truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-gray-600")}>{src.label}</span>
                   </button>
                 )
               })}
+              {extraPopupChannels.length > 0 && (() => {
+                const normSumber = normalizeChannelKey(sumberAplikasi);
+                const activeExtra = extraPopupChannels.find(c => c.id === normSumber);
+                const isSel = Boolean(activeExtra);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setIsMoreAppsPopupOpen(true)}
+                    className={cn(
+                      "relative flex flex-col items-center justify-center gap-0.5 sm:gap-1 py-1.5 px-0.5 rounded-2xl border-2 transition-all duration-200 overflow-hidden min-w-0 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.08)] cursor-pointer",
+                      isSel ? "bg-emerald-50/50 border-emerald-500 shadow-[0_3px_10px_-3px_rgba(16,185,129,0.3)] scale-[1.01]" : "bg-slate-50 border-dashed border-slate-300 hover:border-blue-300 hover:bg-blue-50/40"
+                    )}
+                  >
+                    {isSel && (
+                      <div className="absolute top-0 right-0 w-7 h-7 bg-emerald-500 rotate-45 translate-x-3.5 -translate-y-3.5 z-10">
+                        <i className="fa-solid fa-check text-white text-[7px] absolute bottom-0.5 left-3 -rotate-45"></i>
+                      </div>
+                    )}
+                    <div className={cn(
+                      "w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-all shrink-0",
+                      isSel ? "bg-[#004A8B] text-white" : "bg-slate-200 text-slate-600"
+                    )}>
+                      <i className={cn("fa-solid text-[10px] sm:text-[11px]", activeExtra ? activeExtra.icon : "fa-grip")}></i>
+                    </div>
+                    <span className={cn("text-[7.5px] sm:text-[8px] font-black uppercase tracking-tight text-center leading-tight truncate w-full px-0.5", isSel ? "text-[#0c1f44]" : "text-slate-700")}>
+                      {activeExtra ? activeExtra.label : `Lainnya (${extraPopupChannels.length})`}
+                    </span>
+                  </button>
+                )
+              })()}
             </div>
           </div>
         )}
         {activeMode === 'TARIK' && (
           <div className="mb-2 px-3">
-            <div className="flex items-center justify-between mb-1.5">
-              <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest flex items-center gap-1"><i className="fa-solid fa-credit-card text-emerald-500"></i> Pilih Sumber Masuk:</p>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest flex items-center gap-1 shrink-0">
+                <i className="fa-solid fa-credit-card text-emerald-500"></i> Pilih Sumber Masuk:
+              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <select
+                  value={tarikMasukAppId}
+                  onChange={e => handleSelectTarikMasukApp(e.target.value)}
+                  className={cn(
+                    "text-[9.5px] font-black rounded-xl border px-2 py-1 outline-none transition-all cursor-pointer max-w-[165px] truncate",
+                    tarikMasukAppId === 'OWNER'
+                      ? "bg-white border-slate-200 text-slate-700"
+                      : "bg-emerald-50 border-emerald-400 text-emerald-800"
+                  )}
+                  title="Pilih tujuan dompet aplikasi untuk uang non-tunai masuk"
+                >
+                  <option value="OWNER">Dompet Owner (Default)</option>
+                  {visibleChannels.map(ch => (
+                    <option key={ch.id} value={ch.id}>
+                      Masuk: {ch.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowTarikMasukInfo(true);
+                  }}
+                  title="Info Tujuan Uang Masuk Tarik Tunai"
+                  aria-label="Penjelasan Tujuan Uang Masuk Tarik Tunai"
+                  className="w-5 h-5 rounded-full bg-slate-200 hover:bg-blue-100 text-slate-700 hover:text-[#0066ff] flex items-center justify-center text-[10px] font-black leading-none transition-colors shrink-0 cursor-pointer"
+                >
+                  !
+                </button>
+              </div>
             </div>
-            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, ITEMS['TARIK_TUNAI'].filter(item => !customLabels[item.id === 'DANA' ? 'HIDE_TARIK_DANA' : 'HIDE_' + item.id]).length)}, minmax(0, 1fr))` }}>
-              {ITEMS['TARIK_TUNAI'].filter(item => !customLabels[item.id === 'DANA' ? 'HIDE_TARIK_DANA' : 'HIDE_' + item.id]).map((item) => {
-                const isSelected = selectedSumber === (item.name === 'EDC/ATM' ? 'ATM/EDC' : item.name === 'TRANSFER' ? 'BANK' : item.name);
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTarikSources.length)}, minmax(0, 1fr))` }}>
+              {visibleTarikSources.map((item) => {
+                const isSelected = tarikMasukAppId === 'OWNER' && resolveTarikSourceId(selectedSumber, customLabels) === item.id;
                 return (
                   <button
                     key={item.id}
                     onClick={() => { 
-                      const val = item.name === 'EDC/ATM' ? 'ATM/EDC' : item.name === 'TRANSFER' ? 'BANK' : item.name;
-                      setSelectedSumber(val); 
+                      setTarikMasukAppId('OWNER');
+                      setSelectedSumber(item.valueToken); 
                       setSelectedTujuanFee(0);
                       setIsKetAuto(true);
                       setSumberAplikasi('TUNAI LACI KASIR');
-                      setTujuanMasuk(val);
+                      setTujuanMasuk(item.valueToken);
                     }}
                     className={cn(
                       "flex flex-col items-center justify-center gap-1 p-2 rounded-xl border-2 transition-all duration-300 relative bg-white overflow-hidden",
@@ -2754,7 +2956,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     <span className={cn(
                       "text-[8px] font-black uppercase text-center leading-tight",
                       isSelected ? "text-[#0c1f44]" : "text-gray-500"
-                    )}>{item.id === 'DANA' ? (customLabels['TARIK_DANA'] || 'DANA') : (item.id === 'TRANSFER BANK' || item.name === 'TRANSFER') ? 'BANK' : (customLabels[item.id] || item.name)}</span>
+                    )}>{item.label}</span>
                   </button>
                 )
               })}
@@ -2941,7 +3143,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   const pKet = p.keterangan || '';
                   const pModal = Number(p.modal) || 0;
                   const pJual = Number(p.jual) || 0;
-                  const isOrderKuota = pCat.toLowerCase() === 'order kuota';
+                  const pSysId = resolveSystemId(pCat, customLabels);
+                  const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
                   return (
                     <button
                       key={p.id}
@@ -3394,7 +3597,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   const pKet = p.keterangan || '';
                   const pModal = Number(p.modal) || 0;
                   const pJual = Number(p.jual) || 0;
-                  const isOrderKuota = pCat.toLowerCase() === 'order kuota';
+                  const pSysId = resolveSystemId(pCat, customLabels);
+                  const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
                   return (
                     <button
                       key={p.id}
@@ -3717,7 +3921,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setIsSumberModalOpen(false)}>
           <div className="bg-white w-[85%] max-w-[280px] rounded-[20px] overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
             <div className="flex flex-col py-2">
-              {SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).map((src, idx, arr) => (
+              {visibleChannels.map((src, idx, arr) => (
                 <button 
                   key={src.id}
                   onClick={() => {
@@ -3733,8 +3937,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                     idx !== arr.length - 1 && "border-b border-gray-100"
                   )}
                 >
-                  <span className="text-[15px] font-black text-slate-800">{getChannelDisplayLabel(src.id, customLabels)}</span>
-                  {(sumberAplikasi === src.id || (src.id === 'ewallet' && sumberAplikasi === 'DANA') || (src.id === 'PPOB' && sumberAplikasi === 'ORDER KUOTA') || (src.id === 'BANK_2' && sumberAplikasi === 'FLIP') || (src.id === 'PPOB_2' && sumberAplikasi === 'SINERGI PULSA')) ? (
+                  <span className="text-[15px] font-black text-slate-800">{src.label}</span>
+                  {(normalizeChannelKey(sumberAplikasi) === src.id || sumberAplikasi === src.id) ? (
                     <div className="flex items-center justify-center w-[22px] h-[22px] rounded-full border-[3px] border-[#293659]">
                       <div className="w-[10px] h-[10px] rounded-full bg-[#293659]"></div>
                     </div>
@@ -3932,9 +4136,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 {/* Kolom Kanan: Pilihan Menu */}
                 <div className="flex-1 flex flex-col overflow-y-auto pt-4 pb-4 px-4">
                   <div className="flex flex-col gap-2 mb-6">
-                    {tema3Step === 'DIGITAL' && SUMBER_APLIKASI_BANK.filter(src => !isChannelHidden(src.id, customLabels)).map((src, idx) => {
-                      const isAct = (sumberAplikasi === src.id) || (src.id === 'ewallet' && sumberAplikasi === 'DANA') || (src.id === 'PPOB' && sumberAplikasi === 'ORDER KUOTA') || (src.id === 'BANK_2' && sumberAplikasi === 'FLIP') || (src.id === 'PPOB_2' && sumberAplikasi === 'SINERGI PULSA');
-                      const label = getChannelDisplayLabel(src.id, customLabels);
+                    {tema3Step === 'DIGITAL' && visibleChannels.map((src, idx) => {
+                      const isAct = normalizeChannelKey(sumberAplikasi) === src.id || sumberAplikasi === src.id;
+                      const label = src.label;
                       const icon = src.icon;
                       const isSelected = activeMode === 'DIGITAL' && isAct;
                       return (
@@ -3970,19 +4174,57 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                       )
                     })}
 
-                    {tema3Step === 'TARIK' && ['QRIS','DANA','ATM','GOPAY','BANK'].filter(s => {
-                      const hKey = s === 'DANA' ? 'HIDE_TARIK_DANA' : s === 'ATM' ? 'HIDE_EDC / ATM' : s === 'BANK' ? 'HIDE_TRANSFER BANK' : 'HIDE_' + s;
-                      return !customLabels[hKey];
-                    }).map((s, idx) => {
-                      const icon = s === 'QRIS' ? 'fa-qrcode' : s === 'ATM' ? 'fa-credit-card' : s === 'DANA' ? 'fa-wallet' : s === 'GOPAY' ? 'fa-wallet' : 'fa-building-columns';
-                      const isSelected = activeMode === 'TARIK' && selectedSumber === s;
+                    {tema3Step === 'TARIK' && (
+                      <div className="mb-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider shrink-0">
+                          Pilih Sumber Masuk:
+                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <select
+                            value={tarikMasukAppId}
+                            onChange={e => handleSelectTarikMasukApp(e.target.value)}
+                            className={cn(
+                              "text-[10px] font-black rounded-xl border px-2 py-1 outline-none cursor-pointer max-w-[155px] truncate",
+                              tarikMasukAppId === 'OWNER'
+                                ? "bg-white border-slate-200 text-slate-700"
+                                : "bg-emerald-50 border-emerald-400 text-emerald-800"
+                            )}
+                          >
+                            <option value="OWNER">Dompet Owner (Default)</option>
+                            {visibleChannels.map(ch => (
+                              <option key={ch.id} value={ch.id}>
+                                Masuk: {ch.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setShowTarikMasukInfo(true);
+                            }}
+                            title="Info Tujuan Uang Masuk Tarik Tunai"
+                            aria-label="Penjelasan Tujuan Uang Masuk Tarik Tunai"
+                            className="w-5 h-5 rounded-full bg-slate-200 hover:bg-blue-100 text-slate-700 hover:text-[#0066ff] flex items-center justify-center text-[10px] font-black leading-none transition-colors shrink-0 cursor-pointer"
+                          >
+                            !
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {tema3Step === 'TARIK' && visibleTarikSources.map((slot, idx) => {
+                      const isSelected = activeMode === 'TARIK' && tarikMasukAppId === 'OWNER' && resolveTarikSourceId(selectedSumber, customLabels) === slot.id;
                       return (
                         <button 
-                          key={s}
+                          key={slot.id}
                           data-autofocus={idx === 0 ? "true" : "false"}
                           onClick={() => {
                             setActiveMode('TARIK');
-                            setSelectedSumber(s);
+                            setTarikMasukAppId('OWNER');
+                            setSelectedSumber(slot.valueToken);
+                            setTujuanMasuk(slot.valueToken);
                             setSelectedTujuanFee(0);
                             setIsKetAuto(true);
                             setIsAdminManuallyEdited(false);
@@ -3998,11 +4240,11 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                           <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors", 
                             isSelected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-600 group-hover:bg-white/20 group-hover:text-white group-focus:bg-white/20 group-focus:text-white"
                           )}>
-                            <i className={cn("fa-solid text-lg", icon)}></i>
+                            <i className={cn("fa-solid text-lg", slot.icon)}></i>
                           </div>
                           <span className={cn("text-[12px] font-black uppercase tracking-widest transition-colors", 
                             isSelected ? "text-white" : "text-slate-700 group-hover:text-white group-focus:text-white"
-                          )}>{s === 'DANA' ? (customLabels['TARIK_DANA'] || 'DANA') : s === 'ATM' ? (customLabels['EDC / ATM'] || 'ATM') : (s === 'BANK' || s === 'TRANSFER') ? 'BANK' : (customLabels[s] || s)}</span>
+                          )}>{slot.label}</span>
                         </button>
                       );
                     })}
@@ -4035,12 +4277,19 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   {classicPopupMode === 'AKSESORIS' ? 'Pilih Jenis Aksesoris' : 'Pilih Tujuan Transaksi'}
                 </h3>
                 <p className="text-[10px] font-bold text-slate-500 mt-0.5">
-                  {classicPopupMode === 'BANK' && "Silakan pilih nama Bank tujuan"}
-                  {classicPopupMode === 'DANA' && "Silakan pilih sub-tujuan E-Wallet / Dana"}
-                  {classicPopupMode === 'ORDER_KUOTA' && "Pilih PPOB atau E-Wallet"}
-                  {classicPopupMode === 'FLIP' && "Pilih tujuan transfer via Flip"}
-                  {classicPopupMode === 'SINERGI_PULSA' && "Pilih produk / tujuan Sinergi Pulsa"}
-                  {classicPopupMode === 'AKSESORIS' && "Silakan pilih sub-kategori aksesoris"}
+                  {classicPopupMode === 'BANK'
+                    ? 'Silakan pilih nama Bank tujuan'
+                    : classicPopupMode === 'DANA'
+                      ? 'Silakan pilih sub-tujuan E-Wallet / Dana'
+                      : classicPopupMode === 'ORDER_KUOTA'
+                        ? 'Pilih PPOB atau E-Wallet'
+                        : classicPopupMode === 'FLIP'
+                          ? 'Pilih tujuan transfer via Flip'
+                          : classicPopupMode === 'SINERGI_PULSA'
+                            ? 'Pilih produk / tujuan Sinergi Pulsa'
+                            : classicPopupMode === 'AKSESORIS'
+                              ? 'Silakan pilih sub-kategori aksesoris'
+                              : `Pilih tujuan transaksi (${getKategoriForSumber(sumberAplikasi)})`}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -4307,7 +4556,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                                 setSelectedTujuan('LAINNYA');
                               } else {
                                 setSelectedTujuan('LAINNYA');
-                                if ((classicPopupMode === 'ORDER_KUOTA' || classicPopupMode === 'FLIP' || classicPopupMode === 'DANA' || classicPopupMode === 'SINERGI_PULSA') && (item.fee !== undefined && item.fee !== null)) {
+                                if (classicPopupMode !== 'AKSESORIS' && (item.fee !== undefined && item.fee !== null)) {
                                   setSelectedTujuanFee(Number(item.fee));
                                 } else {
                                   setSelectedTujuanFee(0);
@@ -4344,7 +4593,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                                }
                             } else {
                                setSelectedTujuan(item.name);
-                               if ((classicPopupMode === 'ORDER_KUOTA' || classicPopupMode === 'FLIP' || classicPopupMode === 'DANA' || classicPopupMode === 'SINERGI_PULSA') && (item.fee !== undefined && item.fee !== null)) {
+                               if (classicPopupMode !== 'AKSESORIS' && (item.fee !== undefined && item.fee !== null)) {
                                   setSelectedTujuanFee(Number(item.fee));
                                } else {
                                   setSelectedTujuanFee(0);
@@ -4452,6 +4701,86 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       )}
 
 
+      {/* POPUP PILIH APLIKASI LAINNYA (KETIKA > 4 DOMPET AKTIF) */}
+      {isMoreAppsPopupOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setIsMoreAppsPopupOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-100 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-br from-[#004A8B] via-[#005BA8] to-[#0069BA] p-4 sm:p-5 text-white flex items-center justify-between">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <i className="fa-solid fa-grid-2 text-lg"></i>
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black uppercase tracking-wider truncate">Pilih Dompet Aplikasi</h3>
+                  <p className="text-[10px] font-bold text-blue-100 truncate">Semua aplikasi saldo aktif ({visibleChannels.length} dompet)</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMoreAppsPopupOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-all"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto grid grid-cols-2 gap-2.5">
+              {visibleChannels.map((ch, idx) => {
+                const normSumber = normalizeChannelKey(sumberAplikasi);
+                const isSel = normSumber === ch.id || sumberAplikasi === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      setIsMoreAppsPopupOpen(false);
+                      handleTransferCategoryClick(ch.id, false);
+                    }}
+                    className={cn(
+                      "p-3 rounded-2xl border-2 text-left transition-all flex items-center gap-2.5 cursor-pointer relative",
+                      isSel
+                        ? "border-[#004A8B] bg-blue-50/70 shadow-sm"
+                        : "border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50"
+                    )}
+                  >
+                    <div className={cn(
+                      "w-9 h-9 rounded-xl flex items-center justify-center shrink-0",
+                      isSel ? "bg-[#004A8B] text-white" : "bg-blue-50 text-[#0066ff]"
+                    )}>
+                      <i className={cn("fa-solid text-sm", ch.icon)}></i>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-black text-slate-900 truncate leading-tight">{ch.label}</p>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <span className={cn(
+                          "text-[8px] font-black uppercase px-1.5 py-0.5 rounded",
+                          ch.type === 'PPOB' ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"
+                        )}>
+                          {ch.type === 'PPOB' ? 'PPOB' : 'Transfer'}
+                        </span>
+                        {idx < 4 && (
+                          <span className="text-[7.5px] font-bold text-slate-400">#{idx + 1}</span>
+                        )}
+                      </div>
+                    </div>
+                    {isSel && (
+                      <i className="fa-solid fa-circle-check text-[#004A8B] text-sm shrink-0"></i>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
       {/* MODAL KUSTOMISASI LABEL TOMBOL (KHUSUS OWNER) */}
       {isEditLabelsModalOpen && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[99999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 animate-in fade-in duration-200">
@@ -4512,79 +4841,68 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
               {/* Grup 1: Mode Layanan Utama */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
-                <div className="flex items-center gap-1.5 mb-2.5">
-                  <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                  <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Baris 1: Mode Layanan Utama</h4>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+                    <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Baris 1: Mode Layanan Utama</h4>
+                  </div>
+                  <span className="text-[8px] font-bold text-slate-400">ID Sistem Tetap</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Transfer (Default: Transfer)</label>
-                    <input
-                      type="text"
-                      value={tempLabels['DIGITAL'] ?? ''}
-                      onChange={(e) => setTempLabels(prev => ({ ...prev, 'DIGITAL': e.target.value }))}
-                      placeholder="Transfer"
-                      className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-blue-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Tarik Tunai (Default: Tarik Tunai)</label>
-                    <input
-                      type="text"
-                      value={tempLabels['TARIK'] ?? ''}
-                      onChange={(e) => setTempLabels(prev => ({ ...prev, 'TARIK': e.target.value }))}
-                      placeholder="Tarik Tunai"
-                      className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-blue-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Aksesoris (Default: Aksesoris)</label>
-                    <input
-                      type="text"
-                      value={tempLabels['AKSESORIS'] ?? ''}
-                      onChange={(e) => setTempLabels(prev => ({ ...prev, 'AKSESORIS': e.target.value }))}
-                      placeholder="Aksesoris"
-                      className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-blue-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Paket Data (Default: Paket Data)</label>
-                    <input
-                      type="text"
-                      value={tempLabels['VOUCHER'] ?? ''}
-                      onChange={(e) => setTempLabels(prev => ({ ...prev, 'VOUCHER': e.target.value }))}
-                      placeholder="Paket Data"
-                      className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-blue-500 outline-none"
-                    />
-                  </div>
+                  {MODE_LAYANAN_DEFS.map(m => (
+                    <div key={m.id} className="p-2 rounded-xl border border-slate-200 bg-white space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[7.5px] font-black uppercase px-1.5 py-0.5 rounded bg-slate-800 text-white tracking-wider">
+                          ID: {m.id}
+                        </span>
+                        <i className={cn("fa-solid text-[10px] text-blue-600", m.icon)}></i>
+                      </div>
+                      <input
+                        type="text"
+                        value={tempLabels[m.id] ?? ''}
+                        onChange={(e) => setTempLabels(prev => ({ ...prev, [m.id]: e.target.value }))}
+                        placeholder={m.defaultLabel}
+                        className="w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none"
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
 
               {/* Grup 2: Sub-Kategori Transfer */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
-                <div className="flex items-center justify-between mb-2.5">
+                <div className="flex items-center justify-between mb-2.5 gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
                     <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Pilihan Sumber Transfer</h4>
                   </div>
-                  <span className="text-[8.5px] text-slate-400 font-bold">Atur Nama & Sembunyikan Tombol</span>
+                  {onOpenTeksOtomatis ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditLabelsModalOpen(false);
+                        sessionStorage.setItem('alphaPro_otomatis_tab', 'tombol');
+                        onOpenTeksOtomatis();
+                      }}
+                      className="text-[9px] font-black text-indigo-600 hover:underline uppercase tracking-wider cursor-pointer"
+                    >
+                      Atur 10 App &amp; Urutan →
+                    </button>
+                  ) : (
+                    <span className="text-[8.5px] text-slate-400 font-bold">Atur Nama &amp; Sembunyikan Tombol</span>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {[
-                    { key: 'BANK', systemId: 'BANK', defaultName: 'Bank UOB', sub: 'Bank', icon: 'fa-building-columns' },
-                    { key: 'ewallet', systemId: 'ewallet', defaultName: 'DANA', sub: 'E-Wallet', icon: 'fa-wallet' },
-                    { key: 'PPOB', systemId: 'PPOB', defaultName: 'Order Kuota', sub: 'PPOB', icon: 'fa-bolt' },
-                    { key: 'BANK_2', systemId: 'BANK_2', defaultName: 'Flip', sub: 'Transfer', icon: 'fa-arrow-right-arrow-left' },
-                    { key: 'PPOB_2', systemId: 'PPOB_2', defaultName: 'Sinergi Pulsa', sub: 'PPOB', icon: 'fa-tower-cell' }
-                  ].map(({ key, systemId, defaultName, sub, icon }, index) => {
-                    const isHidden = isChannelHidden(systemId as any, tempLabels);
-                    const currentVal = (tempLabels[key] || (key === 'ewallet' ? tempLabels['DANA'] : key === 'PPOB' ? tempLabels['ORDER KUOTA'] : key === 'BANK_2' ? tempLabels['FLIP'] : key === 'PPOB_2' ? tempLabels['SINERGI PULSA'] : '') || '') as string;
+                  {getConfiguredTransferChannels(tempLabels).filter(c => c.enabled).map((slot, index, arr) => {
+                    const isHidden = isChannelHidden(slot.id, tempLabels);
+                    const currentVal = (tempLabels[slot.id] !== undefined ? String(tempLabels[slot.id]) : slot.label);
+                    const defLabel = DEFAULT_WALLET_SLOTS[slot.id]?.label || slot.label;
                     return (
                       <div 
-                        key={key} 
+                        key={slot.id} 
                         className={cn(
                           "p-2.5 rounded-xl border transition-all flex flex-col justify-between",
-                          index === 4 ? "col-span-2 sm:col-span-1" : "",
+                          arr.length % 2 === 1 && index === arr.length - 1 ? "col-span-2 sm:col-span-1" : "",
                           isHidden 
                             ? "bg-red-50/50 border-red-200" 
                             : "bg-white border-slate-200/80 shadow-xs"
@@ -4592,27 +4910,36 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                       >
                         <div className="flex items-center justify-between mb-1.5">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <i className={cn("fa-solid text-[10px]", icon, isHidden ? "text-red-400" : "text-emerald-600")}></i>
+                            <i className={cn("fa-solid text-[10px]", slot.icon, isHidden ? "text-red-400" : "text-emerald-600")}></i>
                             <div className="flex flex-col min-w-0">
                               <span className={cn(
                                 "text-[9px] font-black uppercase tracking-wider truncate",
                                 isHidden ? "text-red-500 line-through" : "text-slate-700"
                               )}>
-                                {defaultName}
+                                {defLabel}
                               </span>
-                              <span className="text-[7.5px] font-bold text-slate-400 leading-none">{sub}</span>
+                              <span className="text-[7.5px] font-bold text-slate-400 leading-none">{slot.type === 'PPOB' ? 'PPOB' : 'Transfer'} • {slot.id}</span>
                             </div>
                           </div>
                           <button
                             type="button"
                             onClick={() => {
                               setTempLabels(prev => {
-                                const nextHidden = !isChannelHidden(systemId as any, prev);
-                                const next = { ...prev, ['HIDE_' + key]: nextHidden };
-                                if (key === 'ewallet') next['HIDE_DANA'] = nextHidden;
-                                if (key === 'PPOB') next['HIDE_ORDER KUOTA'] = nextHidden;
-                                if (key === 'BANK_2') next['HIDE_FLIP'] = nextHidden;
-                                if (key === 'PPOB_2') next['HIDE_SINERGI PULSA'] = nextHidden;
+                                const configured = getConfiguredTransferChannels(prev);
+                                const slotsMap: Record<string, WalletSlotConfig> = {};
+                                configured.forEach((c, i) => {
+                                  slotsMap[c.id] = {
+                                    ...c,
+                                    order: i,
+                                    hidden: c.id === slot.id ? !isChannelHidden(slot.id, prev) : c.hidden
+                                  };
+                                });
+                                const nextHidden = !isChannelHidden(slot.id, prev);
+                                const next: Record<string, any> = { ...prev, ['HIDE_' + slot.id]: nextHidden, _WALLET_SLOTS_: slotsMap };
+                                if (slot.id === 'ewallet') next['HIDE_DANA'] = nextHidden;
+                                if (slot.id === 'PPOB') next['HIDE_ORDER KUOTA'] = nextHidden;
+                                if (slot.id === 'BANK_2') next['HIDE_FLIP'] = nextHidden;
+                                if (slot.id === 'PPOB_2') next['HIDE_SINERGI PULSA'] = nextHidden;
                                 return next;
                               });
                             }}
@@ -4634,15 +4961,24 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                           onChange={(e) => {
                             const val = e.target.value;
                             setTempLabels(prev => {
-                              const next = { ...prev, [key]: val };
-                              if (key === 'ewallet') next['DANA'] = val;
-                              if (key === 'PPOB') next['ORDER KUOTA'] = val;
-                              if (key === 'BANK_2') next['FLIP'] = val;
-                              if (key === 'PPOB_2') next['SINERGI PULSA'] = val;
+                              const configured = getConfiguredTransferChannels(prev);
+                              const slotsMap: Record<string, WalletSlotConfig> = {};
+                              configured.forEach((c, i) => {
+                                slotsMap[c.id] = {
+                                  ...c,
+                                  order: i,
+                                  label: c.id === slot.id ? val : c.label
+                                };
+                              });
+                              const next: Record<string, any> = { ...prev, [slot.id]: val, _WALLET_SLOTS_: slotsMap };
+                              if (slot.id === 'ewallet') next['DANA'] = val;
+                              if (slot.id === 'PPOB') next['ORDER KUOTA'] = val;
+                              if (slot.id === 'BANK_2') next['FLIP'] = val;
+                              if (slot.id === 'PPOB_2') next['SINERGI PULSA'] = val;
                               return next;
                             });
                           }}
-                          placeholder={defaultName}
+                          placeholder={defLabel}
                           disabled={isHidden}
                           className={cn(
                             "w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none transition-all",
@@ -4662,47 +4998,60 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 <div className="flex items-center justify-between mb-2.5">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-purple-600"></span>
-                    <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Pilihan Sumber Tarik Tunai</h4>
+                    <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">Pilihan Sumber Tarik Tunai (5 ID)</h4>
                   </div>
-                  <span className="text-[8.5px] text-slate-400 font-bold">Atur Nama & Sembunyikan Tombol</span>
+                  <span className="text-[8.5px] text-slate-400 font-bold">Nama &amp; Tampil/Sembunyi</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {[
-                    { key: 'EDC / ATM', defaultName: 'EDC/ATM', icon: 'fa-credit-card' },
-                    { key: 'QRIS', defaultName: 'QRIS', icon: 'fa-qrcode' },
-                    { key: 'TRANSFER BANK', defaultName: 'TRANSFER', icon: 'fa-building-columns' },
-                    { key: 'TARIK_DANA', defaultName: 'DANA', icon: 'fa-wallet' },
-                    { key: 'GOPAY', defaultName: 'GOPAY', icon: 'fa-wallet', colSpan: true }
-                  ].map(({ key, defaultName, icon, colSpan }) => {
-                    const isHidden = !!tempLabels['HIDE_' + key];
+                  {getConfiguredTarikSources(tempLabels).map((slot, idx, arr) => {
+                    const isHidden = slot.hidden;
+                    const rawVal = tempLabels[slot.legacyKey] !== undefined
+                      ? String(tempLabels[slot.legacyKey])
+                      : slot.label;
                     return (
                       <div 
-                        key={key} 
+                        key={slot.id} 
                         className={cn(
                           "p-2.5 rounded-xl border transition-all flex flex-col justify-between",
-                          colSpan && "col-span-2",
+                          arr.length % 2 === 1 && idx === arr.length - 1 && "col-span-2",
                           isHidden 
                             ? "bg-red-50/50 border-red-200" 
                             : "bg-white border-slate-200/80 shadow-xs"
                         )}
                       >
-                        <div className="flex items-center justify-between mb-1.5">
+                        <div className="flex items-center justify-between mb-1.5 gap-1">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <i className={cn("fa-solid text-[10px]", icon, isHidden ? "text-red-400" : "text-purple-600")}></i>
+                            <span className="text-[7px] font-black uppercase px-1 py-0.5 rounded bg-slate-800 text-white shrink-0">
+                              {slot.id}
+                            </span>
+                            <i className={cn("fa-solid text-[10px]", slot.icon, isHidden ? "text-red-400" : "text-purple-600")}></i>
                             <span className={cn(
                               "text-[9px] font-black uppercase tracking-wider truncate",
                               isHidden ? "text-red-500 line-through" : "text-slate-700"
                             )}>
-                              {defaultName}
+                              {DEFAULT_TARIK_SLOTS[slot.id].label}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => {
-                              setTempLabels(prev => ({
-                                ...prev,
-                                ['HIDE_' + key]: !prev['HIDE_' + key]
-                              }));
+                              setTempLabels(prev => {
+                                const configured = getConfiguredTarikSources(prev);
+                                const slotsMap: Record<string, TarikSlotConfig> = {};
+                                configured.forEach((c, i) => {
+                                  slotsMap[c.id] = {
+                                    ...c,
+                                    order: i,
+                                    hidden: c.id === slot.id ? !isHidden : c.hidden
+                                  };
+                                });
+                                return {
+                                  ...prev,
+                                  [slot.hideKey]: !isHidden,
+                                  [`HIDE_${slot.id}`]: !isHidden,
+                                  _TARIK_SLOTS_: slotsMap
+                                };
+                              });
                             }}
                             className={cn(
                               "px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider transition-all flex items-center gap-1 active:scale-95 shrink-0",
@@ -4718,9 +5067,28 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                         </div>
                         <input
                           type="text"
-                          value={tempLabels[key] ?? ''}
-                          onChange={(e) => setTempLabels(prev => ({ ...prev, [key]: e.target.value }))}
-                          placeholder={defaultName}
+                          value={rawVal}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTempLabels(prev => {
+                              const configured = getConfiguredTarikSources(prev);
+                              const slotsMap: Record<string, TarikSlotConfig> = {};
+                              configured.forEach((c, i) => {
+                                slotsMap[c.id] = {
+                                  ...c,
+                                  order: i,
+                                  label: c.id === slot.id ? val : c.label
+                                };
+                              });
+                              return {
+                                ...prev,
+                                [slot.legacyKey]: val,
+                                [slot.id]: val,
+                                _TARIK_SLOTS_: slotsMap
+                              };
+                            });
+                          }}
+                          placeholder={DEFAULT_TARIK_SLOTS[slot.id].label}
                           disabled={isHidden}
                           className={cn(
                             "w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none transition-all",
@@ -4803,6 +5171,67 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
               type="button"
               onClick={() => setShowMultiPayInfo(false)}
               className="w-full py-2 rounded-full bg-[#0066ff] hover:bg-blue-700 text-white text-[11px] font-black uppercase tracking-wider transition-colors active:scale-[0.98]"
+            >
+              Mengerti
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+      {showTarikMasukInfo && createPortal(
+        <div
+          className="fixed inset-0 z-[100000] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setShowTarikMasukInfo(false)}
+        >
+          <div
+            className="w-full max-w-[340px] bg-white rounded-3xl border border-slate-100 shadow-2xl p-4 sm:p-5 space-y-3 animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-circle-exclamation text-base"></i>
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-[13px] font-black text-slate-900 leading-tight uppercase tracking-wide">
+                  Tujuan Uang Masuk Tarik Tunai
+                </h3>
+                <p className="text-[10px] font-bold text-slate-500 leading-tight mt-0.5">
+                  Perbedaan 5 Tombol vs Dropdown Dompet Aplikasi
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                <p className="text-[10.5px] font-black text-slate-800 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-slate-700 shrink-0"></span>
+                  1. Pilihan 5 Tombol (EDC/ATM, QRIS, BANK, DANA, GOPAY)
+                </p>
+                <p className="text-[10.5px] font-medium text-slate-600 leading-relaxed">
+                  Uang non-tunai dari pelanggan dicatat masuk ke <b>Dompet Owner (Default)</b> — terpisah dari saldo modal aplikasi jualan konter (tidak menambah saldo modal aplikasi konter).
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-1">
+                <p className="text-[10.5px] font-black text-emerald-900 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
+                  2. Dropdown &ldquo;Masuk: [Dompet Aplikasi]&rdquo;
+                </p>
+                <p className="text-[10.5px] font-medium text-emerald-950/85 leading-relaxed">
+                  Pilih ini bila transfer pelanggan benar-benar masuk ke <b>Dompet Aplikasi jualan</b> (misalnya masuk ke <b>DANA</b> atau <b>Bank UOB</b> konter). Saldo modal Dompet Aplikasi tersebut langsung bertambah otomatis, dan centang hijau di 5 tombol dinonaktifkan agar tidak ganda.
+                </p>
+              </div>
+
+              <div className="px-2.5 py-2 rounded-xl bg-blue-50/70 border border-blue-100 text-[10px] font-bold text-blue-900 leading-snug">
+                <i className="fa-solid fa-cash-register mr-1 text-blue-600"></i>
+                Pada keduanya, uang tunai fisik yang diserahkan ke pelanggan tetap memotong <b>Laci Kasir</b>.
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTarikMasukInfo(false)}
+              className="w-full py-2.5 rounded-full bg-[#004A8B] hover:bg-blue-800 text-white text-[11px] font-black uppercase tracking-wider transition-colors active:scale-[0.98] cursor-pointer"
             >
               Mengerti
             </button>

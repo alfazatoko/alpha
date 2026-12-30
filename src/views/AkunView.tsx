@@ -194,6 +194,7 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
       setOpenCategory(props.forceTab)
     } else {
       setActiveTab(props.kasirRole === 'owner' ? 'profil' : 'kasirSelf')
+      if (!props.active) setOpenCategory(null)
     }
   }, [props.kasirRole, props.forceTab, props.active])
 
@@ -411,7 +412,7 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
   const [cloudPasswordConfirm, setCloudPasswordConfirm] = useState('')
   const [showCloudPass, setShowCloudPass] = useState(false)
   const [isSavingCloudAuth, setIsSavingCloudAuth] = useState(false)
-  const [openSecuritySub, setOpenSecuritySub] = useState<string | null>(null)
+  const [openSecuritySub, setOpenSecuritySub] = useState<string | null>('ownerPin')
 
   const handleSaveCloudAuth = async () => {
     if (!cloudPasswordInput) {
@@ -1098,53 +1099,49 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
 
   const renderPromoBannerManager = (isMobile: boolean) => (
     <div className={cn(
-      "bg-white dark:bg-slate-800 rounded-3xl border shadow-sm transition-all",
-      isMobile ? "p-4 border-orange-100 dark:border-slate-700 mb-2" : "p-8 border-slate-100 dark:border-slate-700 mb-6"
+      "bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-xs transition-all",
+      isMobile ? "rounded-2xl p-3.5" : "rounded-3xl p-8 mb-6"
     )}>
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2.5">
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <i className="fa-solid fa-images text-sm"></i>
           </div>
-          <div>
-            <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider">
+          <div className="min-w-0">
+            <h4 className="text-[11px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider truncate">
               Foto Banner Promosi
             </h4>
-            <p className="text-[9px] text-slate-400 font-bold uppercase">
-              Khusus Halaman + Transaksi (1 s/d 5 Foto)
+            <p className="text-[9.5px] text-slate-400 font-bold truncate">
+              Tampil otomatis di halaman + Transaksi
             </p>
           </div>
         </div>
-        <span className="text-[9px] font-black px-2.5 py-1 rounded-full bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300">
-          {localPromoBanners.length} / 5 Foto · Cloud HD
+        <span className="text-[9.5px] font-black px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border border-blue-200/60 shrink-0">
+          {localPromoBanners.length} / 5 Foto
         </span>
       </div>
 
-      <p className="text-[10px] text-slate-500 dark:text-slate-400 mb-4 font-medium leading-relaxed">
-        Foto promosi akan berganti otomatis secara halus di bagian atas halaman + Transaksi kasir (tanpa teks). Ukuran dan lekukan disamakan dengan kolom header Riwayat (<strong className="text-blue-600 dark:text-blue-400">Arus kas keluar masuk · Data Transaksi</strong>) agar pas, ramping, dan tidak terpotong baik di mode HP maupun Tablet.
-      </p>
-
       {/* Info Panduan Ukuran Ideal Banner */}
-      <div className="mb-3.5 p-2.5 rounded-xl bg-gradient-to-r from-blue-50/90 to-indigo-50/90 dark:from-blue-950/40 dark:to-indigo-950/40 border border-blue-200/70 dark:border-blue-800/60 flex items-center justify-between gap-2 text-[10px] shadow-2xs">
-        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200 font-medium">
+      <div className="mb-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2 text-[10px]">
+        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200 font-semibold min-w-0">
           <i className="fa-solid fa-ruler-combined text-blue-600 dark:text-blue-400 text-xs shrink-0"></i>
-          <span>Ukuran Ideal Banner: <strong className="text-blue-700 dark:text-blue-300 font-black">Lebar 1200 px × Tinggi 500 px</strong> (Rasio Landscape 2.4 : 1)</span>
+          <span className="truncate">Ukuran Ideal: <strong className="text-blue-700 dark:text-blue-300 font-black">1200 × 500 px</strong></span>
         </div>
         <span className="px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-black text-[9px] shrink-0">
-          Format Landscape
+          Landscape 2.4:1
         </span>
       </div>
 
       {/* Grid Foto */}
       <div className={cn(
-        "grid gap-3",
+        "grid gap-2.5",
         isMobile ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
       )}>
         {localPromoBanners.map((imgUrl, idx) => (
           <div
             key={idx}
             onClick={() => openBannerEditorForPosition(idx, imgUrl)}
-            className="group relative rounded-2xl border-2 border-slate-200 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 overflow-hidden bg-slate-900 aspect-[2.4/1] shadow-sm flex flex-col justify-center items-center cursor-pointer transition-all active:scale-[0.98]"
+            className="group relative rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 overflow-hidden bg-slate-900 aspect-[2.4/1] shadow-xs flex flex-col justify-center items-center cursor-pointer transition-all active:scale-[0.98]"
             style={{ aspectRatio: '2.4 / 1' }}
           >
             {/* Foto Banner: Full Edge-to-Edge Proporsional */}
@@ -1154,10 +1151,13 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
               className="w-full h-full object-cover select-none pointer-events-none"
             />
 
-            {/* Icon Pensil di Bawah Sebelah Kanan (Tanpa teks, foto jelas terlihat utuh) */}
-            <div className="absolute bottom-2 right-2 z-10 pointer-events-none">
-              <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/95 dark:bg-slate-800/95 text-blue-600 dark:text-blue-400 shadow-md flex items-center justify-center border border-white/60 dark:border-white/10 group-hover:scale-110 transition-transform">
-                <i className="fa-solid fa-pen text-[9px] sm:text-[10px]"></i>
+            {/* Nomor Urut & Icon Pensil */}
+            <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[8px] font-black pointer-events-none">
+              #{idx + 1}
+            </div>
+            <div className="absolute bottom-1.5 right-1.5 z-10 pointer-events-none">
+              <div className="w-6 h-6 rounded-full bg-white/95 dark:bg-slate-800/95 text-blue-600 dark:text-blue-400 shadow-md flex items-center justify-center border border-white/60 dark:border-white/10 group-hover:scale-110 transition-transform">
+                <i className="fa-solid fa-pen text-[9px]"></i>
               </div>
             </div>
           </div>
@@ -1167,22 +1167,21 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
         {localPromoBanners.length < 5 && (
           <label
             className={cn(
-              "rounded-2xl border-2 border-dashed border-blue-300 dark:border-blue-700 hover:border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-900/30 flex flex-col items-center justify-center text-center p-3 cursor-pointer transition-all aspect-[2.4/1] group",
+              "rounded-xl border-2 border-dashed border-blue-300 dark:border-blue-700 hover:border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-900/30 flex flex-col items-center justify-center text-center p-2 cursor-pointer transition-all aspect-[2.4/1] group",
               isUploadingBanner && "opacity-50 pointer-events-none"
             )}
             style={{ aspectRatio: '2.4 / 1' }}
           >
-            <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform mb-1.5">
-              <i className="fa-solid fa-plus text-xs"></i>
+            <div className="flex items-center gap-1.5">
+              <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform">
+                <i className="fa-solid fa-plus text-[10px]"></i>
+              </div>
+              <span className="text-[10px] font-black text-blue-700 dark:text-blue-300 uppercase tracking-tight">
+                Tambah Foto
+              </span>
             </div>
-            <span className="text-[9px] font-black text-blue-700 dark:text-blue-300 uppercase tracking-tight">
-              + Tambah Foto
-            </span>
-            <span className="text-[8px] text-blue-500 dark:text-blue-400 font-bold">
+            <span className="text-[8.5px] text-blue-500 dark:text-blue-400 font-bold mt-0.5">
               Slot {localPromoBanners.length + 1} dari 5
-            </span>
-            <span className="text-[7.5px] text-slate-400 dark:text-slate-500 font-mono font-bold mt-0.5">
-              1200 × 500 px
             </span>
             <input
               type="file"
@@ -1201,17 +1200,17 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
 
       {/* Loading Spinner */}
       {isUploadingBanner && (
-        <div className="mt-2.5 text-center text-[9px] font-bold text-blue-600 animate-pulse flex items-center justify-center gap-1.5">
+        <div className="mt-2.5 text-center text-[10px] font-bold text-blue-600 animate-pulse flex items-center justify-center gap-1.5">
           <i className="fa-solid fa-circle-notch fa-spin"></i>
-          <span>Sedang memproses & mengunggah foto banner HD ke Supabase Cloud...</span>
+          <span>Mengunggah foto banner HD...</span>
         </div>
       )}
 
       {localPromoBanners.length === 0 && (
         <div className="mt-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-2">
           <i className="fa-solid fa-circle-info text-blue-500 text-xs shrink-0"></i>
-          <p className="text-[9px] text-slate-500 dark:text-slate-400 font-medium">
-            Belum ada foto banner yang diunggah. Halaman + Transaksi akan menampilkan kartu banner standar hingga Anda mengunggah minimal 1 foto promosi.
+          <p className="text-[9.5px] text-slate-500 dark:text-slate-400 font-medium leading-snug">
+            Belum ada foto banner. Ketuk <strong>+ Tambah Foto</strong> untuk menampilkan promo di halaman + Transaksi.
           </p>
         </div>
       )}
@@ -1435,10 +1434,8 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
       { id: 'profil', label: 'Profil Toko', icon: 'fa-user-pen', color: 'emerald' },
       { id: 'shift', label: 'Shift & Absensi', icon: 'fa-clock', color: 'amber' },
       { id: 'karyawan', label: 'Manajemen Kasir & SDM', icon: 'fa-users-gear', color: 'indigo' },
-      { id: 'keamanan', label: 'Keamanan & Akses', icon: 'fa-shield-halved', color: 'blue' },
       { id: 'promo', label: 'Tampilan & Promo', icon: 'fa-bullhorn', color: 'orange' },
       { id: 'printer', label: 'Printer & Hardware', icon: 'fa-print', color: 'slate' },
-      { id: 'cloud', label: 'Sinkronisasi Cloud', icon: 'fa-cloud', color: 'purple' },
     ] : [
       { id: 'kasirSelf', label: 'PIN & Nama Kasir', icon: 'fa-user-lock', color: 'indigo' },
       { id: 'printer', label: 'Printer & Hardware', icon: 'fa-print', color: 'slate' },
@@ -1877,17 +1874,74 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                       </div>
                     </div>
 
-                    {/* Real-time sync badge info */}
-                    <div className="flex items-center justify-between bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40 px-4 py-2 rounded-xl">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                        <span className="text-xs font-black text-emerald-800 dark:text-emerald-400 uppercase tracking-tight">
-                          Sinkron Realtime Online (v{APP_VERSION}+)
-                        </span>
+                    {/* Pengaturan Utama (Absensi & Wajib Selfie di Atas) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-sm shadow-xs shrink-0">
+                            <i className="fa-solid fa-user-clock"></i>
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+                              Aktifkan Absensi Kasir
+                            </h4>
+                            <p className="text-[9px] text-slate-500 font-bold mt-0.5">
+                              Wajib absen masuk saat mulai shift
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = financialSettings.absenEnabled === 'false' ? 'true' : 'false';
+                            handleSaveFinancial('absenEnabled', nextVal);
+                          }}
+                          className={`px-3.5 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 shrink-0 ${
+                            financialSettings.absenEnabled !== 'false'
+                              ? 'bg-emerald-500 text-white shadow-sm'
+                              : 'bg-gray-200 text-gray-600'
+                          }`}
+                        >
+                          <i className={`fa-solid ${financialSettings.absenEnabled !== 'false' ? 'fa-check' : 'fa-xmark'}`}></i>
+                          {financialSettings.absenEnabled !== 'false' ? 'Aktif' : 'Nonaktif'}
+                        </button>
                       </div>
-                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-emerald-100 dark:border-emerald-800/40">
-                        Auto-sync HP Kasir
-                      </span>
+
+                      <div className="p-4 rounded-2xl border border-teal-200 bg-teal-50/40 dark:bg-teal-950/20 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center text-sm shadow-xs shrink-0">
+                            <i className="fa-solid fa-camera"></i>
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+                                Wajib Selfie Absen
+                              </h4>
+                              <span className={cn(
+                                "text-[7.5px] font-black px-2 py-0.5 rounded-md uppercase",
+                                financialSettings.absenSelfieEnabled === 'true'
+                                  ? "bg-emerald-100 text-emerald-700 border border-emerald-300"
+                                  : "bg-slate-200 text-slate-600"
+                              )}>
+                                {financialSettings.absenSelfieEnabled === 'true' ? 'AKTIF' : 'OFF'}
+                              </span>
+                            </div>
+                            <p className="text-[9px] text-slate-500 font-bold mt-0.5">
+                              Foto selfie di toko saat absen masuk
+                            </p>
+                          </div>
+                        </div>
+
+                        <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
+                          <input
+                            type="checkbox"
+                            checked={financialSettings.absenSelfieEnabled === 'true'}
+                            onChange={(e) => handleSaveFinancial('absenSelfieEnabled', e.target.checked ? 'true' : 'false')}
+                            className="sr-only peer"
+                          />
+                          <div className="w-12 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
+                        </label>
+                      </div>
                     </div>
 
                     {/* Shift Controls */}
@@ -2131,43 +2185,6 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                             </div>
                           </div>
                         </div>
-                      </div>
-
-                      {/* FITUR BARU: WAJIB FOTO SELFIE SAAT ABSEN (PC) */}
-                      <div className="mt-4 p-4 rounded-2xl border border-teal-200 bg-teal-50/40 dark:bg-teal-950/20 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center text-sm shadow-xs shrink-0">
-                            <i className="fa-solid fa-camera"></i>
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wide">
-                                Wajib Foto Selfie Saat Absen
-                              </h4>
-                              <span className={cn(
-                                "text-[7.5px] font-black px-2 py-0.5 rounded-md uppercase",
-                                financialSettings.absenSelfieEnabled === 'true' 
-                                  ? "bg-emerald-100 text-emerald-700 border border-emerald-300" 
-                                  : "bg-slate-200 text-slate-600"
-                              )}>
-                                {financialSettings.absenSelfieEnabled === 'true' ? 'AKTIF' : 'NONAKTIF (DEFAULT)'}
-                              </span>
-                            </div>
-                            <p className="text-[9px] text-slate-500 font-bold mt-0.5">
-                              Kasir wajib mengambil foto selfie di toko saat absen masuk. Foto tersimpan rapi per-album kasir & dapat dihapus.
-                            </p>
-                          </div>
-                        </div>
-
-                        <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-3">
-                          <input
-                            type="checkbox"
-                            checked={financialSettings.absenSelfieEnabled === 'true'}
-                            onChange={(e) => handleSaveFinancial('absenSelfieEnabled', e.target.checked ? 'true' : 'false')}
-                            className="sr-only peer"
-                          />
-                          <div className="w-12 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
-                        </label>
                       </div>
                     </div>
                   </div>
@@ -3904,267 +3921,46 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
           {/* ── MENU PENGATURAN PER KATEGORI (MOBILE) ── */}
           {(() => {
             const renderPrinterItem = () => (
-              <>
-            {/* Printer Bluetooth */}
-            <button
-              onClick={() => setOpenCategory(openCategory === 'printer' ? null : 'printer')}
-              className={cn(
-                "w-full flex items-center px-4 py-3 transition-colors text-left",
-                openCategory === 'printer' ? "bg-slate-100/90 border-l-4 border-l-slate-600" : "hover:bg-gray-50 active:bg-gray-100"
-              )}
-            >
-              <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 mr-3">
-                <i className="fa-solid fa-print text-xs"></i>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">Printer Struk Bluetooth</p>
-                      <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", btMacAddress ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : "bg-slate-100 text-slate-500")}>{btMacAddress ? 'Siap Pakai' : 'Belum Diatur'}</span>
-                    </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Sambungkan &amp; tes cetak printer 58mm / 80mm</p>
-              </div>
-              <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'printer' && "rotate-90 text-slate-700")} />
-            </button>
-            {openCategory === 'printer' && (
-              <div className="p-4 bg-slate-100/80 border-t border-l-4 border-l-slate-600 border-slate-300 animate-in slide-in-from-top-2 duration-300 space-y-4">
-                 {/* Smart Bluetooth Printer Section (Mobile) */}
-                 <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
-                    <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-2.5">
-                        <div className={`w-3 h-3 rounded-full ${btMacAddress ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`}></div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <h4 className="text-[10px] font-extrabold text-slate-800 uppercase">PRINTER THERMAL</h4>
-                            <span className={`text-[7px] font-black px-1.5 py-0.5 rounded uppercase ${
-                              btMacAddress ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-                            }`}>
-                              {btMacAddress ? 'SIAP PAKAI' : 'BELUM DIATUR'}
-                            </span>
-                          </div>
-                          <p className="text-[8px] text-slate-500 font-bold mt-0.5">
-                            {btMacAddress ? `${btPrinterName || 'Printer'} (${btMacAddress})` : 'Belum disandingkan'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        {btMacAddress ? (
-                          <>
-                            <button 
-                              type="button"
-                              onClick={handleTestPrint}
-                              className="text-[8px] font-black px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg active:scale-95 shadow-sm"
-                              style={{ color: '#ffffff' }}
-                            >
-                              TES PRINT
-                            </button>
-                            <button 
-                              type="button"
-                              onClick={scanBluetoothDevices}
-                              disabled={btConnecting || isScanningBt}
-                              className="text-[8px] font-black px-2 py-1.5 bg-slate-100 text-slate-700 rounded-lg active:scale-95"
-                            >
-                              GANTI
-                            </button>
-                            <button 
-                              type="button"
-                              onClick={handleForgetPrinter}
-                              className="text-[8px] font-black px-2 py-1.5 bg-rose-50 text-rose-600 rounded-lg active:scale-95"
-                              title="Lupakan"
-                            >
-                              <i className="fa-solid fa-trash-can"></i>
-                            </button>
-                          </>
-                        ) : (
-                          <button 
-                            type="button"
-                            onClick={scanBluetoothDevices}
-                            disabled={btConnecting || isScanningBt}
-                            className="text-[8px] font-black px-3 py-1.5 bg-blue-600 text-white rounded-lg active:scale-95 shadow-sm"
-                            style={{ color: '#ffffff' }}
-                          >
-                            {isScanningBt ? 'MEMINDAI...' : 'CARI'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="text-[7.5px] text-slate-400 font-medium leading-tight">
-                      Mode Pintar On-Demand: Printer otomatis tersambung saat Anda menekan tombol Cetak Struk di kasir.
-                    </p>
-                    
-                    {pairedDevices.length > 0 && (
-                      <div className="border-t border-slate-100 pt-2.5">
-                        <p className="text-[8px] font-bold text-slate-500 mb-1.5">PILIH PRINTER YANG SUDAH DISANDINGKAN (PAIRED):</p>
-                        <div className="space-y-1.5 max-h-[140px] overflow-y-auto">
-                          {pairedDevices.map((device) => (
-                            <button
-                              key={device.address}
-                              onClick={() => pairAndSavePrinter(device)}
-                              disabled={btConnecting}
-                              className="w-full flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-lg active:bg-blue-50 text-left"
-                            >
-                              <div>
-                                <p className="text-[9px] font-bold text-slate-800">{device.name || 'Printer Bluetooth'}</p>
-                                <p className="text-[7px] font-mono text-slate-400">{device.address}</p>
-                              </div>
-                              <span className="text-[8px] font-black text-blue-600 bg-blue-100 px-2 py-1 rounded">
-                                {btConnecting ? 'MENYAMBUNG...' : 'PILIH & SIMPAN'}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                 </div>
-
-                 <div className="p-4 bg-blue-50/50 border border-blue-100 rounded-xl">
-                    <div className="flex items-start gap-3">
-                       <div className="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                          <i className="fa-brands fa-bluetooth-b"></i>
-                       </div>
-                       <div>
-                          <h4 className="text-[11px] font-black text-slate-800 uppercase tracking-widest mb-0.5">Driver Printer RawBT</h4>
-                          <p className="text-[9px] text-slate-600 font-bold leading-relaxed mb-3">
-                            Aplikasi menggunakan intent. Pastikan aplikasi <strong className="text-blue-600">RawBT Print Service</strong> terinstal dari Play Store.
-                          </p>
-                          <div className="flex gap-2 flex-col">
-                            <a 
-                              href="https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter" 
-                              target="_blank"
-                              rel="noreferrer"
-                              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[9px] font-black uppercase tracking-widest rounded-lg transition-all text-center"
-                              style={{ color: '#ffffff' }}
-                            >
-                              <i className="fa-brands fa-google-play mr-1.5"></i> Download RawBT
-                            </a>
-                            <button 
-                              onClick={handleTestPrint}
-                              className="w-full py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[9px] font-black uppercase tracking-widest rounded-lg transition-all text-center"
-                            >
-                              <i className="fa-solid fa-print mr-1.5"></i> Tes Print Thermal
-                            </button>
-                          </div>
-                       </div>
-                    </div>
-                 </div>
-
-                 <div className="grid grid-cols-2 gap-2 text-[9px] text-slate-500 font-semibold uppercase mt-4">
-                    <div className="p-3 border border-slate-200 rounded-xl bg-white shadow-sm flex flex-col justify-center items-center text-center">
-                       <i className="fa-solid fa-text-width text-slate-400 mb-1.5"></i>
-                       <span className="block text-[8px] text-slate-400 font-bold mb-0.5">DUKUNGAN</span>
-                       <span className="font-extrabold text-slate-700">58mm & 80mm</span>
-                    </div>
-                    <div className="p-3 border border-slate-200 rounded-xl bg-white shadow-sm flex flex-col justify-center items-center text-center">
-                       <i className="fa-solid fa-bolt text-slate-400 mb-1.5"></i>
-                       <span className="block text-[8px] text-slate-400 font-bold mb-0.5">MODE</span>
-                       <span className="font-extrabold text-slate-700">ESC/POS</span>
-                    </div>
-                 </div>
-              </div>
-            )}
-              </>
-            );
-            const renderCloudItem = () => (
-              <>
-            {/* Sinkronisasi Cloud */}
-            <button
-              onClick={() => setOpenCategory(openCategory === 'cloud' ? null : 'cloud')}
-              className={cn(
-                "w-full flex items-center px-4 py-3 transition-colors text-left",
-                openCategory === 'cloud' ? "bg-purple-50/90 border-l-4 border-l-purple-500" : "hover:bg-gray-50 active:bg-gray-100"
-              )}
-            >
-              <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 mr-3">
-                <i className="fa-solid fa-database text-xs"></i>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">{props.kasirRole === 'owner' ? 'Sinkronisasi & Data Online' : 'Sinkronisasi Data Cloud'}</p>
-                      <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", dbStatus === 'connected' ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : dbStatus === 'checking' ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700")}>{dbStatus === 'connected' ? 'Online' : dbStatus === 'checking' ? 'Cek...' : 'Offline'}</span>
-                    </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">{props.kasirRole === 'owner' ? 'Cek koneksi server, upload & ambil data cloud' : 'Cek jaringan internet & segarkan data kasir'}</p>
-              </div>
-              <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'cloud' && "rotate-90 text-purple-600")} />
-            </button>
-            {openCategory === 'cloud' && (
-              <div className="p-4 bg-purple-50/75 border-t border-l-4 border-l-purple-500 border-purple-200 animate-in slide-in-from-top-2 duration-300 space-y-3">
-                {/* Live Connection Card */}
-                <div className="p-3 bg-white border border-purple-100 rounded-xl flex items-center justify-between shadow-sm">
-                  <div className="flex items-center gap-2.5">
-                    <div className={cn(
-                      "w-3 h-3 rounded-full shrink-0",
-                      dbStatus === 'connected' ? "bg-emerald-500 animate-pulse shadow-sm shadow-emerald-400" : dbStatus === 'checking' ? "bg-amber-400 animate-spin" : "bg-rose-500"
-                    )} />
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-black text-gray-800 uppercase">
-                          {dbStatus === 'connected' ? 'DATABASE ONLINE' : dbStatus === 'checking' ? 'MEMERIKSA...' : 'DATABASE OFFLINE'}
-                        </span>
-                        <span className={cn(
-                          "text-[7px] font-black uppercase px-1.5 py-0.2 rounded",
-                          dbStatus === 'connected' ? "bg-emerald-100 text-emerald-700" : dbStatus === 'checking' ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700"
-                        )}>
-                          {dbStatus === 'connected' ? 'TERKONEKSI' : dbStatus === 'checking' ? 'CHECK' : 'TERPUTUS'}
-                        </span>
-                      </div>
-                      <p className="text-[8px] font-bold text-gray-400 mt-0.5">
-                        {dbStatus === 'connected' && dbPingTime !== null ? `Supabase Cloud • Respon ${dbPingTime}ms` : 'Periksa jaringan internet Anda'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => checkDatabaseConnection(true)}
-                    disabled={dbStatus === 'checking'}
-                    className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 active:scale-95 text-purple-700 text-[8px] font-black rounded-lg border border-purple-200 transition-all flex items-center gap-1"
-                  >
-                    <i className={cn("fa-solid text-[7px]", dbStatus === 'checking' ? "fa-circle-notch fa-spin text-amber-500" : "fa-bolt")}></i>
-                    Ping DB
-                  </button>
+              <button
+                type="button"
+                onClick={() => setOpenCategory('printer')}
+                className="w-full flex items-center px-4 py-3.5 hover:bg-blue-50/40 active:bg-blue-50 transition-colors text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 mr-3">
+                  <i className="fa-solid fa-print text-xs"></i>
                 </div>
-
-                {/* Status Badges */}
-                <div className="grid grid-cols-2 gap-2 text-center">
-                  <div className="p-2 bg-white border border-purple-100 rounded-xl">
-                    <span className="block text-[7px] font-bold text-gray-400 uppercase">AUTO-SYNC REALTIME</span>
-                    <span className="text-[9px] font-black text-emerald-600">Aktif Antar Kasir</span>
-                  </div>
-                  <div className="p-2 bg-white border border-purple-100 rounded-xl">
-                    <span className="block text-[7px] font-bold text-gray-400 uppercase">TERAKHIR SINKRON</span>
-                    <span className="text-[9px] font-black text-purple-700">
-                      {lastSyncTime ? new Date(lastSyncTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'Belum'}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">Printer Struk Bluetooth</p>
+                    <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", btMacAddress ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : "bg-slate-100 text-slate-500")}>
+                      {btMacAddress ? 'Siap Pakai' : 'Belum Diatur'}
                     </span>
                   </div>
+                  <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Sambungkan &amp; tes cetak printer 58mm / 80mm</p>
                 </div>
-
-                <button
-                  onClick={handleSyncAll}
-                  disabled={isCloudLoading}
-                  className="w-full bg-purple-600 border border-purple-600 text-white py-3 rounded-xl font-black text-[10px] shadow-lg shadow-purple-200 uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all hover:bg-purple-700 disabled:opacity-50"
-                  style={{ color: '#ffffff' }}
-                >
-                  <i className={isCloudLoading ? "fa-solid fa-circle-notch fa-spin" : "fa-solid fa-arrows-rotate"}></i>
-                  {isCloudLoading ? 'Sedang Sinkronisasi...' : 'UPDATE SYNC SEMUA'}
-                </button>
-
-                <div className="flex gap-2">
-                  <button onClick={handleUploadToCloud} disabled={isCloudLoading} className="flex-1 bg-white border border-purple-200 text-purple-700 py-2.5 rounded-xl font-black text-[9px] shadow-sm uppercase tracking-widest flex items-center justify-center gap-1.5 active:scale-95 transition-all hover:bg-purple-50 disabled:opacity-50">
-                    <i className={isCloudLoading ? "fa-solid fa-circle-notch fa-spin" : "fa-solid fa-cloud-arrow-up"}></i>
-                    Upload Lokal
-                  </button>
-                  <button onClick={handleDownloadFromCloud} disabled={isCloudLoading} className="flex-1 bg-white border border-purple-200 text-purple-700 py-2.5 rounded-xl font-black text-[9px] shadow-sm uppercase tracking-widest flex items-center justify-center gap-1.5 active:scale-95 transition-all hover:bg-purple-50 disabled:opacity-50">
-                    <i className={isCloudLoading ? "fa-solid fa-circle-notch fa-spin" : "fa-solid fa-cloud-arrow-down"}></i>
-                    Download Cloud
-                  </button>
+                <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
+              </button>
+            );
+            const renderCloudItem = () => (
+              <button
+                type="button"
+                onClick={() => setOpenCategory('cloud')}
+                className="w-full flex items-center px-4 py-3.5 hover:bg-blue-50/40 active:bg-blue-50 transition-colors text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 mr-3">
+                  <i className="fa-solid fa-database text-xs"></i>
                 </div>
-
-                <p className="text-[8px] text-gray-500 font-bold uppercase tracking-tighter px-1 text-center mt-1">
-                  * Update Sync = Upload data lokal ke server online, lalu ambil pembaruan termutakhir untuk diselaraskan ke semua perangkat kasir.
-                </p>
-              </div>
-            )}
-              </>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">{props.kasirRole === 'owner' ? 'Sinkronisasi & Data Online' : 'Sinkronisasi Data Cloud'}</p>
+                    <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", dbStatus === 'connected' ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : dbStatus === 'checking' ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700")}>
+                      {dbStatus === 'connected' ? 'Online' : dbStatus === 'checking' ? 'Cek...' : 'Offline'}
+                    </span>
+                  </div>
+                  <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">{props.kasirRole === 'owner' ? 'Cek koneksi server, upload & ambil data cloud' : 'Cek jaringan internet & segarkan data kasir'}</p>
+                </div>
+                <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
+              </button>
             );
             const renderOtomatisItem = () => (
               <>
@@ -4242,168 +4038,33 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
             if (props.kasirRole === 'owner') {
               return (
                 <div className="space-y-4">
-                  {/* Kelompok 1: Toko & Karyawan */}
+                  {/* Kelompok 1: Toko, Karyawan & Perangkat */}
                   <div>
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Toko &amp; Karyawan</p>
+                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Toko, Karyawan &amp; Perangkat</p>
                     <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
                       <div>
                 {/* Edit Profil Toko */}
                 <button
-                  onClick={() => setOpenCategory(openCategory === 'profil' ? null : 'profil')}
-                  className={cn(
-                    "w-full flex items-center px-4 py-3 transition-colors text-left",
-                    openCategory === 'profil' ? "bg-emerald-50/90 border-l-4 border-l-emerald-500" : "hover:bg-gray-50 active:bg-gray-100"
-                  )}
+                  type="button"
+                  onClick={() => setOpenCategory('profil')}
+                  className="w-full flex items-center px-4 py-3.5 hover:bg-emerald-50/40 active:bg-emerald-50 transition-colors text-left cursor-pointer"
                 >
                   <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mr-3">
                     <i className="fa-solid fa-user-pen text-xs"></i>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">Profil &amp; Identitas Toko</p>
-                    </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Nama konter, logo toko, dan slogan struk</p>
+                    <p className="text-[11.5px] font-black text-slate-900 leading-tight">Profil &amp; Identitas Toko</p>
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Nama konter, logo toko, slogan &amp; pesan kasir</p>
                   </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'profil' && "rotate-90 text-emerald-600")} />
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
                 </button>
-                {openCategory === 'profil' && (
-                  <div className="p-3.5 bg-emerald-50/80 border-t border-l-4 border-l-emerald-500 border-emerald-200 animate-in slide-in-from-top-2 duration-300">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600 shadow-sm border border-emerald-200 shrink-0">
-                        <i className="fa-solid fa-store text-xs"></i>
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-black text-emerald-900 uppercase tracking-widest">Identitas Toko</p>
-                        <p className="text-[8px] text-emerald-700 font-bold mt-0.5 leading-snug">Ubah nama, slogan, &amp; logo toko.</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      {/* Identitas (Logo & Teks) */}
-                      <div className="bg-white rounded-xl p-3 border border-emerald-100 shadow-sm space-y-3">
-                        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-                          <div className="relative group cursor-pointer shrink-0 mx-auto sm:mx-0" onClick={() => document.getElementById('photoInput')?.click()}>
-                            {props.storePhoto ? (
-                              <img src={props.storePhoto} alt="Store" className="w-12 h-12 rounded-xl object-cover border border-emerald-50 shadow-sm transition-transform group-hover:scale-105" />
-                            ) : (
-                              <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-400 border border-emerald-100 shadow-sm">
-                                <i className="fa-solid fa-camera"></i>
-                              </div>
-                            )}
-                            <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-600 text-white rounded-full border-2 border-white flex items-center justify-center shadow-md">
-                              <i className="fa-solid fa-pen text-[7px]"></i>
-                            </div>
-                            <input id="photoInput" type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
-                          </div>
-                          
-                          <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <div className="min-w-0">
-                              <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">Nama Toko</label>
-                              <input
-                                type="text"
-                                value={localStoreName}
-                                onChange={(e) => setLocalStoreName(e.target.value)}
-                                onBlur={() => { if (localStoreName !== props.storeName) props.onSaveStoreName?.(localStoreName) }}
-                                placeholder="Ketik Nama Toko"
-                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-emerald-200 transition-all outline-none"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">Slogan Utama</label>
-                              <input
-                                type="text"
-                                value={localStoreSubtext}
-                                onChange={(e) => setLocalStoreSubtext(e.target.value)}
-                                onBlur={() => { if (localStoreSubtext !== props.storeSubtext) props.onSaveStoreSubtext?.(localStoreSubtext) }}
-                                placeholder="Contoh: Konter Pulsa & Aksesoris"
-                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-emerald-200 transition-all outline-none"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={handleSaveProfilTokoManual}
-                          className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <i className="fa-solid fa-floppy-disk"></i> Simpan Profil Toko
-                        </button>
-                      </div>
-
-                      {/* SECTION: PESAN PEMBERITAHUAN MENDADAK */}
-                      <div className="bg-white rounded-xl p-3 border border-rose-100 shadow-sm space-y-3">
-                        <h4 className="text-[9px] font-black uppercase tracking-widest text-rose-500 flex items-center gap-1.5 border-b border-rose-50 pb-1.5">
-                          <i className="fa-solid fa-bullhorn"></i> Pesan Kasir
-                        </h4>
-                        
-                        {isEditingPesan ? (
-                          <div className="space-y-2.5">
-                            <textarea
-                              value={financialSettings.pesanMendadak || ''}
-                              onChange={(e) => handleSaveFinancial('pesanMendadak', e.target.value)}
-                              placeholder="Tulis pesan (Kosongkan utk hapus)"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-rose-200 transition-all outline-none resize-none h-16"
-                              style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                            />
-                            <div className="flex gap-2">
-                              <select
-                                value={financialSettings.pesanDurasi || '1'}
-                                onChange={(e) => {
-                                  handleSaveFinancial('pesanDurasi', e.target.value)
-                                  handleSaveFinancial('pesanStartDate', new Date().toISOString().split('T')[0])
-                                }}
-                                className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-black text-gray-900 focus:ring-2 focus:ring-rose-200 transition-all outline-none appearance-none cursor-pointer"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              >
-                                <option value="1">1 Hari</option>
-                                <option value="3">3 Hari</option>
-                                <option value="7">7 Hari</option>
-                                <option value="selamanya">Selamanya</option>
-                              </select>
-                              <button onClick={() => {
-                                if (!financialSettings.pesanStartDate && financialSettings.pesanMendadak) {
-                                  handleSaveFinancial('pesanStartDate', new Date().toISOString().split('T')[0])
-                                }
-                                setIsEditingPesan(false)
-                                notifySettingSaved('Pesan pemberitahuan kasir berhasil disimpan!')
-                              }} className="px-4 bg-rose-600 text-white font-black rounded-lg text-[9px] uppercase tracking-widest active:scale-95 transition-all">
-                                Simpan
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex flex-col sm:flex-row gap-2 items-center">
-                            <div className="flex-1 w-full flex items-center justify-between bg-rose-50 px-3 py-2 rounded-lg border border-rose-100/50">
-                              <div className="flex-1 mr-2 min-w-0">
-                                <p className="text-[8px] font-black text-rose-800 uppercase tracking-widest">
-                                  {financialSettings.pesanMendadak ? 'Pesan Aktif' : 'Tidak Ada Pesan'}
-                                </p>
-                                {financialSettings.pesanMendadak && (
-                                  <p className="text-xs font-bold text-rose-900 mt-0.5 truncate">{financialSettings.pesanMendadak}</p>
-                                )}
-                              </div>
-                              <button onClick={() => setIsEditingPesan(true)} className="w-8 h-8 shrink-0 bg-white text-rose-600 rounded-lg shadow-sm border border-rose-100 flex items-center justify-center active:scale-90 transition-all">
-                                <i className="fa-solid fa-pen-to-square text-[10px]"></i>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
                       </div>
                       <div>
                 {/* Manajemen Kasir */}
                 <button
-                  onClick={() => setOpenCategory(openCategory === 'karyawan' ? null : 'karyawan')}
-                  className={cn(
-                    "w-full flex items-center px-4 py-3 transition-colors text-left",
-                    openCategory === 'karyawan' ? "bg-indigo-50/90 border-l-4 border-l-indigo-500" : "hover:bg-gray-50 active:bg-gray-100"
-                  )}
+                  type="button"
+                  onClick={() => setOpenCategory('karyawan')}
+                  className="w-full flex items-center px-4 py-3.5 hover:bg-indigo-50/40 active:bg-indigo-50 transition-colors text-left cursor-pointer"
                 >
                   <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 mr-3">
                     <i className="fa-solid fa-users-gear text-xs"></i>
@@ -4411,427 +4072,21 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="text-[11.5px] font-black text-slate-900 leading-tight">Kasir &amp; Karyawan</p>
-                      <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200/60">{Object.keys(props.kasirList || {}).filter(k => k !== 'owner').length} Kasir</span>
+                      <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200/60">
+                        {Object.keys(props.kasirList || {}).filter(k => k !== 'owner').length} Kasir
+                      </span>
                     </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Akun kasir, PIN kasir, masa kerja &amp; absensi</p>
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Akun kasir, PIN kasir, masa kerja &amp; gaji</p>
                   </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'karyawan' && "rotate-90 text-indigo-600")} />
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
                 </button>
-                {openCategory === 'karyawan' && (
-                    <div className="p-4 bg-indigo-50/75 border-t border-l-4 border-l-indigo-500 border-indigo-200 animate-in slide-in-from-top-2 duration-300 space-y-4">
-                      {props.activeStoreId === 'all' ? (
-                        <div className="p-4 bg-amber-50 text-amber-800 rounded-2xl border border-amber-200 text-[10px] font-bold text-center uppercase tracking-widest">
-                          <i className="fa-solid fa-circle-info block text-xl mb-2"></i> Pilih toko spesifik di atas untuk melihat karyawan
-                        </div>
-                      ) : (
-                        <div className="space-y-4">
-                          <h4 className="text-[10px] font-black uppercase tracking-widest text-indigo-900 border-b border-indigo-100 pb-2">Pilih Karyawan</h4>
-                          <div className="flex overflow-x-auto gap-3 pb-2 hide-scrollbar snap-x">
-                            {Object.entries(props.kasirList || {}).filter(([kId]) => kId !== 'owner').map(([kId, kData]) => (
-                              <button
-                                key={kId}
-                                onClick={() => {
-                                  setSelectedKaryawan(kId);
-                                  setIsEditingJoinDate(false);
-                                  setEditKaryawanGaji(String(kData.gajiPokok || ''));
-                                  setEditKaryawanJoin(kData.tanggalJoin || '');
-                                  const stats = calculateAttendanceStats(kId, kData.name || '', kData.tanggalJoin, props.absensiList || [], props.activeStoreId || '');
-                                  setEditKaryawanOff(String(kData.totalOffBulanIni !== undefined && kData.totalOffBulanIni !== null ? kData.totalOffBulanIni : stats.tidakAbsen));
-                                  setEditKaryawanCatatan(kData.catatanAwalKerja || '');
-                                }}
-                                className={cn(
-                                  "flex flex-col items-center gap-2 p-3 min-w-[80px] rounded-2xl border snap-center shrink-0 transition-all",
-                                  selectedKaryawan === kId ? "bg-indigo-600 border-indigo-600 text-white shadow-md" : "bg-white border-indigo-100 text-slate-700"
-                                )}
-                              >
-                                <div className="w-10 h-10 rounded-full overflow-hidden bg-indigo-100 text-indigo-400 flex items-center justify-center">
-                                  {kData.avatar ? (
-                                    <img src={kData.avatar} alt="Avatar" className="w-full h-full object-cover" />
-                                  ) : (
-                                    <i className="fa-solid fa-user"></i>
-                                  )}
-                                </div>
-                                <span className="text-[9px] font-black uppercase tracking-widest truncate w-full text-center">{kData.name || kId}</span>
-                              </button>
-                            ))}
-                            {Object.entries(props.kasirList || {}).filter(([kId]) => kId !== 'owner').length === 0 && (
-                              <p className="text-[9px] text-slate-400 font-bold">Belum ada karyawan.</p>
-                            )}
-                          </div>
-
-                          {selectedKaryawan && props.kasirList?.[selectedKaryawan] && (
-                            <div className="bg-white rounded-2xl p-4 border border-indigo-100 shadow-sm mt-4 animate-in fade-in duration-300 space-y-4">
-                              {(() => {
-                                const kData = props.kasirList[selectedKaryawan];
-                                const tenure = kData ? calculateTenure(kData.tanggalJoin) : null;
-                                const isBonus = tenure && tenure.totalMonths > 0 && tenure.totalMonths % 6 === 0;
-                                const stats = calculateAttendanceStats(selectedKaryawan, kData?.name || '', kData?.tanggalJoin || '', props.absensiList || [], props.activeStoreId || '');
-
-                                return (
-                                  <div className="space-y-4">
-                                    {tenure && (
-                                      <div className={`p-4 rounded-xl border ${isBonus ? 'bg-amber-50 border-amber-200' : 'bg-indigo-50 border-indigo-100'} flex flex-col gap-2`}>
-                                        <div className="flex justify-between items-center">
-                                          <div>
-                                            <p className={`text-[8px] font-black uppercase tracking-widest ${isBonus ? 'text-amber-700/70' : 'text-indigo-900/70'}`}>Masa Kerja</p>
-                                            <p className={`text-sm font-black ${isBonus ? 'text-amber-900' : 'text-indigo-900'}`}>{tenure.months} Bln {tenure.days} Hr</p>
-                                          </div>
-                                          <button onClick={() => setShowPaymentForm(!showPaymentForm)} className={`px-3 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest text-white shadow-sm active:scale-95 transition-all flex items-center gap-1.5 ${isBonus ? 'bg-amber-500 hover:bg-amber-600' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
-                                            <i className={showPaymentForm ? "fa-solid fa-xmark" : "fa-solid fa-money-bills"}></i>
-                                            {showPaymentForm ? 'Batal' : 'Bayar'}
-                                          </button>
-                                        </div>
-                                        {isBonus && <p className="text-[10px] font-bold text-amber-600"><i className="fa-solid fa-gift mr-1 animate-bounce"></i> Waktunya Bonus 6 Bulanan!</p>}
-                                      </div>
-                                    )}
-
-                                    {/* Data yang diisi oleh Kasir */}
-                                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
-                                      <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                                        <h4 className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                                          <i className="fa-solid fa-user-gear text-indigo-600"></i>
-                                          Profil Kasir (Diisi oleh Kasir)
-                                        </h4>
-                                      </div>
-                                      
-                                      <div className="flex flex-col items-center mb-3">
-                                        <div 
-                                          onClick={() => {
-                                            if (kData.avatar) {
-                                              setKaryawanAvatarZoomSrc(kData.avatar);
-                                              setShowKaryawanAvatarZoom(true);
-                                            }
-                                          }}
-                                          className={cn(
-                                            "w-20 h-20 rounded-full border-4 border-white shadow-sm overflow-hidden bg-indigo-100 flex items-center justify-center transition-all",
-                                            kData.avatar ? "cursor-pointer hover:opacity-90 active:scale-95" : ""
-                                          )}
-                                        >
-                                          {kData.avatar ? (
-                                            <img src={kData.avatar} alt="Avatar" className="w-full h-full object-cover" />
-                                          ) : (
-                                            <i className="fa-solid fa-user text-2xl text-indigo-300"></i>
-                                          )}
-                                        </div>
-                                        {kData.avatar && (
-                                          <p className="text-[8px] font-bold text-slate-400 mt-1.5 uppercase tracking-widest text-center">Klik foto untuk perbesar</p>
-                                        )}
-                                      </div>
-
-                                      <div className="grid grid-cols-2 gap-3 text-[10px]">
-                                        <div>
-                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Nama Lengkap</p>
-                                          <p className="font-bold text-slate-800 mt-0.5">{kData.name || '-'}</p>
-                                        </div>
-                                        <div>
-                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">PIN Aplikasi</p>
-                                          <p className="font-mono font-bold text-slate-800 bg-slate-200/60 px-1.5 py-0.5 rounded w-max mt-0.5">{kData.pin || '-'}</p>
-                                        </div>
-                                        <div className="col-span-2">
-                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Alamat Domisili</p>
-                                          <p className="font-bold text-slate-800 mt-0.5">{kData.alamat || '-'}</p>
-                                        </div>
-                                        <div className="col-span-2">
-                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tempat, Tanggal Lahir</p>
-                                          <p className="font-bold text-slate-800 mt-0.5">
-                                            {kData.tempatLahir || kData.tanggalLahir ? (
-                                              `${kData.tempatLahir || '-'}${kData.tanggalLahir ? `, ${new Date(kData.tanggalLahir).toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'})}` : ''}`
-                                            ) : '-'}
-                                          </p>
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    {/* Rekap Kehadiran Bulan Ini */}
-                                    <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3.5 space-y-2.5">
-                                      <div className="flex items-center justify-between text-indigo-900 border-b border-indigo-100 pb-1.5">
-                                        <span className="text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
-                                          <i className="fa-solid fa-fingerprint text-indigo-600"></i>
-                                          Kehadiran (Absensi)
-                                        </span>
-                                      </div>
-                                      <div className="grid grid-cols-3 gap-2 text-center">
-                                        <div className="bg-white border border-indigo-50 rounded-lg p-2">
-                                          <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest">Hadir</p>
-                                          <p className="text-[11px] font-black text-emerald-600 mt-0.5">{stats.hadir} Hr</p>
-                                        </div>
-                                        <div className="bg-white border border-indigo-50 rounded-lg p-2">
-                                          <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest">Izin</p>
-                                          <p className="text-[11px] font-black text-amber-600 mt-0.5">{stats.izin} Hr</p>
-                                        </div>
-                                        <div className="bg-white border border-indigo-50 rounded-lg p-2">
-                                          <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest">Absen</p>
-                                          <p className="text-[11px] font-black text-rose-600 mt-0.5">{stats.tidakAbsen} Hr</p>
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    {/* Pengaturan Owner */}
-                                    <div className="space-y-4 pt-2 border-t border-slate-100">
-                                      <div>
-                                        <div className="flex justify-between items-center mb-1">
-                                          <label className="text-[8px] font-black text-indigo-900 uppercase tracking-widest block">Awal Join Kerja</label>
-                                          {(!isEditingJoinDate && !!editKaryawanJoin) && (
-                                            <button 
-                                              type="button"
-                                              onClick={() => setIsEditingJoinDate(true)}
-                                              className="text-[8px] font-black uppercase tracking-widest text-indigo-600 hover:underline flex items-center gap-0.5"
-                                            >
-                                              <i className="fa-solid fa-pen text-[7px]"></i> Edit
-                                            </button>
-                                          )}
-                                        </div>
-                                        {(!isEditingJoinDate && !!editKaryawanJoin) ? (
-                                          <div className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700">
-                                            {new Date(editKaryawanJoin).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
-                                          </div>
-                                        ) : (
-                                          <input
-                                            type="date"
-                                            value={editKaryawanJoin}
-                                            onChange={e => setEditKaryawanJoin(e.target.value)}
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-indigo-500"
-                                            style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                                          />
-                                        )}
-                                      </div>
-                                      <div>
-                                        <label className="text-[8px] font-black text-indigo-900 uppercase tracking-widest block mb-1">Catatan Awal Kerja</label>
-                                        <textarea
-                                          value={editKaryawanCatatan}
-                                          onChange={e => setEditKaryawanCatatan(e.target.value)}
-                                          placeholder="Catatan dari owner..."
-                                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-indigo-500 min-h-[60px] resize-y"
-                                          style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                                        />
-                                      </div>
-                                      
-                                      <button
-                                        onClick={async () => {
-                                          try {
-                                            if (props.onSaveCashierSelf) {
-                                              await props.onSaveCashierSelf(selectedKaryawan, {
-                                                ...props.kasirList![selectedKaryawan],
-                                                tanggalJoin: editKaryawanJoin,
-                                                catatanAwalKerja: editKaryawanCatatan
-                                              });
-                                              setIsEditingJoinDate(false); // Kunci kembali setelah berhasil disimpan
-                                              notifySettingSaved('Data karyawan berhasil disimpan!');
-                                            }
-                                          } catch (err: any) {
-                                            alert(err.message || "Gagal menyimpan HR kasir");
-                                          }
-                                        }}
-                                        className={cn(
-                                          "w-full font-black py-3 rounded-xl text-[10px] uppercase tracking-widest transition-all active:scale-95 shadow-sm flex items-center justify-center gap-2 mt-2",
-                                          savedStatus
-                                            ? "bg-emerald-600 text-white scale-[0.98]"
-                                            : "bg-indigo-600 hover:bg-indigo-700 text-white"
-                                        )}
-                                        style={{ color: '#ffffff' }}
-                                      >
-                                        {savedStatus ? (
-                                          <>
-                                            <i className="fa-solid fa-circle-check animate-bounce"></i>
-                                            Berhasil Disimpan!
-                                          </>
-                                        ) : (
-                                          <>
-                                            <i className="fa-solid fa-floppy-disk"></i>
-                                            Simpan Data
-                                          </>
-                                        )}
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })()}
-
-                              {/* Payment Section Mobile */}
-                              {showPaymentForm ? (
-                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mt-4 animate-in fade-in duration-200 space-y-3">
-                                  <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest border-b border-slate-200 pb-2">Form Pembayaran</h4>
-                                  <div>
-                                    <label className="text-[8px] font-black text-slate-500 uppercase tracking-widest block mb-1">Jenis Pembayaran</label>
-                                    <select
-                                      value={paymentType}
-                                      onChange={e => setPaymentType(e.target.value as 'gaji' | 'bonus')}
-                                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-900 outline-none"
-                                      style={{ color: '#000000' }}
-                                    >
-                                      <option value="gaji">Gaji Bulanan</option>
-                                      <option value="bonus">Bonus 6 Bulanan</option>
-                                    </select>
-                                  </div>
-                                  <div>
-                                    <label className="text-[8px] font-black text-slate-500 uppercase tracking-widest block mb-1">Nominal (Rp)</label>
-                                    <input
-                                      type="number"
-                                      value={paymentAmount}
-                                      onChange={e => setPaymentAmount(e.target.value)}
-                                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-900 outline-none"
-                                      style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="text-[8px] font-black text-slate-500 uppercase tracking-widest block mb-1">Keterangan / Catatan</label>
-                                    <input
-                                      type="text"
-                                      value={paymentNote}
-                                      onChange={e => setPaymentNote(e.target.value)}
-                                      placeholder="Opsional"
-                                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-900 outline-none"
-                                      style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                                    />
-                                  </div>
-                                  <button
-                                    onClick={async () => {
-                                      if (!paymentAmount) return alert("Masukkan nominal!");
-                                      try {
-                                        const kData = props.kasirList![selectedKaryawan];
-                                        const history = kData.paymentHistory || [];
-                                        const newEntry = {
-                                          id: Date.now().toString(),
-                                          date: new Date().toISOString(),
-                                          type: paymentType,
-                                          amount: Number(paymentAmount),
-                                          note: paymentNote,
-                                          status: paymentType === 'bonus' ? 'pending' : 'paid' // Bonus default pending, gaji default paid
-                                        };
-                                        if (props.onSaveCashierSelf) {
-                                          await props.onSaveCashierSelf(selectedKaryawan, {
-                                            ...kData,
-                                            paymentHistory: [newEntry, ...history]
-                                          });
-                                          setPaymentAmount('');
-                                          setPaymentNote('');
-                                          setShowPaymentForm(false);
-                                          notifySettingSaved('Riwayat gaji/bonus berhasil disimpan!');
-                                        }
-                                      } catch (e: any) {
-                                        alert(e.message || "Gagal mencatat pembayaran");
-                                      }
-                                    }}
-                                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-lg text-[9px] uppercase tracking-widest transition-all active:scale-95 shadow-sm mt-1"
-                                    style={{ color: '#ffffff' }}
-                                  >
-                                    Simpan ke Riwayat
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="border border-slate-100 rounded-xl overflow-hidden mt-4 animate-in fade-in duration-200 bg-white shadow-sm">
-                                  <div className="bg-slate-50 p-3 border-b border-slate-100 flex items-center gap-2">
-                                    <i className="fa-solid fa-clock-rotate-left text-indigo-500 text-[10px]"></i>
-                                    <h4 className="text-[9px] font-black text-slate-700 uppercase tracking-widest">Riwayat Pembayaran & Bonus</h4>
-                                  </div>
-                                  
-                                  {/* Mobile Summary Cards */}
-                                  <div className="flex gap-2 p-3 bg-slate-50/50 border-b border-slate-100">
-                                    <div className="flex-1 bg-white p-2.5 rounded-xl border border-amber-100 flex items-center gap-2">
-                                      <div className="w-7 h-7 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center shrink-0">
-                                        <i className="fa-solid fa-hourglass-half text-[9px]"></i>
-                                      </div>
-                                      <div>
-                                        <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest">Belum Dibayar</p>
-                                        <p className="text-[11px] font-black text-amber-600">
-                                          Rp {(props.kasirList[selectedKaryawan].paymentHistory || [])
-                                            .filter((p: any) => p.status === 'pending')
-                                            .reduce((acc: number, cur: any) => acc + cur.amount, 0).toLocaleString('id-ID')}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <div className="flex-1 bg-white p-2.5 rounded-xl border border-emerald-100 flex items-center gap-2">
-                                      <div className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center shrink-0">
-                                        <i className="fa-solid fa-check-double text-[9px]"></i>
-                                      </div>
-                                      <div>
-                                        <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest">Sudah Dibayar</p>
-                                        <p className="text-[11px] font-black text-emerald-600">
-                                          Rp {(props.kasirList[selectedKaryawan].paymentHistory || [])
-                                            .filter((p: any) => p.status === 'paid' || !p.status)
-                                            .reduce((acc: number, cur: any) => acc + cur.amount, 0).toLocaleString('id-ID')}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                                    {props.kasirList[selectedKaryawan].paymentHistory?.length ? (
-                                      props.kasirList[selectedKaryawan].paymentHistory.map((ph: any) => {
-                                        const isPending = ph.status === 'pending';
-                                        return (
-                                          <div key={ph.id} className="p-3 bg-white">
-                                            <div className="flex items-start gap-2 mb-2">
-                                              <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-[9px] ${isPending ? 'bg-amber-100 text-amber-600' : 'bg-emerald-100 text-emerald-600'}`}>
-                                                <i className={`fa-solid ${ph.type === 'bonus' ? 'fa-gift' : 'fa-money-bill-wave'}`}></i>
-                                              </div>
-                                              <div className="flex-1">
-                                                <div className="flex justify-between items-center">
-                                                  <div>
-                                                    <span className={`text-[8px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded ${ph.type === 'bonus' ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'}`}>
-                                                      {ph.type}
-                                                    </span>
-                                                  </div>
-                                                  <p className="text-[11px] font-black text-slate-800">Rp {ph.amount.toLocaleString('id-ID')}</p>
-                                                </div>
-                                                <p className="text-[8px] font-bold text-slate-400 mt-0.5">{new Date(ph.date).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'})}</p>
-                                                {ph.note && <p className="text-[8px] font-bold text-slate-500 mt-0.5">{ph.note}</p>}
-                                              </div>
-                                            </div>
-                                            {isPending ? (
-                                              <button
-                                                onClick={async () => {
-                                                  if(window.confirm('Tandai bonus ini sudah dibayarkan ke kasir?')) {
-                                                    try {
-                                                      const kData = props.kasirList![selectedKaryawan];
-                                                      const updatedHistory = kData.paymentHistory.map((item: any) =>
-                                                        item.id === ph.id ? { ...item, status: 'paid', paidAt: new Date().toISOString() } : item
-                                                      );
-                                                      if (props.onSaveCashierSelf) {
-                                                        await props.onSaveCashierSelf(selectedKaryawan, { ...kData, paymentHistory: updatedHistory });
-                                                        notifySettingSaved('Status pembayaran bonus berhasil diperbarui!');
-                                                      }
-                                                    } catch(e) { alert('Gagal memproses'); }
-                                                  }
-                                                }}
-                                                className="w-full bg-amber-50 active:bg-amber-100 text-amber-600 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-widest transition-colors border border-amber-100 flex items-center justify-center gap-1"
-                                              >
-                                                <i className="fa-solid fa-clock"></i> Belum Dibayar - Ketuk untuk Lunasi
-                                              </button>
-                                            ) : (
-                                              <div className="w-full bg-emerald-50 text-emerald-600 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-widest flex items-center justify-center gap-1 border border-emerald-100">
-                                                <i className="fa-solid fa-circle-check"></i> Sudah Dibayar {ph.paidAt && `(${new Date(ph.paidAt).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'})})`}
-                                              </div>
-                                            )}
-                                          </div>
-                                        );
-                                      })
-                                    ) : (
-                                      <div className="p-8 text-center text-slate-400 bg-white flex flex-col items-center">
-                                        <div className="w-12 h-12 bg-slate-50 rounded-full flex items-center justify-center mb-2 text-slate-300">
-                                          <i className="fa-solid fa-folder-open text-xl"></i>
-                                        </div>
-                                        <p className="text-[8px] font-bold uppercase tracking-widest">Belum ada riwayat</p>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
                       </div>
                       <div>
                 {/* Pengaturan Shift & Absensi */}
                 <button
-                  onClick={() => setOpenCategory(openCategory === 'shift' ? null : 'shift')}
-                  className={cn(
-                    "w-full flex items-center px-4 py-3 transition-colors text-left",
-                    openCategory === 'shift' ? "bg-amber-50/95 border-l-4 border-l-amber-500" : "hover:bg-gray-50 active:bg-gray-100"
-                  )}
+                  type="button"
+                  onClick={() => setOpenCategory('shift')}
+                  className="w-full flex items-center px-4 py-3.5 hover:bg-amber-50/40 active:bg-amber-50 transition-colors text-left cursor-pointer"
                 >
                   <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 mr-3">
                     <i className="fa-solid fa-clock text-xs"></i>
@@ -4839,801 +4094,46 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="text-[11.5px] font-black text-slate-900 leading-tight">Jam Shift &amp; Absensi</p>
-                    </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Jam kerja, batas telat, &amp; aturan absen kasir</p>
-                  </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'shift' && "rotate-90 text-amber-600")} />
-                </button>
-                {openCategory === 'shift' && (
-                  <div className="p-3.5 bg-amber-50/85 border-t border-l-4 border-l-amber-500 border-amber-200 animate-in slide-in-from-top-2 duration-300 space-y-3">
-                    <div className="flex items-center justify-between border-b border-amber-200/60 pb-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700 shadow-sm border border-amber-200 shrink-0">
-                          <i className="fa-solid fa-user-clock text-xs"></i>
-                        </div>
-                        <div>
-                          <p className="text-[10px] font-black text-amber-950 uppercase tracking-widest">Shift &amp; Absensi Toko</p>
-                          <p className="text-[8px] text-amber-800 font-bold mt-0.5 leading-snug">Atur jam kerja shift &amp; toleransi keterlambatan</p>
-                        </div>
-                      </div>
-                      {/* Toggle ON/OFF Absensi Kasir */}
-                      <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-amber-200 shadow-xs">
-                        <span className="text-[8px] font-black text-gray-500 uppercase">Absen:</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextVal = financialSettings.absenEnabled === 'false' ? 'true' : 'false';
-                            handleSaveFinancial('absenEnabled', nextVal);
-                          }}
-                          className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider transition-all flex items-center gap-1 ${
-                            financialSettings.absenEnabled !== 'false'
-                              ? 'bg-emerald-500 text-white shadow-sm'
-                              : 'bg-gray-200 text-gray-600'
-                          }`}
-                        >
-                          <i className={`fa-solid ${financialSettings.absenEnabled !== 'false' ? 'fa-check' : 'fa-xmark'}`}></i>
-                          {financialSettings.absenEnabled !== 'false' ? 'Aktif' : 'Nonaktif'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Real-time sync badge info */}
-                    <div className="flex items-center justify-between bg-white border border-amber-200/70 px-2.5 py-1.5 rounded-xl shadow-xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                        <span className="text-[7.5px] font-black text-emerald-800 uppercase tracking-tight">
-                          Sinkron Realtime Online (v{APP_VERSION}+)
-                        </span>
-                      </div>
-                      <span className="text-[7px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
-                        Auto-sync HP Kasir
+                      <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", financialSettings.absenEnabled !== 'false' ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : "bg-slate-100 text-slate-500")}>
+                        {financialSettings.absenEnabled !== 'false' ? `${getActiveShifts(financialSettings).length} Shift` : 'Off'}
                       </span>
                     </div>
-
-                    {isEditingShift ? (
-                      <div className="space-y-3">
-                        {/* Pilihan Cepat Mode Shift */}
-                        <div>
-                          <label className="text-[8px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1 block">
-                            Pilihan Paket Shift
-                          </label>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                            {[
-                              { id: '2-shift-siang-malam', label: '2 Shift (Siang & Malam)' },
-                              { id: '1-shift-siang', label: '1 Shift (Siang Saja)' },
-                              { id: '3-shift', label: '3 Shift (Pagi, Siang, Malam)' },
-                              { id: '2-shift-pagi-siang', label: '2 Shift (Pagi & Siang)' },
-                              { id: '1-shift-pagi', label: '1 Shift (Pagi Saja)' },
-                              { id: 'custom', label: 'Kustom Mandiri' },
-                            ].map((p) => {
-                              const isCur = (financialSettings.shiftMode || '2-shift-siang-malam') === p.id;
-                              return (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (p.id === '2-shift-siang-malam') {
-                                      handleSaveMultipleFinancial({
-                                        shiftMode: '2-shift-siang-malam',
-                                        shiftPagiEnabled: 'false',
-                                        shiftSiangEnabled: 'true',
-                                        shiftMalamEnabled: 'true',
-                                      });
-                                    } else if (p.id === '1-shift-siang') {
-                                      handleSaveMultipleFinancial({
-                                        shiftMode: '1-shift-siang',
-                                        shiftPagiEnabled: 'false',
-                                        shiftSiangEnabled: 'true',
-                                        shiftMalamEnabled: 'false',
-                                      });
-                                    } else if (p.id === '3-shift') {
-                                      handleSaveMultipleFinancial({
-                                        shiftMode: '3-shift',
-                                        shiftPagiEnabled: 'true',
-                                        shiftSiangEnabled: 'true',
-                                        shiftMalamEnabled: 'true',
-                                      });
-                                    } else if (p.id === '2-shift-pagi-siang') {
-                                      handleSaveMultipleFinancial({
-                                        shiftMode: '2-shift-pagi-siang',
-                                        shiftPagiEnabled: 'true',
-                                        shiftSiangEnabled: 'true',
-                                        shiftMalamEnabled: 'false',
-                                      });
-                                    } else if (p.id === '1-shift-pagi') {
-                                      handleSaveMultipleFinancial({
-                                        shiftMode: '1-shift-pagi',
-                                        shiftPagiEnabled: 'true',
-                                        shiftSiangEnabled: 'false',
-                                        shiftMalamEnabled: 'false',
-                                      });
-                                    } else {
-                                      handleSaveFinancial('shiftMode', 'custom');
-                                    }
-                                  }}
-                                  className={`px-2 py-1.5 rounded-lg text-[8px] font-black uppercase text-left transition-all border ${
-                                    isCur
-                                      ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
-                                      : 'bg-white text-gray-700 border-amber-200/80 hover:bg-amber-50'
-                                  }`}
-                                >
-                                  {p.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Card Shift Pagi */}
-                        <div className="p-2.5 rounded-xl border border-amber-200/80 bg-white space-y-2">
-                          <div className="flex items-center justify-between">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  financialSettings.shiftPagiEnabled === 'true' ||
-                                  (!financialSettings.shiftPagiEnabled && (financialSettings.shiftMode === '3-shift' || financialSettings.shiftMode === '2-shift-pagi-siang' || financialSettings.shiftMode === '1-shift-pagi'))
-                                }
-                                onChange={(e) => {
-                                  handleSaveMultipleFinancial({
-                                    shiftPagiEnabled: e.target.checked ? 'true' : 'false',
-                                    shiftMode: 'custom'
-                                  });
-                                }}
-                                className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
-                              />
-                              <span className="text-[10px] font-black text-amber-800 uppercase flex items-center gap-1">
-                                <i className="fa-solid fa-cloud-sun text-amber-500"></i> Shift Pagi (Matahari Terbit)
-                              </span>
-                            </label>
-                          </div>
-
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <label className="text-[7.5px] font-black text-amber-900 uppercase block mb-1">
-                                <i className="fa-solid fa-clock-rotate-left mr-0.5 text-amber-600"></i> Jam Absen
-                              </label>
-                              <input
-                                type="time"
-                                value={financialSettings.shiftPagiStart || '06:00'}
-                                onChange={(e) => handleSaveFinancial('shiftPagiStart', e.target.value)}
-                                className="w-full bg-slate-50 border border-amber-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 outline-none focus:ring-2 focus:ring-amber-300"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[7.5px] font-black text-amber-900 uppercase block mb-1">
-                                <i className="fa-solid fa-door-closed mr-0.5 text-rose-600"></i> Jam Closing
-                              </label>
-                              <input
-                                type="time"
-                                value={financialSettings.shiftPagiEnd || '11:59'}
-                                onChange={(e) => handleSaveFinancial('shiftPagiEnd', e.target.value)}
-                                className="w-full bg-slate-50 border border-amber-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 outline-none focus:ring-2 focus:ring-amber-300"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[7.5px] font-black text-amber-900 uppercase block mb-1">
-                                <i className="fa-solid fa-hourglass-half mr-0.5 text-amber-600"></i> Telat (m)
-                              </label>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={financialSettings.shiftPagiTolerance ?? '15'}
-                                onChange={(e) => handleSaveFinancial('shiftPagiTolerance', e.target.value.replace(/\D/g, ''))}
-                                className="w-full bg-slate-50 border border-amber-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 text-center outline-none focus:ring-2 focus:ring-amber-300"
-                                placeholder="15"
-                              />
-                            </div>
-                          </div>
-                          <div className="text-[8px] font-bold text-amber-700 bg-amber-50 px-2 py-1 rounded-md flex items-center justify-between border border-amber-100">
-                            <span>Tampilan di Login:</span>
-                            <span className="font-black font-mono">({financialSettings.shiftPagiStart || '06:00'} - {financialSettings.shiftPagiEnd || '11:59'})</span>
-                          </div>
-                        </div>
-
-                        {/* Card Shift Siang */}
-                        <div className="p-2.5 rounded-xl border border-blue-200/80 bg-white space-y-2">
-                          <div className="flex items-center justify-between">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  financialSettings.shiftSiangEnabled === 'true' ||
-                                  financialSettings.shiftSiangEnabled === undefined ||
-                                  (financialSettings.shiftSiangEnabled !== 'false' && financialSettings.shiftMode !== '1-shift-pagi')
-                                }
-                                onChange={(e) => {
-                                  handleSaveMultipleFinancial({
-                                    shiftSiangEnabled: e.target.checked ? 'true' : 'false',
-                                    shiftMode: 'custom'
-                                  });
-                                }}
-                                className="w-4 h-4 accent-blue-500 rounded cursor-pointer"
-                              />
-                              <span className="text-[10px] font-black text-blue-800 uppercase flex items-center gap-1">
-                                <i className="fa-solid fa-sun text-yellow-500"></i> Shift Siang (Matahari Cerah)
-                              </span>
-                            </label>
-                          </div>
-
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <label className="text-[7.5px] font-black text-blue-900 uppercase block mb-1">
-                                <i className="fa-solid fa-clock-rotate-left mr-0.5 text-blue-600"></i> Jam Absen
-                              </label>
-                              <input
-                                type="time"
-                                value={financialSettings.shiftSiangStart || '12:00'}
-                                onChange={(e) => handleSaveFinancial('shiftSiangStart', e.target.value)}
-                                className="w-full bg-slate-50 border border-blue-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 outline-none focus:ring-2 focus:ring-blue-300"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[7.5px] font-black text-blue-900 uppercase block mb-1">
-                                <i className="fa-solid fa-door-closed mr-0.5 text-rose-600"></i> Jam Closing
-                              </label>
-                              <input
-                                type="time"
-                                value={financialSettings.shiftSiangEnd || '17:59'}
-                                onChange={(e) => handleSaveFinancial('shiftSiangEnd', e.target.value)}
-                                className="w-full bg-slate-50 border border-blue-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 outline-none focus:ring-2 focus:ring-blue-300"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[7.5px] font-black text-blue-900 uppercase block mb-1">
-                                <i className="fa-solid fa-hourglass-half mr-0.5 text-blue-600"></i> Telat (m)
-                              </label>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={financialSettings.shiftSiangTolerance ?? '15'}
-                                onChange={(e) => handleSaveFinancial('shiftSiangTolerance', e.target.value.replace(/\D/g, ''))}
-                                className="w-full bg-slate-50 border border-blue-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 text-center outline-none focus:ring-2 focus:ring-blue-300"
-                                placeholder="15"
-                              />
-                            </div>
-                          </div>
-                          <div className="text-[8px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-md flex items-center justify-between border border-blue-100">
-                            <span>Tampilan di Login:</span>
-                            <span className="font-black font-mono">({financialSettings.shiftSiangStart || '12:00'} - {financialSettings.shiftSiangEnd || '17:59'})</span>
-                          </div>
-                        </div>
-
-                        {/* Card Shift Malam */}
-                        <div className="p-2.5 rounded-xl border border-indigo-200/80 bg-white space-y-2">
-                          <div className="flex items-center justify-between">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  financialSettings.shiftMalamEnabled === 'true' ||
-                                  (!financialSettings.shiftMalamEnabled && (!financialSettings.shiftMode || financialSettings.shiftMode === '2-shift-siang-malam' || financialSettings.shiftMode === '3-shift'))
-                                }
-                                onChange={(e) => {
-                                  handleSaveMultipleFinancial({
-                                    shiftMalamEnabled: e.target.checked ? 'true' : 'false',
-                                    shiftMode: 'custom'
-                                  });
-                                }}
-                                className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
-                              />
-                              <span className="text-[10px] font-black text-indigo-900 uppercase flex items-center gap-1">
-                                <i className="fa-solid fa-moon text-indigo-500"></i> Shift Malam (Gelap & Bulan)
-                              </span>
-                            </label>
-                          </div>
-
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <label className="text-[7.5px] font-black text-indigo-900 uppercase block mb-1">
-                                <i className="fa-solid fa-clock-rotate-left mr-0.5 text-indigo-600"></i> Jam Absen
-                              </label>
-                              <input
-                                type="time"
-                                value={financialSettings.shiftMalamStart || '18:00'}
-                                onChange={(e) => handleSaveFinancial('shiftMalamStart', e.target.value)}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 outline-none focus:ring-2 focus:ring-indigo-300"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[7.5px] font-black text-indigo-900 uppercase block mb-1">
-                                <i className="fa-solid fa-door-closed mr-0.5 text-rose-600"></i> Jam Closing
-                              </label>
-                              <input
-                                type="time"
-                                value={financialSettings.shiftMalamEnd || '23:59'}
-                                onChange={(e) => handleSaveFinancial('shiftMalamEnd', e.target.value)}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 outline-none focus:ring-2 focus:ring-indigo-300"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[7.5px] font-black text-indigo-900 uppercase block mb-1">
-                                <i className="fa-solid fa-hourglass-half mr-0.5 text-indigo-600"></i> Telat (m)
-                              </label>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={financialSettings.shiftMalamTolerance ?? '15'}
-                                onChange={(e) => handleSaveFinancial('shiftMalamTolerance', e.target.value.replace(/\D/g, ''))}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-black text-gray-900 text-center outline-none focus:ring-2 focus:ring-indigo-300"
-                                placeholder="15"
-                              />
-                            </div>
-                          </div>
-                          <div className="text-[8px] font-bold text-indigo-700 bg-indigo-50 px-2 py-1 rounded-md flex items-center justify-between border border-indigo-100">
-                            <span>Tampilan di Login:</span>
-                            <span className="font-black font-mono">({financialSettings.shiftMalamStart || '18:00'} - {financialSettings.shiftMalamEnd || '23:59'})</span>
-                          </div>
-                        </div>
-
-                        {/* FITUR BARU: WAJIB FOTO SELFIE SAAT ABSEN (Mobile) */}
-                        <div className="p-2.5 rounded-xl border border-teal-200/90 bg-teal-50/50 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center text-xs shrink-0">
-                              <i className="fa-solid fa-camera"></i>
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <h5 className="text-[10px] font-black text-slate-800 uppercase">Wajib Selfie Absen</h5>
-                                <span className={cn(
-                                  "text-[7px] font-black px-1.5 py-0.5 rounded uppercase",
-                                  financialSettings.absenSelfieEnabled === 'true' 
-                                    ? "bg-emerald-100 text-emerald-700" 
-                                    : "bg-slate-200 text-slate-600"
-                                )}>
-                                  {financialSettings.absenSelfieEnabled === 'true' ? 'AKTIF' : 'OFF'}
-                                </span>
-                              </div>
-                              <p className="text-[7.5px] text-slate-500 font-bold leading-tight">
-                                Kasir wajib ambil foto selfie di toko saat absen
-                              </p>
-                            </div>
-                          </div>
-
-                          <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
-                            <input
-                              type="checkbox"
-                              checked={financialSettings.absenSelfieEnabled === 'true'}
-                              onChange={(e) => handleSaveFinancial('absenSelfieEnabled', e.target.checked ? 'true' : 'false')}
-                              className="sr-only peer"
-                            />
-                            <div className="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-teal-600"></div>
-                          </label>
-                        </div>
-
-                        <button
-                          onClick={() => {
-                            setIsEditingShift(false)
-                            notifySettingSaved('Pengaturan Jam Shift & Absensi berhasil disimpan!')
-                          }}
-                          className="w-full bg-amber-600 hover:bg-amber-700 text-white font-black py-2.5 rounded-xl text-[9px] uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-600/20"
-                        >
-                          <i className="fa-solid fa-check"></i> Simpan Pengaturan Shift
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-amber-200/80 shadow-xs">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-wider ${
-                                financialSettings.absenEnabled !== 'false' ? 'bg-emerald-600 text-white' : 'bg-gray-400 text-white'
-                              }`}>
-                                {financialSettings.absenEnabled !== 'false' ? 'Absensi Aktif' : 'Absensi Nonaktif'}
-                              </span>
-                              <span className="text-[9px] font-black text-amber-950 uppercase">
-                                {getActiveShifts(financialSettings).length} Shift Aktif
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                              {getActiveShifts(financialSettings).map((s) => (
-                                <span
-                                  key={s.id}
-                                  className={`px-2 py-0.5 rounded-lg text-[8px] font-bold border flex items-center gap-1 ${
-                                    s.id === 'PAGI'
-                                      ? 'bg-amber-50 text-amber-900 border-amber-300'
-                                      : s.id === 'SIANG'
-                                      ? 'bg-blue-50 text-blue-900 border-blue-300'
-                                      : 'bg-slate-900 text-indigo-100 border-slate-700'
-                                  }`}
-                                >
-                                  <i className={`fa-solid ${s.id === 'PAGI' ? 'fa-cloud-sun' : s.id === 'SIANG' ? 'fa-sun' : 'fa-moon'} text-[8px]`}></i>
-                                  {s.name.replace('ABSEN ', '')}: {s.label}
-                                </span>
-                              ))}
-                              {getActiveShifts(financialSettings).length === 0 && (
-                                <span className="text-[8px] text-gray-400 italic">Tidak ada shift yang aktif</span>
-                              )}
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => setIsEditingShift(true)}
-                            className="w-8 h-8 bg-amber-50 text-amber-700 rounded-lg shadow-sm border border-amber-200 flex items-center justify-center active:scale-90 transition-all hover:bg-amber-100"
-                          >
-                            <i className="fa-solid fa-pen-to-square text-[11px]"></i>
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Jam kerja, selfie absen, batas telat &amp; paket shift</p>
                   </div>
-                )}
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
+                </button>
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Kelompok 2: Keamanan & Sistem Kasir */}
-                  <div>
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Keamanan &amp; Sistem Kasir</p>
-                    <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
                       <div>
-                {/* Keamanan & Akses */}
+                {/* Tampilan & Promo */}
                 <button
-                  onClick={() => setOpenCategory(openCategory === 'keamanan' ? null : 'keamanan')}
-                  className={cn(
-                    "w-full flex items-center px-4 py-3 transition-colors text-left",
-                    openCategory === 'keamanan' ? "bg-blue-50/90 border-l-4 border-l-blue-600" : "hover:bg-gray-50 active:bg-gray-100"
-                  )}
+                  type="button"
+                  onClick={() => setOpenCategory('promo')}
+                  className="w-full flex items-center px-4 py-3.5 hover:bg-orange-50/40 active:bg-orange-50 transition-colors text-left cursor-pointer"
                 >
-                  <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mr-3">
-                    <i className="fa-solid fa-shield-halved text-xs"></i>
+                  <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center shrink-0 mr-3">
+                    <i className="fa-solid fa-bullhorn text-xs"></i>
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">PIN &amp; Keamanan Akun</p>
-                      <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded-full", isPinEnabled ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : "bg-slate-100 text-slate-500")}>{isPinEnabled ? 'PIN Aktif' : 'Nonaktif'}</span>
+                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">Banner &amp; Pengumuman Toko</p>
+                      <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200/60">
+                        {localPromoBanners.length}/5 Foto
+                      </span>
                     </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">PIN masuk, password Owner, PIN darurat &amp; cloud</p>
+                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Banner promo, teks berjalan &amp; pengumuman</p>
                   </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'keamanan' && "rotate-90 text-blue-600")} />
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2" />
                 </button>
-                {openCategory === 'keamanan' && (
-                  <div className="bg-blue-50/60 border-t border-l-4 border-l-blue-600 border-blue-200 divide-y divide-blue-200/70 overflow-hidden animate-in slide-in-from-top-2 duration-200">
-                    {/* 1. Toggle PIN Masuk */}
-                    <div className="p-3.5 flex items-center justify-between hover:bg-slate-50/50 transition-colors">
-                      <div className="flex items-center gap-3 min-w-0 pr-2">
-                        <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                          <i className="fa-solid fa-key text-xs"></i>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="text-xs font-black text-slate-800 leading-none">Gunakan PIN Masuk</p>
-                            <span className={cn(
-                              "text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider",
-                              isPinEnabled ? "bg-emerald-50 text-emerald-600 border border-emerald-200/60" : "bg-slate-100 text-slate-400"
-                            )}>
-                              {isPinEnabled ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                          </div>
-                          <p className="text-[9px] text-slate-400 font-medium truncate mt-1">Wajibkan PIN saat login kasir &amp; owner</p>
-                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={togglePin}
-                        className={cn(
-                          "w-11 h-6 rounded-full p-0.5 transition-all duration-300 relative shrink-0 cursor-pointer",
-                          isPinEnabled ? "bg-blue-600" : "bg-slate-300"
-                        )}
-                      >
-                        <div className={cn(
-                          "w-5 h-5 bg-white rounded-full shadow-xs transition-all duration-300",
-                          isPinEnabled ? "translate-x-5" : "translate-x-0"
-                        )}></div>
-                      </button>
-                    </div>
-
-                    {/* Khusus Akun Owner */}
-                    {props.kasirRole === 'owner' && (
-                      <>
-                        {/* 2. Ganti PIN Owner */}
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setOpenSecuritySub(openSecuritySub === 'ownerPin' ? null : 'ownerPin')}
-                            className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50/70 transition-colors text-left cursor-pointer"
-                          >
-                            <div className="flex items-center gap-3 min-w-0 pr-2">
-                              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                                <i className="fa-solid fa-user-shield text-xs"></i>
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-black text-slate-800 leading-none">Ganti PIN Owner</p>
-                                <p className="text-[9px] text-slate-400 font-medium truncate mt-1">Ubah PIN masuk akun Owner</p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[9px] font-bold text-slate-400">
-                                {openSecuritySub === 'ownerPin' ? 'Tutup' : 'Ubah'}
-                              </span>
-                              <div className={cn(
-                                "w-6 h-6 rounded-full flex items-center justify-center transition-all duration-200",
-                                openSecuritySub === 'ownerPin' ? "bg-amber-50 text-amber-600 rotate-180" : "text-slate-300"
-                              )}>
-                                <i className="fa-solid fa-chevron-down text-[10px]"></i>
-                              </div>
-                            </div>
-                          </button>
-
-                          {openSecuritySub === 'ownerPin' && (
-                            <div className="px-4 pb-4 pt-1 bg-amber-50/20 border-t border-amber-100/60 animate-in slide-in-from-top-2 duration-200 space-y-2.5">
-                              <div className="flex items-center justify-between pt-1">
-                                <span className="text-[9px] font-black uppercase tracking-wider text-amber-700">Form Password Owner</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setShowOwnerPin(v => !v)}
-                                  className="text-[10px] font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1 cursor-pointer"
-                                >
-                                  <i className={showOwnerPin ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'}></i>
-                                  <span>{showOwnerPin ? 'Sembunyikan' : 'Lihat Password'}</span>
-                                </button>
-                              </div>
-
-                              <div className="space-y-2">
-                                <input
-                                  type={showOwnerPin ? 'text' : 'password'}
-                                  maxLength={30}
-                                  value={ownerPinOld}
-                                  onChange={e => setOwnerPinOld(e.target.value)}
-                                  placeholder="Password Lama"
-                                  className="w-full bg-white border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 tracking-widest outline-none transition-all placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400"
-                                />
-                                <div className="grid grid-cols-2 gap-2">
-                                  <input
-                                    type={showOwnerPin ? 'text' : 'password'}
-                                    maxLength={30}
-                                    value={ownerPinNew}
-                                    onChange={e => setOwnerPinNew(e.target.value)}
-                                    placeholder="Password Baru (min 4)"
-                                    className="w-full bg-white border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 tracking-widest outline-none transition-all placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400"
-                                  />
-                                  <input
-                                    type={showOwnerPin ? 'text' : 'password'}
-                                    maxLength={30}
-                                    value={ownerPinConfirm}
-                                    onChange={e => setOwnerPinConfirm(e.target.value)}
-                                    placeholder="Ulangi Password Baru"
-                                    className="w-full bg-white border border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 tracking-widest outline-none transition-all placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400"
-                                  />
-                                </div>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!ownerPinNew || ownerPinNew.length < 4) return alert('Password baru minimal 4 karakter!');
-                                  if (ownerPinNew !== ownerPinConfirm) return alert('Konfirmasi Password tidak cocok!');
-                                  const ownerAcc = props.kasirList?.['owner'];
-                                  const googleUid = props.googleUid
-                                  const localPin = googleUid ? localStorage.getItem(`alphaPro_${googleUid}_ownerPin`) || '0000' : null
-                                  const correctOldPin = (ownerAcc?.pin) || localPin
-                                  if (correctOldPin && correctOldPin !== ownerPinOld) return alert('Password lama tidak sesuai!');
-                                  if (props.onSaveCashierSelf) {
-                                    props.onSaveCashierSelf('owner', { name: 'Owner', pin: ownerPinNew, role: 'owner' })
-                                      .then(() => {
-                                        setOwnerPinOld(''); setOwnerPinNew(''); setOwnerPinConfirm('');
-                                        notifySettingSaved('Password / PIN Owner berhasil diperbarui!');
-                                        setOpenSecuritySub(null);
-                                      })
-                                      .catch((err: any) => alert(err.message || 'Gagal menyimpan Password'));
-                                  }
-                                }}
-                                className="w-full bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-white font-black py-2 rounded-xl text-[10px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                                style={{ color: '#ffffff' }}
-                              >
-                                <i className="fa-solid fa-shield-halved text-xs"></i>
-                                Simpan Password Owner
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* 3. PIN Darurat Ambil Alih Stok */}
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setOpenSecuritySub(openSecuritySub === 'takeoverPin' ? null : 'takeoverPin')}
-                            className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50/70 transition-colors text-left cursor-pointer"
-                          >
-                            <div className="flex items-center gap-3 min-w-0 pr-2">
-                              <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                                <i className="fa-solid fa-shield-heart text-xs"></i>
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <p className="text-xs font-black text-slate-800 leading-none">PIN Darurat Ambil Alih Stok</p>
-                                  <span className="text-[7px] font-black uppercase px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-600 border border-rose-200/50">
-                                    Otorisasi
-                                  </span>
-                                </div>
-                                <p className="text-[9px] text-slate-400 font-medium truncate mt-1">
-                                  Digunakan kasir saat "Ambil Alih Stok (Darurat)"
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[9px] font-mono font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-100">
-                                {showTakeoverPinField ? takeoverPinValue : '••••'}
-                              </span>
-                              <div className={cn(
-                                "w-6 h-6 rounded-full flex items-center justify-center transition-all duration-200",
-                                openSecuritySub === 'takeoverPin' ? "bg-rose-50 text-rose-600 rotate-180" : "text-slate-300"
-                              )}>
-                                <i className="fa-solid fa-chevron-down text-[10px]"></i>
-                              </div>
-                            </div>
-                          </button>
-
-                          {openSecuritySub === 'takeoverPin' && (
-                            <div className="px-4 pb-4 pt-1 bg-rose-50/20 border-t border-rose-100/60 animate-in slide-in-from-top-2 duration-200 space-y-2.5">
-                              {/* PIN Aktif bar */}
-                              <div className="flex items-center justify-between bg-white rounded-xl px-3 py-2 border border-rose-100">
-                                <div>
-                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">PIN Aktif Saat Ini</p>
-                                  <p className="text-sm font-black text-rose-600 tracking-[0.3em] font-mono">
-                                    {showTakeoverPinField ? takeoverPinValue : '••••'}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setShowTakeoverPinField(v => !v)}
-                                  className="text-xs text-slate-400 hover:text-slate-700 p-1 transition-colors cursor-pointer"
-                                  title={showTakeoverPinField ? 'Sembunyikan' : 'Tampilkan'}
-                                >
-                                  <i className={showTakeoverPinField ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'}></i>
-                                </button>
-                              </div>
-
-                              {/* Input PIN Darurat Baru */}
-                              <div className="grid grid-cols-2 gap-2">
-                                <input
-                                  type={showTakeoverPinField ? 'text' : 'password'}
-                                  inputMode="numeric"
-                                  maxLength={8}
-                                  value={takeoverPinInput}
-                                  onChange={e => setTakeoverPinInput(e.target.value.replace(/\D/g, ''))}
-                                  placeholder="PIN Baru (min 4)"
-                                  className="w-full bg-white border border-slate-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 tracking-widest outline-none transition-all placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400"
-                                />
-                                <input
-                                  type={showTakeoverPinField ? 'text' : 'password'}
-                                  inputMode="numeric"
-                                  maxLength={8}
-                                  value={takeoverPinConfirmInput}
-                                  onChange={e => setTakeoverPinConfirmInput(e.target.value.replace(/\D/g, ''))}
-                                  placeholder="Konfirmasi PIN"
-                                  className="w-full bg-white border border-slate-200 focus:border-rose-400 focus:ring-2 focus:ring-rose-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 tracking-widest outline-none transition-all placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400"
-                                />
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!takeoverPinInput || takeoverPinInput.length < 4) return alert('PIN Darurat minimal 4 digit!');
-                                  if (takeoverPinInput !== takeoverPinConfirmInput) return alert('Konfirmasi PIN tidak cocok!');
-                                  try {
-                                    localStorage.setItem(takeoverPinKey, takeoverPinInput);
-                                    setTakeoverPinValue(takeoverPinInput);
-                                    setTakeoverPinInput('');
-                                    setTakeoverPinConfirmInput('');
-                                    setTakeoverPinSaved(true);
-                                    notifySettingSaved('PIN Darurat Ambil Alih Stok berhasil disimpan!');
-                                    setTimeout(() => {
-                                      setTakeoverPinSaved(false);
-                                      setOpenSecuritySub(null);
-                                    }, 1500);
-                                  } catch { alert('Gagal menyimpan PIN Darurat!'); }
-                                }}
-                                className={cn(
-                                  "w-full font-black py-2 rounded-xl text-[10px] uppercase tracking-wider transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-xs cursor-pointer",
-                                  takeoverPinSaved
-                                    ? "bg-emerald-600 text-white"
-                                    : "bg-rose-600 hover:bg-rose-700 text-white"
-                                )}
-                                style={{ color: '#ffffff' }}
-                              >
-                                <i className={takeoverPinSaved ? 'fa-solid fa-circle-check text-xs' : 'fa-solid fa-lock-open text-xs'}></i>
-                                {takeoverPinSaved ? 'PIN Darurat Tersimpan!' : 'Simpan PIN Darurat'}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* 4. Kredensial Login Cloud (Owner) */}
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setOpenSecuritySub(openSecuritySub === 'cloudAuth' ? null : 'cloudAuth')}
-                            className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50/70 transition-colors text-left cursor-pointer"
-                          >
-                            <div className="flex items-center gap-3 min-w-0 pr-2">
-                              <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                                <i className="fa-solid fa-cloud-lock text-xs"></i>
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-black text-slate-800 leading-none">Kredensial Login Cloud</p>
-                                <p className="text-[9px] text-slate-400 font-medium truncate mt-1">
-                                  Email &amp; Password masuk cloud
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[9px] font-bold text-slate-400">
-                                {openSecuritySub === 'cloudAuth' ? 'Tutup' : 'Atur'}
-                              </span>
-                              <div className={cn(
-                                "w-6 h-6 rounded-full flex items-center justify-center transition-all duration-200",
-                                openSecuritySub === 'cloudAuth' ? "bg-indigo-50 text-indigo-600 rotate-180" : "text-slate-300"
-                              )}>
-                                <i className="fa-solid fa-chevron-down text-[10px]"></i>
-                              </div>
-                            </div>
-                          </button>
-
-                          {openSecuritySub === 'cloudAuth' && (
-                            <div className="px-4 pb-4 pt-1 bg-indigo-50/20 border-t border-indigo-100/60 animate-in slide-in-from-top-2 duration-200 space-y-2.5">
-                              <div className="bg-white border border-indigo-100 rounded-xl p-2.5 flex items-center justify-between">
-                                <div className="min-w-0 pr-2">
-                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Email Terdaftar</p>
-                                  <p className="text-xs font-bold text-slate-800 truncate flex items-center gap-1.5 mt-0.5">
-                                    <i className="fa-solid fa-envelope text-indigo-500 text-[10px]"></i>
-                                    {props.googleEmail || 'Belum terdeteksi'}
-                                  </p>
-                                </div>
-                                <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200/50 shrink-0">
-                                  Terkunci
-                                </span>
-                              </div>
-
-                              <div className="space-y-2">
-                                <div className="relative">
-                                  <input
-                                    type={showCloudPass ? 'text' : 'password'}
-                                    value={cloudPasswordInput}
-                                    onChange={e => setCloudPasswordInput(e.target.value)}
-                                    placeholder="Password Baru (min 6)"
-                                    className="w-full bg-white border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none transition-all placeholder:font-normal placeholder:text-slate-400"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowCloudPass(v => !v)}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer text-xs"
-                                  >
-                                    <i className={showCloudPass ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'}></i>
-                                  </button>
-                                </div>
-                                <input
-                                  type={showCloudPass ? 'text' : 'password'}
-                                  value={cloudPasswordConfirm}
-                                  onChange={e => setCloudPasswordConfirm(e.target.value)}
-                                  placeholder="Konfirmasi Password Baru"
-                                  className="w-full bg-white border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none transition-all placeholder:font-normal placeholder:text-slate-400"
-                                />
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={handleSaveCloudAuth}
-                                disabled={isSavingCloudAuth}
-                                className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-black py-2 rounded-xl text-[10px] uppercase tracking-wider transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                                style={{ color: '#ffffff' }}
-                              >
-                                {isSavingCloudAuth ? <i className="fa-solid fa-circle-notch fa-spin text-xs"></i> : <i className="fa-solid fa-floppy-disk text-xs"></i>}
-                                Simpan Password Cloud
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
+                      <div>
+                        {renderPrinterItem()}
                       </div>
                     </div>
                   </div>
 
-                  {/* Kelompok Baru: Pengaturan Kasir & Biaya Admin */}
+                  {/* Kelompok 2: Tarif & Sistem Transaksi Kasir */}
                   <div>
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Pengaturan Kasir &amp; Biaya Admin</p>
+                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Tarif &amp; Sistem Transaksi Kasir</p>
                     <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
                       <div>
                         {renderOtomatisItem()}
@@ -5648,601 +4148,6 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                         {renderCustomNamaAplikasiItem()}
                       </div>
                     </div>
-                  </div>
-
-                  {/* Kelompok 3: Tampilan & Notifikasi */}
-                  <div>
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Tampilan &amp; Notifikasi</p>
-                    <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
-                      <div>
-                {/* Tampilan & Promo */}
-                <button
-                  onClick={() => setOpenCategory(openCategory === 'promo' ? null : 'promo')}
-                  className={cn(
-                    "w-full flex items-center px-4 py-3 transition-colors text-left",
-                    openCategory === 'promo' ? "bg-orange-50/90 border-l-4 border-l-orange-500" : "hover:bg-gray-50 active:bg-gray-100"
-                  )}
-                >
-                  <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center shrink-0 mr-3">
-                    <i className="fa-solid fa-bullhorn text-xs"></i>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">Banner &amp; Pengumuman Toko</p>
-                    </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Banner promo, teks berjalan &amp; pengumuman</p>
-                  </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'promo' && "rotate-90 text-orange-600")} />
-                </button>
-                {openCategory === 'promo' && (
-                  <div className="p-4 bg-orange-50/75 border-t border-l-4 border-l-orange-500 border-orange-200 animate-in slide-in-from-top-2 duration-300 space-y-5">
-                    {/* Foto Banner Promosi Manager */}
-                    {renderPromoBannerManager(true)}
-
-                    <div>
-                      <label className="text-[9px] font-black text-orange-600 uppercase tracking-tight ml-1 mb-2 block">Teks Utama (Highlight)</label>
-                      <input
-                        type="text"
-                        value={localMainAnnouncement}
-                        onChange={(e) => setLocalMainAnnouncement(e.target.value)}
-                        onBlur={() => {
-                          if (localMainAnnouncement !== props.mainAnnouncement) {
-                            props.onSaveMainAnnouncement?.(localMainAnnouncement)
-                          }
-                        }}
-                        placeholder="Contoh: Promo Aksesoris 20%..."
-                        className="w-full bg-white border border-orange-100 rounded-xl px-4 py-3 text-xs font-black text-gray-900 placeholder:text-gray-400 focus:ring-4 focus:ring-orange-100 transition-all outline-none"
-                      />
-                    </div>
-
-                    <div className="pt-2">
-                      <div className="flex items-center justify-between mb-3 px-1">
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-tight">Teks Tambahan (Max 15 Baris)</label>
-                        <span className="text-[8px] font-bold text-orange-600 bg-orange-100 px-2 py-0.5 rounded-full">Slide Berjalan</span>
-                      </div>
-                      <div className="relative group/textarea">
-                        <textarea
-                          rows={8}
-                          value={localRunningTextsText}
-                          onChange={(e) => setLocalRunningTextsText(e.target.value)}
-                          onBlur={() => {
-                            const lines = localRunningTextsText.split('\n');
-                            const newTexts = Array(15).fill('');
-                            lines.slice(0, 15).forEach((line, i) => {
-                              newTexts[i] = line;
-                            });
-                            props.onSaveRunningTexts?.(newTexts);
-                          }}
-                          placeholder="Tulis pesan per baris di sini...&#10;Baris 1: Promo Pulsa&#10;Baris 2: Promo Aksesoris&#10;..."
-                          className="w-full bg-white border border-gray-100 group-hover/textarea:border-orange-200 rounded-2xl px-4 py-3 text-[11px] font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white focus:ring-4 focus:ring-orange-50 transition-all outline-none resize-none min-h-[200px]"
-                        />
-                        <div className="absolute bottom-3 right-4 text-[8px] font-black text-gray-300 pointer-events-none">
-                          ENTER UNTUK BARIS BARU
-                        </div>
-                      </div>
-                      <p className="text-[8px] text-gray-400 mt-2 ml-1 italic">* Setiap baris akan muncul bergantian di dashboard.</p>
-                      <button
-                        type="button"
-                        onClick={handleSavePromoManual}
-                        className="w-full mt-3 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-black uppercase tracking-wider shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <i className="fa-solid fa-floppy-disk"></i> Simpan Pengumuman &amp; Teks Berjalan
-                      </button>
-                    </div>
-                  </div>
-                )}
-                      </div>
-                      <div>
-                {/* Notifikasi Audio Transaksi */}
-                <button
-                  onClick={() => setOpenCategory(openCategory === 'audio' ? null : 'audio')}
-                  className={cn(
-                    "w-full flex items-center px-4 py-3 transition-colors text-left",
-                    openCategory === 'audio' ? "bg-purple-50/90 border-l-4 border-l-purple-500" : "hover:bg-gray-50 active:bg-gray-100"
-                  )}
-                >
-                  <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 mr-3">
-                    <i className="fa-solid fa-volume-high text-xs"></i>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-[11.5px] font-black text-slate-900 leading-tight">Suara Notifikasi Transaksi</p>
-                    </div>
-                    <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">Bunyi bel saat transaksi berhasil disimpan</p>
-                  </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-400 ml-2 transition-transform duration-200", openCategory === 'audio' && "rotate-90 text-purple-600")} />
-                </button>
-                {openCategory === 'audio' && (
-                  <div className="p-3.5 bg-purple-50/75 border-t border-l-4 border-l-purple-500 border-purple-200 animate-in slide-in-from-top-2 duration-300 flex flex-col gap-3">
-                    
-                    {/* 1. Header & Pilihan Toko */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[9.5px] font-black text-purple-900 uppercase tracking-widest flex items-center gap-1.5">
-                          <i className="fa-solid fa-store text-purple-600"></i> Pilih Toko yang Diatur:
-                        </span>
-                        {audioStoresList.find(s => s.id === selectedAudioStoreId) && (
-                          <span className="text-[8.5px] font-bold text-purple-600 bg-purple-100/80 px-2 py-0.5 rounded-full">
-                            Aktif: {audioStoresList.find(s => s.id === selectedAudioStoreId)?.name}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Store Tabs */}
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                        {audioStoresList.map(st => {
-                          const isSel = st.id === selectedAudioStoreId;
-                          return (
-                            <button
-                              key={st.id}
-                              type="button"
-                              onClick={() => setSelectedAudioStoreId(st.id)}
-                              className={cn(
-                                "px-3 py-1.5 rounded-xl text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 shrink-0 border cursor-pointer",
-                                isSel 
-                                  ? "bg-[#0066ff] text-white border-[#0066ff] shadow-md shadow-blue-500/20 scale-[1.02]" 
-                                  : "bg-white text-slate-700 border-purple-200 hover:border-blue-300 hover:bg-blue-50/50"
-                              )}
-                            >
-                              <i className="fa-solid fa-store text-[8.5px]"></i>
-                              <span>{st.name}</span>
-                              {isSel && <i className="fa-solid fa-check text-[7.5px] ml-0.5"></i>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Toast Notification */}
-                    {audioSaveToast && (
-                      <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black flex items-center gap-2 animate-in fade-in">
-                        <i className="fa-solid fa-circle-check text-xs"></i>
-                        <span>{audioSaveToast}</span>
-                      </div>
-                    )}
-
-                    {/* 2. Daftar Preset Suara Siap Pakai */}
-                    <div>
-                      <p className="text-[9px] font-black text-slate-600 uppercase tracking-wider mb-2 flex items-center gap-1">
-                        <i className="fa-solid fa-music text-purple-600"></i> Koleksi Nada Siap Pakai (Klik untuk pilih & simpan):
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {AUDIO_PRESETS.map((preset) => {
-                          const isSelected = activeSoundPreset === preset.id;
-                          const isPlaying = isPlayingSoundId === preset.id;
-
-                          return (
-                            <div
-                              key={preset.id}
-                              onClick={() => handleSelectSoundPreset(preset.id)}
-                              className={cn(
-                                "p-2.5 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between gap-2 bg-white group",
-                                isSelected 
-                                  ? "border-blue-600 ring-2 ring-blue-100 shadow-sm bg-blue-50/30" 
-                                  : "border-purple-100 hover:border-purple-300 hover:bg-purple-50/40"
-                              )}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className={cn(
-                                  "w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors",
-                                  isSelected ? "bg-blue-600 text-white" : "bg-purple-100 text-purple-600 group-hover:bg-purple-200"
-                                )}>
-                                  <i className={cn("fa-solid text-[11px]", preset.icon)}></i>
-                                </div>
-                                <div className="min-w-0">
-                                  <p className={cn("text-[10px] font-black leading-tight uppercase tracking-tight truncate", isSelected ? "text-blue-900" : "text-slate-800")}>
-                                    {preset.name}
-                                  </p>
-                                  <p className="text-[8px] font-medium text-slate-400 leading-tight mt-0.5 truncate">
-                                    {preset.description}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  title="Dengar suara ini"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setIsPlayingSoundId(preset.id);
-                                    playPresetSound(preset.id);
-                                    setTimeout(() => setIsPlayingSoundId(null), 1000);
-                                  }}
-                                  className={cn(
-                                    "w-7 h-7 rounded-lg flex items-center justify-center border transition-all active:scale-90",
-                                    isPlaying 
-                                      ? "bg-purple-600 text-white border-purple-600 shadow-sm scale-105" 
-                                      : "bg-white text-purple-600 border-purple-200 hover:bg-purple-100"
-                                  )}
-                                >
-                                  <i className={cn("fa-solid text-[10px]", isPlaying ? "fa-volume-high animate-pulse" : "fa-play")}></i>
-                                </button>
-                                {isSelected ? (
-                                  <div className="w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center text-[8px]">
-                                    <i className="fa-solid fa-check"></i>
-                                  </div>
-                                ) : (
-                                  <div className="w-4 h-4 rounded-full border border-slate-300"></div>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* 3. Suara Custom Upload Sendiri */}
-                    <div className="pt-2 border-t border-purple-200/60 flex flex-col gap-2">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-[9.5px] font-black text-purple-900 uppercase tracking-wider">Upload Suara Custom Sendiri</p>
-                          <p className="text-[8px] text-slate-500 font-medium leading-tight">File .mp3 / .wav (maks 250KB)</p>
-                        </div>
-                        {activeSoundPreset === 'custom' && (
-                          <span className="text-[8px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                            Sedang Dipakai
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => document.getElementById('customAudioInput')?.click()}
-                          className="flex-1 bg-white border border-purple-200 text-purple-700 hover:bg-purple-50 rounded-xl py-2 text-[9.5px] font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-xs active:scale-95 transition-all cursor-pointer"
-                        >
-                          <i className="fa-solid fa-cloud-arrow-up text-xs"></i>
-                          <span>{activeCustomAudioUrl ? 'Ganti File Audio' : 'Upload File Audio'}</span>
-                        </button>
-                        <input
-                          id="customAudioInput"
-                          type="file"
-                          accept="audio/mp3,audio/wav,audio/*"
-                          className="hidden"
-                          onChange={handleUploadCustomSound}
-                        />
-
-                        {activeCustomAudioUrl && (
-                          <>
-                            <button
-                              type="button"
-                              title="Dengar suara custom"
-                              onClick={() => {
-                                setIsPlayingSoundId('custom');
-                                playPresetSound('custom', activeCustomAudioUrl);
-                                setTimeout(() => setIsPlayingSoundId(null), 1200);
-                              }}
-                              className="px-3 bg-purple-100 text-purple-700 border border-purple-300 rounded-xl flex items-center gap-1.5 text-[9px] font-bold active:scale-95 transition-all"
-                            >
-                              <i className={cn("fa-solid", isPlayingSoundId === 'custom' ? "fa-volume-high animate-pulse" : "fa-play")}></i>
-                              <span>Tes</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              title="Hapus suara custom"
-                              onClick={handleDeleteCustomSound}
-                              className="w-9 bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 rounded-xl flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-                            >
-                              <i className="fa-solid fa-trash-can text-xs"></i>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                  </div>
-                )}
-
-                <div className="w-full bg-black/20" style={{ height: '0.5px' }} />
-
-                {/* Pengaturan Beban & Finansial Toko */}
-                <button
-                  style={{ display: 'none' }}
-                  onClick={() => setOpenCategory(openCategory === 'finansial' ? null : 'finansial')}
-                  className="w-full flex items-center px-4 py-3 hover:bg-gray-50 active:bg-gray-100 transition-colors text-left"
-                >
-                  <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0 mr-3">
-                    <i className="fa-solid fa-wallet text-xs"></i>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] font-black text-gray-900 leading-tight">Beban &amp; Finansial Toko</p>
-                    <p className="text-[9px] text-gray-400 font-medium mt-0.5">Sewa toko, listrik, WiFi (Otomatis Laba Bersih)</p>
-                  </div>
-                  <i className={cn("fa-solid fa-chevron-right text-[10px] text-slate-300 ml-2 transition-transform duration-200", openCategory === 'finansial' && "rotate-90 text-blue-500")} />
-                </button>
-                {openCategory === 'finansial' && (
-                  <div className="mt-2 p-5 bg-orange-50 border border-orange-200 rounded-[2rem] animate-in slide-in-from-top-2 duration-300 shadow-sm">
-                    <div className="flex items-center gap-3 mb-5">
-                      <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-orange-600 shadow-sm border border-orange-200">
-                        <i className="fa-solid fa-store"></i>
-                      </div>
-                      <div>
-                        <p className="text-[11px] font-black text-orange-900 uppercase tracking-widest">Pengaturan Operasional</p>
-                        <p className="text-[9px] text-orange-700 font-bold mt-0.5">Catat pengeluaran rutin untuk kalkulasi otomatis.</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-4">
-                      {/* SECTION: SEWA TOKO */}
-                      <div className="bg-white rounded-2xl p-4 border border-orange-100 shadow-sm space-y-4">
-                        <h4 className="text-[9px] font-black uppercase tracking-widest text-orange-500 flex items-center gap-1.5 border-b border-orange-50 pb-2">
-                          <i className="fa-solid fa-house-chimney"></i> Info Sewa Toko
-                        </h4>
-                        
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <div className="flex justify-between items-center mb-1.5">
-                              <label className="text-[9px] font-black text-gray-500 uppercase tracking-tight ml-1 block">Mulai Buka/Sewa</label>
-                              {financialSettings.startDate && !isEditingFinancialStart && (
-                                <button onClick={() => setIsEditingFinancialStart(true)} className="text-[9px] font-black text-orange-600 hover:underline">Edit</button>
-                              )}
-                            </div>
-                            {financialSettings.startDate && !isEditingFinancialStart ? (
-                              <div 
-                                onClick={() => setIsEditingFinancialStart(true)}
-                                className="w-full bg-orange-50 border border-orange-100 rounded-xl px-3 py-2.5 text-xs font-black text-orange-800 flex items-center gap-2.5 cursor-pointer shadow-sm"
-                              >
-                                <i className="fa-solid fa-calendar-check text-orange-500"></i>
-                                {new Date(financialSettings.startDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                              </div>
-                            ) : (
-                              <input
-                                type="date"
-                                value={financialSettings.startDate}
-                                onChange={(e) => {
-                                  handleSaveFinancial('startDate', e.target.value)
-                                  setIsEditingFinancialStart(false)
-                                }}
-                                autoFocus
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-orange-200 transition-all outline-none"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              />
-                            )}
-                          </div>
-
-                          <div>
-                            <label className="text-[9px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1.5 block">Periode Sewa</label>
-                            <select
-                              value={financialSettings.rentPeriod}
-                              onChange={(e) => handleSaveFinancial('rentPeriod', e.target.value)}
-                              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-orange-200 transition-all outline-none appearance-none cursor-pointer"
-                              style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                            >
-                              <option value="bulanan">Bulanan</option>
-                              <option value="per2bulan">Per 2 Bulan</option>
-                              <option value="per3bulan">Per 3 Bulan</option>
-                              <option value="per6bulan">Per 6 Bulan</option>
-                              <option value="tahunan">Tahunan</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="text-[9px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1.5 block">
-                              Biaya Sewa / {financialSettings.rentPeriod === 'tahunan' ? 'Tahun' : financialSettings.rentPeriod === 'per6bulan' ? '6 Bulan' : financialSettings.rentPeriod === 'per3bulan' ? '3 Bulan' : financialSettings.rentPeriod === 'per2bulan' ? '2 Bulan' : 'Bulan'}
-                            </label>
-                            <div className="relative">
-                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400">Rp</span>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                placeholder="0"
-                                value={financialSettings.rentAmount ? Number(financialSettings.rentAmount).toLocaleString('id-ID') : ''}
-                                onChange={(e) => {
-                                  const val = e.target.value.replace(/\D/g, '')
-                                  handleSaveFinancial('rentAmount', val)
-                                }}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-orange-200 transition-all outline-none"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="text-[9px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1.5 block">Tgl Jatuh Tempo</label>
-                            <select
-                              value={financialSettings.rentDueDate}
-                              onChange={(e) => handleSaveFinancial('rentDueDate', e.target.value)}
-                              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-orange-200 transition-all outline-none appearance-none cursor-pointer"
-                              style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                            >
-                              <option value="">-- Pilih --</option>
-                              {Array.from({length: 31}, (_, i) => i + 1).map(d => (
-                                <option key={d} value={d}>Tgl {d}</option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* SECTION: TAGIHAN UTILITAS */}
-                      <div className="bg-white rounded-2xl p-4 border border-orange-100 shadow-sm space-y-4">
-                        <h4 className="text-[9px] font-black uppercase tracking-widest text-orange-500 flex items-center gap-1.5 border-b border-orange-50 pb-2">
-                          <i className="fa-solid fa-plug"></i> Tagihan Utilitas (Bulan)
-                        </h4>
-                        
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="text-[9px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1.5 block">Listrik/Air</label>
-                            <div className="relative">
-                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400">Rp</span>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                placeholder="0"
-                                value={financialSettings.electricityBill ? Number(financialSettings.electricityBill).toLocaleString('id-ID') : ''}
-                                onChange={(e) => {
-                                  const val = e.target.value.replace(/\D/g, '')
-                                  handleSaveFinancial('electricityBill', val)
-                                }}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-orange-200 transition-all outline-none"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="text-[9px] font-black text-gray-500 uppercase tracking-tight ml-1 mb-1.5 block">WiFi/Internet</label>
-                            <div className="relative">
-                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400">Rp</span>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                placeholder="0"
-                                value={financialSettings.wifiBill ? Number(financialSettings.wifiBill).toLocaleString('id-ID') : ''}
-                                onChange={(e) => {
-                                  const val = e.target.value.replace(/\D/g, '')
-                                  handleSaveFinancial('wifiBill', val)
-                                }}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2.5 text-xs font-black text-gray-900 focus:ring-2 focus:ring-orange-200 transition-all outline-none"
-                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-
-                    </div>
-                  </div>
-                )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Kelompok 4: Perangkat & Data Cloud */}
-                  <div>
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1.5 mb-1.5">Perangkat &amp; Data Cloud</p>
-                    <div className="bg-white rounded-2xl border border-slate-300/80 shadow-sm overflow-hidden divide-y divide-slate-200/80">
-                      <div>
-                        {renderPrinterItem()}
-                      </div>
-                      <div>
-                        {renderCloudItem()}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Hidden legacy hooks */}
-                  <div className="hidden">
-                {/* Pantau Dashboard */}
-                <button
-                  style={{ display: 'none' }}
-                  onClick={() => setOpenCategory(openCategory === 'pantau' ? null : 'pantau')}
-                  className="w-full flex items-center px-4 py-3 hover:bg-gray-50 active:bg-gray-100 transition-colors text-left"
-                >
-                  <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 mr-3">
-                    <i className="fa-solid fa-eye text-xs"></i>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] font-black text-gray-900 leading-tight">Pantau Dashboard</p>
-                    <p className="text-[9px] text-gray-400 font-medium mt-0.5">Monitor aktivitas dan filter per kasir</p>
-                  </div>
-                  <i className={cn("fa-solid fa-chevron-down text-[10px] text-gray-300 ml-2 transition-transform duration-200", openCategory === 'pantau' && "rotate-180")} />
-                </button>
-                {openCategory === 'pantau' && (
-                  <div className="mt-2 p-5 bg-indigo-50/50 border border-indigo-100 rounded-[2rem] animate-in slide-in-from-top-2 duration-300 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-indigo-600 shadow-sm border border-indigo-100">
-                          <i className="fa-solid fa-filter text-[10px]"></i>
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-800">Filter Kasir di Beranda</p>
-                          <p className="text-[9px] text-gray-500 font-medium">Tampilkan opsi cek per kasir</p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => {
-                          const current = localStorage.getItem(storageKeyFilter) !== 'false';
-                          localStorage.setItem(storageKeyFilter, (!current).toString());
-                          window.dispatchEvent(new Event('storage')); // Trigger update if needed
-                          setSavedStatus(true);
-                          setTimeout(() => setSavedStatus(false), 2000);
-                        }}
-                        className={cn(
-                          "w-12 h-6 rounded-full p-1 transition-all duration-300 relative",
-                          (localStorage.getItem(storageKeyFilter) !== 'false') ? "bg-indigo-600" : "bg-gray-300"
-                        )}
-                      >
-                        <div className={cn(
-                          "w-4 h-4 bg-white rounded-full shadow-sm transition-all duration-300",
-                          (localStorage.getItem(storageKeyFilter) !== 'false') ? "translate-x-6" : "translate-x-0"
-                        )}></div>
-                      </button>
-                    </div>
-                    <p className="text-[8px] text-gray-400 font-bold uppercase tracking-tighter px-1 text-center">
-                      Aktifkan untuk memantau performa kasir tertentu langsung dari kartu Owner Control.
-                    </p>
-                  </div>
-                )}
-
-                <div className="w-full bg-black/20" style={{ height: '0.5px' }} />
-
-                {/* Backup & Keamanan */}
-                <button
-                  style={{ display: 'none' }}
-                  onClick={() => setOpenCategory(openCategory === 'backup' ? null : 'backup')}
-                  className="w-full flex items-center px-4 py-3 hover:bg-gray-50 active:bg-gray-100 transition-colors text-left"
-                >
-                  <div className="w-8 h-8 rounded-xl bg-red-50 text-red-500 flex items-center justify-center shrink-0 mr-3">
-                    <i className="fa-solid fa-cloud-arrow-down text-xs"></i>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] font-black text-gray-900 leading-tight">Backup &amp; Keamanan</p>
-                    <p className="text-[9px] text-gray-400 font-medium mt-0.5">Export data JSON/CSV dan reset sistem</p>
-                  </div>
-                  <i className={cn("fa-solid fa-chevron-down text-[10px] text-gray-300 ml-2 transition-transform duration-200", openCategory === 'backup' && "rotate-180")} />
-                </button>
-
-                {openCategory === 'backup' && (
-                  <div className="mt-2 p-5 bg-red-50/30 border border-red-100 rounded-[2rem] animate-in slide-in-from-top-2 duration-300 space-y-4">
-                    <button
-                      onClick={handleExportData}
-                      className="w-full flex items-center gap-4 p-4 bg-white border border-red-100 rounded-2xl hover:bg-red-50 transition-all"
-                    >
-                      <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-md">
-                        <i className="fa-solid fa-file-code text-sm"></i>
-                      </div>
-                      <div className="text-left">
-                        <p className="text-[11px] font-black text-gray-800 uppercase tracking-widest leading-none">BACKUP (JSON)</p>
-                        <p className="text-[9px] text-gray-400 font-bold mt-1">Format raw data aplikasi</p>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={handleExportCSV}
-                      className="w-full flex items-center gap-4 p-4 bg-white border border-red-100 rounded-2xl hover:bg-red-50 transition-all"
-                    >
-                      <div className="w-10 h-10 rounded-full bg-emerald-600 flex items-center justify-center text-white shadow-md">
-                        <i className="fa-solid fa-file-excel text-sm"></i>
-                      </div>
-                      <div className="text-left">
-                        <p className="text-[11px] font-black text-gray-800 uppercase tracking-widest leading-none">BACKUP EXCEL (CSV)</p>
-                        <p className="text-[9px] text-gray-400 font-bold mt-1">Dapat dibuka di Excel & app lain</p>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={handleResetSystem}
-                      className="w-full flex items-center gap-4 p-4 bg-white border border-red-100 rounded-2xl hover:bg-red-50 transition-all"
-                    >
-                      <div className="w-10 h-10 rounded-full bg-red-600 flex items-center justify-center text-white shadow-md">
-                        <i className="fa-solid fa-rotate text-sm"></i>
-                      </div>
-                      <div className="text-left">
-                        <p className="text-[11px] font-black text-red-600 uppercase tracking-widest leading-none">RESET SISTEM</p>
-                        <p className="text-[9px] text-gray-400 font-bold mt-1">Kembalikan pengaturan ke awal</p>
-                      </div>
-                    </button>
-
-                    <p className="text-[8px] text-gray-400 font-bold text-center uppercase tracking-tighter px-4">
-                      Selalu lakukan backup sebelum melakukan update besar atau pindah perangkat.
-                    </p>
-                  </div>
-                )}
                   </div>
                 </div>
               );
@@ -6283,6 +4188,1582 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                     <div>
                       {renderCloudItem()}
                     </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ── UNIFIED POPUP MODAL PER KATEGORI (UKURAN IDENTIK ASET BANK) ── */}
+          {(() => {
+            const ownerCats = ['profil', 'karyawan', 'shift', 'keamanan', 'promo', 'audio'];
+            const allCats = ['profil', 'karyawan', 'shift', 'keamanan', 'promo', 'audio', 'printer', 'cloud'];
+            if (!openCategory || !allCats.includes(openCategory)) return null;
+            if (ownerCats.includes(openCategory) && props.kasirRole !== 'owner') return null;
+
+            const modalMeta: Record<string, { title: string; subtitle: string; icon: string }> = {
+              profil: { title: 'Profil & Identitas Toko', subtitle: 'Nama konter, logo, slogan & pesan kasir', icon: 'fa-store' },
+              karyawan: { title: 'Kasir & Karyawan', subtitle: 'Kelola akun kasir, masa kerja & gaji', icon: 'fa-users-gear' },
+              shift: { title: 'Jam Shift & Absensi', subtitle: 'Atur absen, selfie, paket shift & jam kerja', icon: 'fa-clock' },
+              keamanan: { title: 'PIN & Keamanan Akun', subtitle: 'PIN masuk, password Owner & PIN darurat', icon: 'fa-shield-halved' },
+              promo: { title: 'Banner & Pengumuman Toko', subtitle: 'Foto banner promo & teks berjalan', icon: 'fa-bullhorn' },
+              audio: { title: 'Suara Notifikasi Transaksi', subtitle: 'Pilih nada bel saat transaksi tersimpan', icon: 'fa-volume-high' },
+              printer: { title: 'Printer Struk Bluetooth', subtitle: 'Sambungkan & tes cetak printer 58mm / 80mm', icon: 'fa-print' },
+              cloud: {
+                title: props.kasirRole === 'owner' ? 'Sinkronisasi & Data Online' : 'Sinkronisasi Data Cloud',
+                subtitle: props.kasirRole === 'owner' ? 'Cek koneksi server, upload & ambil data cloud' : 'Cek jaringan & segarkan data kasir',
+                icon: 'fa-database'
+              }
+            };
+            const meta = modalMeta[openCategory] || modalMeta.cloud;
+            const activeSecTab = openSecuritySub || 'ownerPin';
+
+            const shiftPagiOn =
+              financialSettings.shiftPagiEnabled === 'true' ||
+              (!financialSettings.shiftPagiEnabled && (financialSettings.shiftMode === '3-shift' || financialSettings.shiftMode === '2-shift-pagi-siang' || financialSettings.shiftMode === '1-shift-pagi'));
+            const shiftSiangOn =
+              financialSettings.shiftSiangEnabled === 'true' ||
+              financialSettings.shiftSiangEnabled === undefined ||
+              (financialSettings.shiftSiangEnabled !== 'false' && financialSettings.shiftMode !== '1-shift-pagi');
+            const shiftMalamOn =
+              financialSettings.shiftMalamEnabled === 'true' ||
+              (!financialSettings.shiftMalamEnabled && (!financialSettings.shiftMode || financialSettings.shiftMode === '2-shift-siang-malam' || financialSettings.shiftMode === '3-shift'));
+
+            return (
+              <div
+                className="fixed inset-0 z-[240] flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150"
+                onClick={() => setOpenCategory(null)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[88vh] flex flex-col"
+                >
+                  {/* Header Popup Serasi dengan Tampilan Toko Utama */}
+                  <div className="bg-gradient-to-r from-[#004A8B] to-[#0069BA] px-5 py-4 flex items-center justify-between text-white shrink-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                        <i className={cn("fa-solid text-sm", meta.icon)}></i>
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-black uppercase tracking-wider truncate">{meta.title}</h3>
+                        <p className="text-[10px] font-bold text-blue-100 mt-0.5 truncate">{meta.subtitle}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setOpenCategory(null)}
+                      className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <i className="fa-solid fa-xmark text-sm"></i>
+                    </button>
+                  </div>
+
+                  {/* Body Popup Scrollable */}
+                  <div className="p-3.5 sm:p-4 space-y-3 overflow-y-auto bg-slate-50/70 dark:bg-slate-900/40">
+
+                    {/* 1. PROFIL & IDENTITAS TOKO */}
+                    {openCategory === 'profil' && (
+                      <>
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3">
+                          <div className="flex items-center gap-3">
+                            <div
+                              className="relative group cursor-pointer shrink-0"
+                              onClick={() => document.getElementById('photoInput')?.click()}
+                            >
+                              {props.storePhoto ? (
+                                <img src={props.storePhoto} alt="Store" className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-100 shadow-xs" />
+                              ) : (
+                                <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-500 border border-blue-100">
+                                  <i className="fa-solid fa-camera text-lg"></i>
+                                </div>
+                              )}
+                              <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-[#004A8B] text-white rounded-full border-2 border-white flex items-center justify-center shadow-sm">
+                                <i className="fa-solid fa-pen text-[8px]"></i>
+                              </div>
+                              <input id="photoInput" type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[11px] font-black text-slate-800 uppercase tracking-wide">Logo &amp; Identitas</p>
+                              <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 leading-snug">
+                                Ketuk foto di kiri untuk ganti logo toko. Nama dan slogan tampil di header &amp; struk.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2.5 pt-1">
+                            <div>
+                              <label className="text-[9.5px] font-black text-slate-600 uppercase tracking-wide ml-1 mb-1 block">Nama Toko</label>
+                              <input
+                                type="text"
+                                value={localStoreName}
+                                onChange={(e) => setLocalStoreName(e.target.value)}
+                                onBlur={() => { if (localStoreName !== props.storeName) props.onSaveStoreName?.(localStoreName) }}
+                                placeholder="Ketik Nama Toko"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black text-slate-900 focus:border-[#004A8B] focus:bg-white transition-all outline-none"
+                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[9.5px] font-black text-slate-600 uppercase tracking-wide ml-1 mb-1 block">Slogan Utama</label>
+                              <input
+                                type="text"
+                                value={localStoreSubtext}
+                                onChange={(e) => setLocalStoreSubtext(e.target.value)}
+                                onBlur={() => { if (localStoreSubtext !== props.storeSubtext) props.onSaveStoreSubtext?.(localStoreSubtext) }}
+                                placeholder="Contoh: Konter Pulsa & Aksesoris"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black text-slate-900 focus:border-[#004A8B] focus:bg-white transition-all outline-none"
+                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                              />
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleSaveProfilTokoManual}
+                            className="w-full py-3 rounded-xl bg-[#004A8B] hover:bg-[#003a6e] text-white text-[10.5px] font-black uppercase tracking-wider shadow-sm active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            style={{ color: '#ffffff' }}
+                          >
+                            <i className="fa-solid fa-floppy-disk"></i> Simpan Profil Toko
+                          </button>
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <h4 className="text-[10.5px] font-black uppercase tracking-wider text-rose-600 flex items-center gap-1.5">
+                              <i className="fa-solid fa-bullhorn"></i> Pesan Mendadak Kasir
+                            </h4>
+                            {!isEditingPesan && (
+                              <button
+                                type="button"
+                                onClick={() => setIsEditingPesan(true)}
+                                className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 text-[9.5px] font-black uppercase cursor-pointer active:scale-95"
+                              >
+                                <i className="fa-solid fa-pen-to-square mr-1"></i> Ubah
+                              </button>
+                            )}
+                          </div>
+
+                          {isEditingPesan ? (
+                            <div className="space-y-2.5">
+                              <textarea
+                                value={financialSettings.pesanMendadak || ''}
+                                onChange={(e) => handleSaveFinancial('pesanMendadak', e.target.value)}
+                                placeholder="Tulis pesan untuk kasir (kosongkan untuk hapus)"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:border-rose-400 focus:bg-white transition-all outline-none resize-none h-20"
+                                style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                              />
+                              <div className="flex gap-2">
+                                <select
+                                  value={financialSettings.pesanDurasi || '1'}
+                                  onChange={(e) => {
+                                    handleSaveFinancial('pesanDurasi', e.target.value)
+                                    handleSaveFinancial('pesanStartDate', new Date().toISOString().split('T')[0])
+                                  }}
+                                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[11px] font-black text-slate-900 outline-none cursor-pointer"
+                                  style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                                >
+                                  <option value="1">Tampil 1 Hari</option>
+                                  <option value="3">Tampil 3 Hari</option>
+                                  <option value="7">Tampil 7 Hari</option>
+                                  <option value="selamanya">Selamanya</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!financialSettings.pesanStartDate && financialSettings.pesanMendadak) {
+                                      handleSaveFinancial('pesanStartDate', new Date().toISOString().split('T')[0])
+                                    }
+                                    setIsEditingPesan(false)
+                                    notifySettingSaved('Pesan pemberitahuan kasir berhasil disimpan!')
+                                  }}
+                                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl text-[10px] uppercase tracking-wider active:scale-95 transition-all cursor-pointer"
+                                  style={{ color: '#ffffff' }}
+                                >
+                                  Simpan
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="bg-rose-50/70 px-3 py-2.5 rounded-xl border border-rose-100">
+                              <p className="text-[9px] font-black text-rose-700 uppercase tracking-wider">
+                                {financialSettings.pesanMendadak ? 'Pesan Aktif Saat Ini' : 'Belum Ada Pesan'}
+                              </p>
+                              <p className="text-xs font-bold text-slate-800 mt-0.5 break-words">
+                                {financialSettings.pesanMendadak || 'Ketuk Ubah untuk mengirim catatan ke layar kasir.'}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {/* 2. KASIR & KARYAWAN */}
+                    {openCategory === 'karyawan' && (
+                      props.activeStoreId === 'all' ? (
+                        <div className="p-4 bg-amber-50 text-amber-800 rounded-2xl border border-amber-200 text-[10.5px] font-bold text-center uppercase tracking-wider">
+                          <i className="fa-solid fa-circle-info block text-2xl mb-2"></i>
+                          Pilih toko spesifik terlebih dahulu untuk mengelola kasir &amp; karyawan
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+                            <h4 className="text-[10px] font-black uppercase tracking-wider text-slate-700">Pilih Karyawan / Kasir</h4>
+                            <div className="flex overflow-x-auto gap-2.5 pb-1 hide-scrollbar snap-x">
+                              {Object.entries(props.kasirList || {}).filter(([kId]) => kId !== 'owner').map(([kId, kData]) => (
+                                <button
+                                  key={kId}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedKaryawan(kId);
+                                    setIsEditingJoinDate(false);
+                                    setEditKaryawanGaji(String(kData.gajiPokok || ''));
+                                    setEditKaryawanJoin(kData.tanggalJoin || '');
+                                    const stats = calculateAttendanceStats(kId, kData.name || '', kData.tanggalJoin, props.absensiList || [], props.activeStoreId || '');
+                                    setEditKaryawanOff(String(kData.totalOffBulanIni !== undefined && kData.totalOffBulanIni !== null ? kData.totalOffBulanIni : stats.tidakAbsen));
+                                    setEditKaryawanCatatan(kData.catatanAwalKerja || '');
+                                  }}
+                                  className={cn(
+                                    "flex flex-col items-center gap-1.5 p-2.5 min-w-[78px] rounded-2xl border snap-center shrink-0 transition-all cursor-pointer",
+                                    selectedKaryawan === kId
+                                      ? "bg-[#004A8B] border-[#004A8B] text-white shadow-md"
+                                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-blue-50/40"
+                                  )}
+                                >
+                                  <div className="w-10 h-10 rounded-full overflow-hidden bg-blue-100 text-blue-500 flex items-center justify-center">
+                                    {kData.avatar ? (
+                                      <img src={kData.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                                    ) : (
+                                      <i className="fa-solid fa-user"></i>
+                                    )}
+                                  </div>
+                                  <span className="text-[9.5px] font-black uppercase tracking-tight truncate w-full text-center">{kData.name || kId}</span>
+                                </button>
+                              ))}
+                              {Object.entries(props.kasirList || {}).filter(([kId]) => kId !== 'owner').length === 0 && (
+                                <p className="text-[10px] text-slate-400 font-bold">Belum ada akun kasir.</p>
+                              )}
+                            </div>
+                          </div>
+
+                          {selectedKaryawan && props.kasirList?.[selectedKaryawan] && (
+                            <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3.5 animate-in fade-in duration-200">
+                              {(() => {
+                                const kData = props.kasirList[selectedKaryawan];
+                                const tenure = kData ? calculateTenure(kData.tanggalJoin) : null;
+                                const isBonus = tenure && tenure.totalMonths > 0 && tenure.totalMonths % 6 === 0;
+                                const stats = calculateAttendanceStats(selectedKaryawan, kData?.name || '', kData?.tanggalJoin || '', props.absensiList || [], props.activeStoreId || '');
+
+                                return (
+                                  <div className="space-y-3.5">
+                                    {tenure && (
+                                      <div className={`p-3 rounded-xl border ${isBonus ? 'bg-amber-50 border-amber-200' : 'bg-blue-50/60 border-blue-100'} flex flex-col gap-1.5`}>
+                                        <div className="flex justify-between items-center">
+                                          <div>
+                                            <p className={`text-[8.5px] font-black uppercase tracking-wider ${isBonus ? 'text-amber-700' : 'text-blue-900/70'}`}>Masa Kerja</p>
+                                            <p className={`text-sm font-black ${isBonus ? 'text-amber-900' : 'text-blue-950'}`}>{tenure.months} Bln {tenure.days} Hr</p>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => setShowPaymentForm(!showPaymentForm)}
+                                            className={`px-3 py-2 rounded-xl text-[9.5px] font-black uppercase tracking-wider text-white shadow-xs active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer ${isBonus ? 'bg-amber-500 hover:bg-amber-600' : 'bg-[#004A8B] hover:bg-[#003a6e]'}`}
+                                          >
+                                            <i className={showPaymentForm ? "fa-solid fa-xmark" : "fa-solid fa-money-bills"}></i>
+                                            {showPaymentForm ? 'Batal' : 'Bayar'}
+                                          </button>
+                                        </div>
+                                        {isBonus && <p className="text-[10px] font-bold text-amber-600"><i className="fa-solid fa-gift mr-1 animate-bounce"></i> Waktunya Bonus 6 Bulanan!</p>}
+                                      </div>
+                                    )}
+
+                                    {/* Data Kasir */}
+                                    <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2.5">
+                                      <h4 className="text-[9.5px] font-black text-slate-600 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
+                                        <i className="fa-solid fa-user-gear text-[#004A8B]"></i> Profil Kasir
+                                      </h4>
+                                      <div className="flex items-center gap-3">
+                                        <div
+                                          onClick={() => {
+                                            if (kData.avatar) {
+                                              setKaryawanAvatarZoomSrc(kData.avatar);
+                                              setShowKaryawanAvatarZoom(true);
+                                            }
+                                          }}
+                                          className={cn(
+                                            "w-14 h-14 rounded-full border-2 border-white shadow-sm overflow-hidden bg-blue-100 flex items-center justify-center shrink-0",
+                                            kData.avatar && "cursor-pointer active:scale-95"
+                                          )}
+                                        >
+                                          {kData.avatar ? (
+                                            <img src={kData.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                                          ) : (
+                                            <i className="fa-solid fa-user text-lg text-blue-400"></i>
+                                          )}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 flex-1 min-w-0 text-[10.5px]">
+                                          <div className="min-w-0">
+                                            <p className="text-[8px] font-black text-slate-400 uppercase">Nama</p>
+                                            <p className="font-bold text-slate-800 truncate">{kData.name || '-'}</p>
+                                          </div>
+                                          <div>
+                                            <p className="text-[8px] font-black text-slate-400 uppercase">PIN Login</p>
+                                            <p className="font-mono font-bold text-slate-800 bg-slate-200/70 px-1.5 py-0.5 rounded w-max">{kData.pin || '-'}</p>
+                                          </div>
+                                          <div className="col-span-2">
+                                            <p className="text-[8px] font-black text-slate-400 uppercase">Alamat</p>
+                                            <p className="font-bold text-slate-800 truncate">{kData.alamat || '-'}</p>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Rekap Kehadiran Bulan Ini */}
+                                    <div className="grid grid-cols-3 gap-2 text-center">
+                                      <div className="bg-emerald-50/70 border border-emerald-200/70 rounded-xl p-2">
+                                        <p className="text-[8px] font-black text-emerald-700 uppercase">Hadir</p>
+                                        <p className="text-xs font-black text-emerald-700 mt-0.5">{stats.hadir} Hr</p>
+                                      </div>
+                                      <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl p-2">
+                                        <p className="text-[8px] font-black text-amber-700 uppercase">Izin</p>
+                                        <p className="text-xs font-black text-amber-700 mt-0.5">{stats.izin} Hr</p>
+                                      </div>
+                                      <div className="bg-rose-50/70 border border-rose-200/70 rounded-xl p-2">
+                                        <p className="text-[8px] font-black text-rose-700 uppercase">Absen</p>
+                                        <p className="text-xs font-black text-rose-700 mt-0.5">{stats.tidakAbsen} Hr</p>
+                                      </div>
+                                    </div>
+
+                                    {/* Pengaturan Owner */}
+                                    <div className="space-y-3 pt-2 border-t border-slate-100">
+                                      <div>
+                                        <div className="flex justify-between items-center mb-1">
+                                          <label className="text-[9px] font-black text-slate-600 uppercase">Awal Join Kerja</label>
+                                          {(!isEditingJoinDate && !!editKaryawanJoin) && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setIsEditingJoinDate(true)}
+                                              className="text-[9px] font-black uppercase text-[#004A8B] hover:underline flex items-center gap-1 cursor-pointer"
+                                            >
+                                              <i className="fa-solid fa-pen text-[8px]"></i> Edit
+                                            </button>
+                                          )}
+                                        </div>
+                                        {(!isEditingJoinDate && !!editKaryawanJoin) ? (
+                                          <div className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700">
+                                            {new Date(editKaryawanJoin).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                                          </div>
+                                        ) : (
+                                          <input
+                                            type="date"
+                                            value={editKaryawanJoin}
+                                            onChange={e => setEditKaryawanJoin(e.target.value)}
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-[#004A8B]"
+                                            style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                                          />
+                                        )}
+                                      </div>
+                                      <div>
+                                        <label className="text-[9px] font-black text-slate-600 uppercase block mb-1">Catatan Owner</label>
+                                        <textarea
+                                          value={editKaryawanCatatan}
+                                          onChange={e => setEditKaryawanCatatan(e.target.value)}
+                                          placeholder="Catatan dari owner..."
+                                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-[#004A8B] min-h-[56px] resize-y"
+                                          style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                                        />
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          try {
+                                            if (props.onSaveCashierSelf) {
+                                              await props.onSaveCashierSelf(selectedKaryawan, {
+                                                ...props.kasirList![selectedKaryawan],
+                                                tanggalJoin: editKaryawanJoin,
+                                                catatanAwalKerja: editKaryawanCatatan
+                                              });
+                                              setIsEditingJoinDate(false);
+                                              notifySettingSaved('Data karyawan berhasil disimpan!');
+                                            }
+                                          } catch (err: any) {
+                                            alert(err.message || "Gagal menyimpan HR kasir");
+                                          }
+                                        }}
+                                        className={cn(
+                                          "w-full font-black py-3 rounded-xl text-[10.5px] uppercase tracking-wider transition-all active:scale-95 shadow-xs flex items-center justify-center gap-2 cursor-pointer",
+                                          savedStatus ? "bg-emerald-600 text-white" : "bg-[#004A8B] hover:bg-[#003a6e] text-white"
+                                        )}
+                                        style={{ color: '#ffffff' }}
+                                      >
+                                        <i className={savedStatus ? "fa-solid fa-circle-check" : "fa-solid fa-floppy-disk"}></i>
+                                        {savedStatus ? 'Berhasil Disimpan!' : 'Simpan Data'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
+                              {showPaymentForm ? (
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                                  <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1.5">Form Pembayaran</h4>
+                                  <div>
+                                    <label className="text-[9px] font-black text-slate-500 uppercase block mb-1">Jenis Pembayaran</label>
+                                    <select
+                                      value={paymentType}
+                                      onChange={e => setPaymentType(e.target.value as 'gaji' | 'bonus')}
+                                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none"
+                                      style={{ color: '#000000' }}
+                                    >
+                                      <option value="gaji">Gaji Bulanan</option>
+                                      <option value="bonus">Bonus 6 Bulanan</option>
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="text-[9px] font-black text-slate-500 uppercase block mb-1">Nominal (Rp)</label>
+                                    <input
+                                      type="number"
+                                      value={paymentAmount}
+                                      onChange={e => setPaymentAmount(e.target.value)}
+                                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none"
+                                      style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[9px] font-black text-slate-500 uppercase block mb-1">Keterangan</label>
+                                    <input
+                                      type="text"
+                                      value={paymentNote}
+                                      onChange={e => setPaymentNote(e.target.value)}
+                                      placeholder="Opsional"
+                                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none"
+                                      style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      if (!paymentAmount) return alert("Masukkan nominal!");
+                                      try {
+                                        const kData = props.kasirList![selectedKaryawan];
+                                        const history = kData.paymentHistory || [];
+                                        const newEntry = {
+                                          id: Date.now().toString(),
+                                          date: new Date().toISOString(),
+                                          type: paymentType,
+                                          amount: Number(paymentAmount),
+                                          note: paymentNote,
+                                          status: paymentType === 'bonus' ? 'pending' : 'paid'
+                                        };
+                                        if (props.onSaveCashierSelf) {
+                                          await props.onSaveCashierSelf(selectedKaryawan, {
+                                            ...kData,
+                                            paymentHistory: [newEntry, ...history]
+                                          });
+                                          setPaymentAmount('');
+                                          setPaymentNote('');
+                                          setShowPaymentForm(false);
+                                          notifySettingSaved('Riwayat gaji/bonus berhasil disimpan!');
+                                        }
+                                      } catch (e: any) {
+                                        alert(e.message || "Gagal mencatat pembayaran");
+                                      }
+                                    }}
+                                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-xl text-[10px] uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+                                    style={{ color: '#ffffff' }}
+                                  >
+                                    Simpan ke Riwayat
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="border border-slate-200/80 rounded-xl overflow-hidden bg-slate-50/40">
+                                  <div className="bg-slate-100/70 px-3 py-2 border-b border-slate-200/80 flex items-center gap-2">
+                                    <i className="fa-solid fa-clock-rotate-left text-[#004A8B] text-[10px]"></i>
+                                    <h4 className="text-[9.5px] font-black text-slate-700 uppercase tracking-wider">Riwayat Pembayaran &amp; Bonus</h4>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 p-2.5 border-b border-slate-200/60">
+                                    <div className="bg-white p-2 rounded-xl border border-amber-200/60">
+                                      <p className="text-[7.5px] font-black text-slate-400 uppercase">Belum Dibayar</p>
+                                      <p className="text-[11px] font-black text-amber-600">
+                                        Rp {(props.kasirList[selectedKaryawan].paymentHistory || [])
+                                          .filter((p: any) => p.status === 'pending')
+                                          .reduce((acc: number, cur: any) => acc + cur.amount, 0).toLocaleString('id-ID')}
+                                      </p>
+                                    </div>
+                                    <div className="bg-white p-2 rounded-xl border border-emerald-200/60">
+                                      <p className="text-[7.5px] font-black text-slate-400 uppercase">Sudah Dibayar</p>
+                                      <p className="text-[11px] font-black text-emerald-600">
+                                        Rp {(props.kasirList[selectedKaryawan].paymentHistory || [])
+                                          .filter((p: any) => p.status === 'paid' || !p.status)
+                                          .reduce((acc: number, cur: any) => acc + cur.amount, 0).toLocaleString('id-ID')}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto bg-white">
+                                    {props.kasirList[selectedKaryawan].paymentHistory?.length ? (
+                                      props.kasirList[selectedKaryawan].paymentHistory.map((ph: any) => {
+                                        const isPending = ph.status === 'pending';
+                                        return (
+                                          <div key={ph.id} className="p-2.5 space-y-1.5">
+                                            <div className="flex justify-between items-center">
+                                              <span className={`text-[8.5px] font-black uppercase px-1.5 py-0.5 rounded ${ph.type === 'bonus' ? 'bg-amber-50 text-amber-600' : 'bg-blue-50 text-[#004A8B]'}`}>
+                                                {ph.type}
+                                              </span>
+                                              <p className="text-[11.5px] font-black text-slate-800">Rp {ph.amount.toLocaleString('id-ID')}</p>
+                                            </div>
+                                            <p className="text-[8.5px] font-bold text-slate-400">
+                                              {new Date(ph.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                              {ph.note ? ` · ${ph.note}` : ''}
+                                            </p>
+                                            {isPending ? (
+                                              <button
+                                                type="button"
+                                                onClick={async () => {
+                                                  if (window.confirm('Tandai bonus ini sudah dibayarkan ke kasir?')) {
+                                                    try {
+                                                      const kData = props.kasirList![selectedKaryawan];
+                                                      const updatedHistory = kData.paymentHistory.map((item: any) =>
+                                                        item.id === ph.id ? { ...item, status: 'paid', paidAt: new Date().toISOString() } : item
+                                                      );
+                                                      if (props.onSaveCashierSelf) {
+                                                        await props.onSaveCashierSelf(selectedKaryawan, { ...kData, paymentHistory: updatedHistory });
+                                                        notifySettingSaved('Status pembayaran bonus berhasil diperbarui!');
+                                                      }
+                                                    } catch (e) { alert('Gagal memproses'); }
+                                                  }
+                                                }}
+                                                className="w-full bg-amber-50 text-amber-700 py-1.5 rounded-lg text-[8.5px] font-black uppercase border border-amber-200 flex items-center justify-center gap-1 cursor-pointer"
+                                              >
+                                                <i className="fa-solid fa-clock"></i> Ketuk untuk Lunasi
+                                              </button>
+                                            ) : (
+                                              <div className="w-full bg-emerald-50 text-emerald-600 py-1 rounded-lg text-[8.5px] font-black uppercase flex items-center justify-center gap-1 border border-emerald-100">
+                                                <i className="fa-solid fa-circle-check"></i> Lunas {ph.paidAt && `(${new Date(ph.paidAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })})`}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })
+                                    ) : (
+                                      <div className="p-6 text-center text-slate-400">
+                                        <p className="text-[9px] font-bold uppercase tracking-wider">Belum ada riwayat</p>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    )}
+
+                    {/* 3. JAM SHIFT & ABSENSI (RAPI, SELFIE DI ATAS, TANPA TEKS SINKRON REALTIME) */}
+                    {openCategory === 'shift' && (
+                      <>
+                        {/* Pengaturan Utama (Absensi + Wajib Selfie di Atas) */}
+                        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">
+                          <div className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                <i className="fa-solid fa-user-clock text-xs"></i>
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[11.5px] font-black text-slate-900 leading-tight">Absensi Kasir</p>
+                                <p className="text-[9.5px] text-slate-500 font-medium truncate mt-0.5">Wajibkan absen saat mulai shift</p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextVal = financialSettings.absenEnabled === 'false' ? 'true' : 'false';
+                                handleSaveFinancial('absenEnabled', nextVal);
+                              }}
+                              className={cn(
+                                "px-3 py-1.5 rounded-full text-[9.5px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 shrink-0 cursor-pointer",
+                                financialSettings.absenEnabled !== 'false'
+                                  ? "bg-emerald-500 text-white shadow-xs"
+                                  : "bg-slate-200 text-slate-600"
+                              )}
+                            >
+                              <i className={`fa-solid ${financialSettings.absenEnabled !== 'false' ? 'fa-check' : 'fa-xmark'}`}></i>
+                              {financialSettings.absenEnabled !== 'false' ? 'Aktif' : 'Nonaktif'}
+                            </button>
+                          </div>
+
+                          <div className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                                <i className="fa-solid fa-camera text-xs"></i>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-[11.5px] font-black text-slate-900 leading-tight">Wajib Selfie Absen</p>
+                                  <span className={cn(
+                                    "text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase",
+                                    financialSettings.absenSelfieEnabled === 'true'
+                                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70"
+                                      : "bg-slate-100 text-slate-500"
+                                  )}>
+                                    {financialSettings.absenSelfieEnabled === 'true' ? 'ON' : 'OFF'}
+                                  </span>
+                                </div>
+                                <p className="text-[9.5px] text-slate-500 font-medium truncate mt-0.5">Ambil foto selfie di toko saat absen</p>
+                              </div>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                              <input
+                                type="checkbox"
+                                checked={financialSettings.absenSelfieEnabled === 'true'}
+                                onChange={(e) => handleSaveFinancial('absenSelfieEnabled', e.target.checked ? 'true' : 'false')}
+                                className="sr-only peer"
+                              />
+                              <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* Pilihan Paket Shift (Grid 2 Kolom Rapi) */}
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10.5px] font-black text-slate-800 uppercase tracking-wide">Pilih Paket Shift</p>
+                            <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-blue-50 text-[#004A8B] border border-blue-200/60">
+                              {getActiveShifts(financialSettings).length} Shift Aktif
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            {[
+                              { id: '2-shift-siang-malam', label: '2 Shift', sub: 'Siang & Malam' },
+                              { id: '1-shift-siang', label: '1 Shift', sub: 'Siang Saja' },
+                              { id: '3-shift', label: '3 Shift', sub: 'Pagi, Siang, Malam' },
+                              { id: '2-shift-pagi-siang', label: '2 Shift', sub: 'Pagi & Siang' },
+                              { id: '1-shift-pagi', label: '1 Shift', sub: 'Pagi Saja' },
+                              { id: 'custom', label: 'Kustom', sub: 'Atur Sendiri' }
+                            ].map((p) => {
+                              const isCur = (financialSettings.shiftMode || '2-shift-siang-malam') === p.id;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (p.id === '2-shift-siang-malam') {
+                                      handleSaveMultipleFinancial({
+                                        shiftMode: '2-shift-siang-malam',
+                                        shiftPagiEnabled: 'false',
+                                        shiftSiangEnabled: 'true',
+                                        shiftMalamEnabled: 'true'
+                                      });
+                                    } else if (p.id === '1-shift-siang') {
+                                      handleSaveMultipleFinancial({
+                                        shiftMode: '1-shift-siang',
+                                        shiftPagiEnabled: 'false',
+                                        shiftSiangEnabled: 'true',
+                                        shiftMalamEnabled: 'false'
+                                      });
+                                    } else if (p.id === '3-shift') {
+                                      handleSaveMultipleFinancial({
+                                        shiftMode: '3-shift',
+                                        shiftPagiEnabled: 'true',
+                                        shiftSiangEnabled: 'true',
+                                        shiftMalamEnabled: 'true'
+                                      });
+                                    } else if (p.id === '2-shift-pagi-siang') {
+                                      handleSaveMultipleFinancial({
+                                        shiftMode: '2-shift-pagi-siang',
+                                        shiftPagiEnabled: 'true',
+                                        shiftSiangEnabled: 'true',
+                                        shiftMalamEnabled: 'false'
+                                      });
+                                    } else if (p.id === '1-shift-pagi') {
+                                      handleSaveMultipleFinancial({
+                                        shiftMode: '1-shift-pagi',
+                                        shiftPagiEnabled: 'true',
+                                        shiftSiangEnabled: 'false',
+                                        shiftMalamEnabled: 'false'
+                                      });
+                                    } else {
+                                      handleSaveFinancial('shiftMode', 'custom');
+                                    }
+                                  }}
+                                  className={cn(
+                                    "p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2",
+                                    isCur
+                                      ? "bg-[#004A8B] text-white border-[#004A8B] shadow-sm"
+                                      : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-blue-50/40"
+                                  )}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-[10.5px] font-black leading-tight truncate">{p.label}</p>
+                                    <p className={cn("text-[9px] font-bold truncate mt-0.5", isCur ? "text-blue-100" : "text-slate-500")}>
+                                      {p.sub}
+                                    </p>
+                                  </div>
+                                  {isCur && <i className="fa-solid fa-circle-check text-xs text-white shrink-0"></i>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Atur Jam Kerja Per Shift */}
+                        <div className="space-y-2.5">
+                          {/* Shift Pagi */}
+                          <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-2.5">
+                            <label className="flex items-center justify-between gap-2 cursor-pointer">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={shiftPagiOn}
+                                  onChange={(e) => handleSaveMultipleFinancial({ shiftPagiEnabled: e.target.checked ? 'true' : 'false', shiftMode: 'custom' })}
+                                  className="w-4 h-4 accent-[#004A8B] rounded cursor-pointer"
+                                />
+                                <i className="fa-solid fa-cloud-sun text-amber-500 text-xs"></i>
+                                <span className="text-[11px] font-black text-slate-800 uppercase">Shift Pagi</span>
+                              </div>
+                              <span className={cn("text-[9px] font-black px-2 py-0.5 rounded-full font-mono", shiftPagiOn ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-slate-100 text-slate-400")}>
+                                {shiftPagiOn ? `${financialSettings.shiftPagiStart || '06:00'} - ${financialSettings.shiftPagiEnd || '11:59'}` : 'Nonaktif'}
+                              </span>
+                            </label>
+                            {shiftPagiOn && (
+                              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Jam Absen</label>
+                                  <input
+                                    type="time"
+                                    value={financialSettings.shiftPagiStart || '06:00'}
+                                    onChange={(e) => handleSaveFinancial('shiftPagiStart', e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 outline-none focus:border-[#004A8B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Jam Tutup</label>
+                                  <input
+                                    type="time"
+                                    value={financialSettings.shiftPagiEnd || '11:59'}
+                                    onChange={(e) => handleSaveFinancial('shiftPagiEnd', e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 outline-none focus:border-[#004A8B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Telat (m)</label>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={financialSettings.shiftPagiTolerance ?? '15'}
+                                    onChange={(e) => handleSaveFinancial('shiftPagiTolerance', e.target.value.replace(/\D/g, ''))}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 text-center outline-none focus:border-[#004A8B]"
+                                    placeholder="15"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Shift Siang */}
+                          <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-2.5">
+                            <label className="flex items-center justify-between gap-2 cursor-pointer">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={shiftSiangOn}
+                                  onChange={(e) => handleSaveMultipleFinancial({ shiftSiangEnabled: e.target.checked ? 'true' : 'false', shiftMode: 'custom' })}
+                                  className="w-4 h-4 accent-[#004A8B] rounded cursor-pointer"
+                                />
+                                <i className="fa-solid fa-sun text-amber-400 text-xs"></i>
+                                <span className="text-[11px] font-black text-slate-800 uppercase">Shift Siang</span>
+                              </div>
+                              <span className={cn("text-[9px] font-black px-2 py-0.5 rounded-full font-mono", shiftSiangOn ? "bg-blue-50 text-[#004A8B] border border-blue-200" : "bg-slate-100 text-slate-400")}>
+                                {shiftSiangOn ? `${financialSettings.shiftSiangStart || '12:00'} - ${financialSettings.shiftSiangEnd || '17:59'}` : 'Nonaktif'}
+                              </span>
+                            </label>
+                            {shiftSiangOn && (
+                              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Jam Absen</label>
+                                  <input
+                                    type="time"
+                                    value={financialSettings.shiftSiangStart || '12:00'}
+                                    onChange={(e) => handleSaveFinancial('shiftSiangStart', e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 outline-none focus:border-[#004A8B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Jam Tutup</label>
+                                  <input
+                                    type="time"
+                                    value={financialSettings.shiftSiangEnd || '17:59'}
+                                    onChange={(e) => handleSaveFinancial('shiftSiangEnd', e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 outline-none focus:border-[#004A8B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Telat (m)</label>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={financialSettings.shiftSiangTolerance ?? '15'}
+                                    onChange={(e) => handleSaveFinancial('shiftSiangTolerance', e.target.value.replace(/\D/g, ''))}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 text-center outline-none focus:border-[#004A8B]"
+                                    placeholder="15"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Shift Malam */}
+                          <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-2.5">
+                            <label className="flex items-center justify-between gap-2 cursor-pointer">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={shiftMalamOn}
+                                  onChange={(e) => handleSaveMultipleFinancial({ shiftMalamEnabled: e.target.checked ? 'true' : 'false', shiftMode: 'custom' })}
+                                  className="w-4 h-4 accent-[#004A8B] rounded cursor-pointer"
+                                />
+                                <i className="fa-solid fa-moon text-indigo-600 text-xs"></i>
+                                <span className="text-[11px] font-black text-slate-800 uppercase">Shift Malam</span>
+                              </div>
+                              <span className={cn("text-[9px] font-black px-2 py-0.5 rounded-full font-mono", shiftMalamOn ? "bg-indigo-50 text-indigo-800 border border-indigo-200" : "bg-slate-100 text-slate-400")}>
+                                {shiftMalamOn ? `${financialSettings.shiftMalamStart || '18:00'} - ${financialSettings.shiftMalamEnd || '23:59'}` : 'Nonaktif'}
+                              </span>
+                            </label>
+                            {shiftMalamOn && (
+                              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Jam Absen</label>
+                                  <input
+                                    type="time"
+                                    value={financialSettings.shiftMalamStart || '18:00'}
+                                    onChange={(e) => handleSaveFinancial('shiftMalamStart', e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 outline-none focus:border-[#004A8B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Jam Tutup</label>
+                                  <input
+                                    type="time"
+                                    value={financialSettings.shiftMalamEnd || '23:59'}
+                                    onChange={(e) => handleSaveFinancial('shiftMalamEnd', e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 outline-none focus:border-[#004A8B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8.5px] font-black text-slate-500 uppercase block mb-1">Telat (m)</label>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={financialSettings.shiftMalamTolerance ?? '15'}
+                                    onChange={(e) => handleSaveFinancial('shiftMalamTolerance', e.target.value.replace(/\D/g, ''))}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-black text-slate-900 text-center outline-none focus:border-[#004A8B]"
+                                    placeholder="15"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingShift(false);
+                            notifySettingSaved('Pengaturan Jam Shift & Absensi berhasil disimpan!');
+                          }}
+                          className="w-full bg-[#004A8B] hover:bg-[#003a6e] text-white font-black py-3 rounded-xl text-[10.5px] uppercase tracking-wider active:scale-95 transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                          style={{ color: '#ffffff' }}
+                        >
+                          <i className="fa-solid fa-check"></i> Simpan Pengaturan Shift
+                        </button>
+                      </>
+                    )}
+
+                    {/* 4. PIN & KEAMANAN AKUN (TABBED TANPA AKORDEON GANDA) */}
+                    {openCategory === 'keamanan' && (
+                      <>
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#004A8B] flex items-center justify-center shrink-0">
+                              <i className="fa-solid fa-key text-xs"></i>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <p className="text-[11.5px] font-black text-slate-900 leading-tight">Gunakan PIN Masuk</p>
+                                <span className={cn(
+                                  "text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase",
+                                  isPinEnabled ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60" : "bg-slate-100 text-slate-500"
+                                )}>
+                                  {isPinEnabled ? 'Aktif' : 'Off'}
+                                </span>
+                              </div>
+                              <p className="text-[9.5px] text-slate-500 font-medium truncate mt-0.5">Wajibkan PIN saat login kasir &amp; owner</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={togglePin}
+                            className={cn(
+                              "w-11 h-6 rounded-full p-0.5 transition-all duration-300 relative shrink-0 cursor-pointer",
+                              isPinEnabled ? "bg-[#004A8B]" : "bg-slate-300"
+                            )}
+                          >
+                            <div className={cn("w-5 h-5 bg-white rounded-full shadow-xs transition-all duration-300", isPinEnabled ? "translate-x-5" : "translate-x-0")} />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-200/70 rounded-2xl">
+                          {[
+                            { id: 'ownerPin', label: 'PIN Owner' },
+                            { id: 'takeoverPin', label: 'PIN Darurat' },
+                            { id: 'cloudAuth', label: 'Login Cloud' }
+                          ].map(t => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setOpenSecuritySub(t.id)}
+                              className={cn(
+                                "py-2 px-1.5 rounded-xl text-[9.5px] font-black uppercase tracking-tight transition-all cursor-pointer",
+                                activeSecTab === t.id
+                                  ? "bg-[#004A8B] text-white shadow-xs"
+                                  : "text-slate-600 hover:bg-white/60"
+                              )}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {activeSecTab === 'ownerPin' && (
+                          <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black uppercase tracking-wider text-slate-800">Ubah Password / PIN Owner</span>
+                              <button
+                                type="button"
+                                onClick={() => setShowOwnerPin(v => !v)}
+                                className="text-[10px] font-bold text-[#004A8B] flex items-center gap-1 cursor-pointer"
+                              >
+                                <i className={showOwnerPin ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'}></i>
+                                <span>{showOwnerPin ? 'Sembunyi' : 'Lihat'}</span>
+                              </button>
+                            </div>
+                            <div className="space-y-2">
+                              <input
+                                type={showOwnerPin ? 'text' : 'password'}
+                                maxLength={30}
+                                value={ownerPinOld}
+                                onChange={e => setOwnerPinOld(e.target.value)}
+                                placeholder="Password Lama"
+                                className="w-full bg-slate-50 border border-slate-200 focus:border-[#004A8B] rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 tracking-widest outline-none placeholder:font-normal placeholder:tracking-normal"
+                              />
+                              <input
+                                type={showOwnerPin ? 'text' : 'password'}
+                                maxLength={30}
+                                value={ownerPinNew}
+                                onChange={e => setOwnerPinNew(e.target.value)}
+                                placeholder="Password Baru (min 4 karakter)"
+                                className="w-full bg-slate-50 border border-slate-200 focus:border-[#004A8B] rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 tracking-widest outline-none placeholder:font-normal placeholder:tracking-normal"
+                              />
+                              <input
+                                type={showOwnerPin ? 'text' : 'password'}
+                                maxLength={30}
+                                value={ownerPinConfirm}
+                                onChange={e => setOwnerPinConfirm(e.target.value)}
+                                placeholder="Ulangi Password Baru"
+                                className="w-full bg-slate-50 border border-slate-200 focus:border-[#004A8B] rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 tracking-widest outline-none placeholder:font-normal placeholder:tracking-normal"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!ownerPinNew || ownerPinNew.length < 4) return alert('Password baru minimal 4 karakter!');
+                                if (ownerPinNew !== ownerPinConfirm) return alert('Konfirmasi Password tidak cocok!');
+                                const ownerAcc = props.kasirList?.['owner'];
+                                const googleUid = props.googleUid;
+                                const localPin = googleUid ? localStorage.getItem(`alphaPro_${googleUid}_ownerPin`) || '0000' : null;
+                                const correctOldPin = (ownerAcc?.pin) || localPin;
+                                if (correctOldPin && correctOldPin !== ownerPinOld) return alert('Password lama tidak sesuai!');
+                                if (props.onSaveCashierSelf) {
+                                  props.onSaveCashierSelf('owner', { name: 'Owner', pin: ownerPinNew, role: 'owner' })
+                                    .then(() => {
+                                      setOwnerPinOld(''); setOwnerPinNew(''); setOwnerPinConfirm('');
+                                      notifySettingSaved('Password / PIN Owner berhasil diperbarui!');
+                                    })
+                                    .catch((err: any) => alert(err.message || 'Gagal menyimpan Password'));
+                                }
+                              }}
+                              className="w-full bg-[#004A8B] hover:bg-[#003a6e] active:scale-[0.98] text-white font-black py-2.5 rounded-xl text-[10.5px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                              style={{ color: '#ffffff' }}
+                            >
+                              <i className="fa-solid fa-shield-halved"></i> Simpan Password Owner
+                            </button>
+                          </div>
+                        )}
+
+                        {activeSecTab === 'takeoverPin' && (
+                          <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3">
+                            <div>
+                              <p className="text-[10px] font-black uppercase tracking-wider text-slate-800">PIN Darurat Ambil Alih Stok</p>
+                              <p className="text-[9px] text-slate-500 font-medium mt-0.5">Dipakai kasir untuk otorisasi ambil alih stok darurat</p>
+                            </div>
+                            <div className="flex items-center justify-between bg-rose-50/60 rounded-xl px-3 py-2 border border-rose-200/70">
+                              <div>
+                                <p className="text-[8.5px] font-black text-slate-500 uppercase">PIN Aktif Saat Ini</p>
+                                <p className="text-sm font-black text-rose-600 tracking-[0.25em] font-mono">
+                                  {showTakeoverPinField ? takeoverPinValue : '••••'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setShowTakeoverPinField(v => !v)}
+                                className="text-xs text-slate-500 hover:text-slate-800 p-1.5 cursor-pointer"
+                              >
+                                <i className={showTakeoverPinField ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'}></i>
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <input
+                                type={showTakeoverPinField ? 'text' : 'password'}
+                                inputMode="numeric"
+                                maxLength={8}
+                                value={takeoverPinInput}
+                                onChange={e => setTakeoverPinInput(e.target.value.replace(/\D/g, ''))}
+                                placeholder="PIN Baru (min 4)"
+                                className="w-full bg-slate-50 border border-slate-200 focus:border-rose-400 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 tracking-widest outline-none placeholder:font-normal placeholder:tracking-normal"
+                              />
+                              <input
+                                type={showTakeoverPinField ? 'text' : 'password'}
+                                inputMode="numeric"
+                                maxLength={8}
+                                value={takeoverPinConfirmInput}
+                                onChange={e => setTakeoverPinConfirmInput(e.target.value.replace(/\D/g, ''))}
+                                placeholder="Konfirmasi PIN"
+                                className="w-full bg-slate-50 border border-slate-200 focus:border-rose-400 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 tracking-widest outline-none placeholder:font-normal placeholder:tracking-normal"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!takeoverPinInput || takeoverPinInput.length < 4) return alert('PIN Darurat minimal 4 digit!');
+                                if (takeoverPinInput !== takeoverPinConfirmInput) return alert('Konfirmasi PIN tidak cocok!');
+                                try {
+                                  localStorage.setItem(takeoverPinKey, takeoverPinInput);
+                                  setTakeoverPinValue(takeoverPinInput);
+                                  setTakeoverPinInput('');
+                                  setTakeoverPinConfirmInput('');
+                                  setTakeoverPinSaved(true);
+                                  notifySettingSaved('PIN Darurat Ambil Alih Stok berhasil disimpan!');
+                                  setTimeout(() => setTakeoverPinSaved(false), 1500);
+                                } catch { alert('Gagal menyimpan PIN Darurat!'); }
+                              }}
+                              className={cn(
+                                "w-full font-black py-2.5 rounded-xl text-[10.5px] uppercase tracking-wider transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-xs cursor-pointer",
+                                takeoverPinSaved ? "bg-emerald-600 text-white" : "bg-rose-600 hover:bg-rose-700 text-white"
+                              )}
+                              style={{ color: '#ffffff' }}
+                            >
+                              <i className={takeoverPinSaved ? 'fa-solid fa-circle-check' : 'fa-solid fa-lock-open'}></i>
+                              {takeoverPinSaved ? 'PIN Darurat Tersimpan!' : 'Simpan PIN Darurat'}
+                            </button>
+                          </div>
+                        )}
+
+                        {activeSecTab === 'cloudAuth' && (
+                          <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-slate-800">Kredensial Login Cloud</p>
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[8.5px] font-black text-slate-400 uppercase">Email Terdaftar</p>
+                                <p className="text-xs font-bold text-slate-800 truncate mt-0.5">{props.googleEmail || 'Belum terdeteksi'}</p>
+                              </div>
+                              <span className="text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#004A8B] border border-blue-200/60 shrink-0">
+                                Terkunci
+                              </span>
+                            </div>
+                            <div className="space-y-2">
+                              <div className="relative">
+                                <input
+                                  type={showCloudPass ? 'text' : 'password'}
+                                  value={cloudPasswordInput}
+                                  onChange={e => setCloudPasswordInput(e.target.value)}
+                                  placeholder="Password Baru (min 6 karakter)"
+                                  className="w-full bg-slate-50 border border-slate-200 focus:border-[#004A8B] rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 outline-none placeholder:font-normal"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowCloudPass(v => !v)}
+                                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer text-xs"
+                                >
+                                  <i className={showCloudPass ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'}></i>
+                                </button>
+                              </div>
+                              <input
+                                type={showCloudPass ? 'text' : 'password'}
+                                value={cloudPasswordConfirm}
+                                onChange={e => setCloudPasswordConfirm(e.target.value)}
+                                placeholder="Konfirmasi Password Baru"
+                                className="w-full bg-slate-50 border border-slate-200 focus:border-[#004A8B] rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 outline-none placeholder:font-normal"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleSaveCloudAuth}
+                              disabled={isSavingCloudAuth}
+                              className="w-full bg-[#004A8B] hover:bg-[#003a6e] disabled:opacity-50 text-white font-black py-2.5 rounded-xl text-[10.5px] uppercase tracking-wider transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                              style={{ color: '#ffffff' }}
+                            >
+                              {isSavingCloudAuth ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-floppy-disk"></i>}
+                              Simpan Password Cloud
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* 5. BANNER & PENGUMUMAN TOKO */}
+                    {openCategory === 'promo' && (
+                      <>
+                        {renderPromoBannerManager(true)}
+
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3">
+                          <div>
+                            <label className="text-[9.5px] font-black text-slate-700 uppercase tracking-wide ml-1 mb-1 block">Teks Utama (Highlight)</label>
+                            <input
+                              type="text"
+                              value={localMainAnnouncement}
+                              onChange={(e) => setLocalMainAnnouncement(e.target.value)}
+                              onBlur={() => {
+                                if (localMainAnnouncement !== props.mainAnnouncement) {
+                                  props.onSaveMainAnnouncement?.(localMainAnnouncement)
+                                }
+                              }}
+                              placeholder="Contoh: Promo Aksesoris 20%..."
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black text-slate-900 placeholder:text-slate-400 focus:border-[#004A8B] focus:bg-white transition-all outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between mb-1 px-1">
+                              <label className="text-[9.5px] font-black text-slate-700 uppercase tracking-wide">Teks Berjalan (Max 15 Baris)</label>
+                              <span className="text-[8.5px] font-bold text-[#004A8B] bg-blue-50 px-2 py-0.5 rounded-full">1 baris = 1 pesan</span>
+                            </div>
+                            <textarea
+                              rows={5}
+                              value={localRunningTextsText}
+                              onChange={(e) => setLocalRunningTextsText(e.target.value)}
+                              onBlur={() => {
+                                const lines = localRunningTextsText.split('\n');
+                                const newTexts = Array(15).fill('');
+                                lines.slice(0, 15).forEach((line, i) => {
+                                  newTexts[i] = line;
+                                });
+                                props.onSaveRunningTexts?.(newTexts);
+                              }}
+                              placeholder="Baris 1: Promo Pulsa&#10;Baris 2: Promo Aksesoris&#10;..."
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#004A8B] transition-all outline-none resize-none"
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleSavePromoManual}
+                            className="w-full py-3 rounded-xl bg-[#004A8B] hover:bg-[#003a6e] text-white text-[10.5px] font-black uppercase tracking-wider shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            style={{ color: '#ffffff' }}
+                          >
+                            <i className="fa-solid fa-floppy-disk"></i> Simpan Pengumuman &amp; Teks
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {/* 6. SUARA NOTIFIKASI TRANSAKSI */}
+                    {openCategory === 'audio' && (
+                      <>
+                        {audioStoresList.length > 0 && (
+                          <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[9.5px] font-black text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
+                                <i className="fa-solid fa-store text-[#004A8B]"></i> Pilih Toko:
+                              </span>
+                              {audioStoresList.find(s => s.id === selectedAudioStoreId) && (
+                                <span className="text-[9px] font-bold text-[#004A8B] bg-blue-50 px-2 py-0.5 rounded-full">
+                                  {audioStoresList.find(s => s.id === selectedAudioStoreId)?.name}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 hide-scrollbar">
+                              {audioStoresList.map(st => {
+                                const isSel = st.id === selectedAudioStoreId;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    onClick={() => setSelectedAudioStoreId(st.id)}
+                                    className={cn(
+                                      "px-3 py-1.5 rounded-xl text-[9.5px] font-black uppercase tracking-wide transition-all flex items-center gap-1.5 shrink-0 border cursor-pointer",
+                                      isSel
+                                        ? "bg-[#004A8B] text-white border-[#004A8B] shadow-xs"
+                                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50/40"
+                                    )}
+                                  >
+                                    <span>{st.name}</span>
+                                    {isSel && <i className="fa-solid fa-check text-[8px]"></i>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {audioSaveToast && (
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black flex items-center gap-2">
+                            <i className="fa-solid fa-circle-check text-xs"></i>
+                            <span>{audioSaveToast}</span>
+                          </div>
+                        )}
+
+                        <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-2">
+                          <p className="text-[9.5px] font-black text-slate-600 uppercase tracking-wide px-1">
+                            Pilih Nada Siap Pakai
+                          </p>
+                          <div className="space-y-2">
+                            {AUDIO_PRESETS.map((preset) => {
+                              const isSelected = activeSoundPreset === preset.id;
+                              const isPlaying = isPlayingSoundId === preset.id;
+                              return (
+                                <div
+                                  key={preset.id}
+                                  onClick={() => handleSelectSoundPreset(preset.id)}
+                                  className={cn(
+                                    "p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2.5",
+                                    isSelected
+                                      ? "border-[#004A8B] bg-blue-50/50 ring-1 ring-blue-200"
+                                      : "border-slate-200 bg-slate-50/50 hover:bg-slate-50"
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className={cn(
+                                      "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                                      isSelected ? "bg-[#004A8B] text-white" : "bg-white border border-slate-200 text-[#004A8B]"
+                                    )}>
+                                      <i className={cn("fa-solid text-xs", preset.icon)}></i>
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className={cn("text-[10.5px] font-black leading-tight uppercase truncate", isSelected ? "text-[#004A8B]" : "text-slate-800")}>
+                                        {preset.name}
+                                      </p>
+                                      <p className="text-[9px] font-medium text-slate-500 leading-tight mt-0.5 truncate">
+                                        {preset.description}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      title="Dengar suara ini"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsPlayingSoundId(preset.id);
+                                        playPresetSound(preset.id);
+                                        setTimeout(() => setIsPlayingSoundId(null), 1000);
+                                      }}
+                                      className={cn(
+                                        "w-8 h-8 rounded-xl flex items-center justify-center border transition-all active:scale-90 cursor-pointer",
+                                        isPlaying ? "bg-[#004A8B] text-white border-[#004A8B]" : "bg-white text-[#004A8B] border-slate-200"
+                                      )}
+                                    >
+                                      <i className={cn("fa-solid text-[10px]", isPlaying ? "fa-volume-high animate-pulse" : "fa-play")}></i>
+                                    </button>
+                                    {isSelected ? (
+                                      <div className="w-5 h-5 rounded-full bg-[#004A8B] text-white flex items-center justify-center text-[9px]">
+                                        <i className="fa-solid fa-check"></i>
+                                      </div>
+                                    ) : (
+                                      <div className="w-5 h-5 rounded-full border border-slate-300 bg-white"></div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-[10px] font-black text-slate-800 uppercase">Upload Suara Custom</p>
+                              <p className="text-[8.5px] text-slate-500 font-medium">Format .mp3 / .wav (maks 250KB)</p>
+                            </div>
+                            {activeSoundPreset === 'custom' && (
+                              <span className="text-[8.5px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full uppercase">
+                                Aktif
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => document.getElementById('customAudioInput')?.click()}
+                              className="flex-1 bg-slate-50 border border-slate-200 text-slate-800 hover:bg-blue-50 rounded-xl py-2.5 text-[10px] font-black uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-cloud-arrow-up text-[#004A8B]"></i>
+                              <span>{activeCustomAudioUrl ? 'Ganti Audio' : 'Upload Audio'}</span>
+                            </button>
+                            <input id="customAudioInput" type="file" accept="audio/mp3,audio/wav,audio/*" className="hidden" onChange={handleUploadCustomSound} />
+                            {activeCustomAudioUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsPlayingSoundId('custom');
+                                    playPresetSound('custom', activeCustomAudioUrl);
+                                    setTimeout(() => setIsPlayingSoundId(null), 1200);
+                                  }}
+                                  className="px-3 bg-blue-50 text-[#004A8B] border border-blue-200 rounded-xl flex items-center gap-1 text-[10px] font-black cursor-pointer"
+                                >
+                                  <i className={cn("fa-solid", isPlayingSoundId === 'custom' ? "fa-volume-high animate-pulse" : "fa-play")}></i>
+                                  <span>Tes</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleDeleteCustomSound}
+                                  className="w-10 bg-rose-50 text-rose-600 border border-rose-200 rounded-xl flex items-center justify-center cursor-pointer"
+                                >
+                                  <i className="fa-solid fa-trash-can text-xs"></i>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {/* 7. PRINTER STRUK BLUETOOTH (OWNER & KASIR) */}
+                    {openCategory === 'printer' && (
+                      <>
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className={`w-3 h-3 rounded-full shrink-0 ${btMacAddress ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`}></div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <h4 className="text-[11px] font-black text-slate-900 uppercase">Printer Thermal</h4>
+                                  <span className={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase ${btMacAddress ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                                    {btMacAddress ? 'Siap Pakai' : 'Belum Diatur'}
+                                  </span>
+                                </div>
+                                <p className="text-[9.5px] text-slate-500 font-bold mt-0.5 truncate">
+                                  {btMacAddress ? `${btPrinterName || 'Printer'} (${btMacAddress})` : 'Belum ada printer tersimpan'}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className={cn("grid gap-2", btMacAddress ? "grid-cols-3" : "grid-cols-1")}>
+                            {btMacAddress ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={handleTestPrint}
+                                  className="py-2.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase rounded-xl active:scale-95 shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                  style={{ color: '#ffffff' }}
+                                >
+                                  <i className="fa-solid fa-print"></i> Tes Print
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={scanBluetoothDevices}
+                                  disabled={btConnecting || isScanningBt}
+                                  className="py-2.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase rounded-xl active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <i className="fa-solid fa-rotate"></i> {isScanningBt ? 'Cari...' : 'Ganti'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleForgetPrinter}
+                                  className="py-2.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[10px] font-black uppercase rounded-xl active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <i className="fa-solid fa-trash-can"></i> Hapus
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={scanBluetoothDevices}
+                                disabled={btConnecting || isScanningBt}
+                                className="w-full py-3 bg-[#004A8B] hover:bg-[#003a6e] text-white text-[10.5px] font-black uppercase tracking-wider rounded-xl active:scale-95 shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                style={{ color: '#ffffff' }}
+                              >
+                                <i className={isScanningBt ? "fa-solid fa-circle-notch fa-spin" : "fa-brands fa-bluetooth-b"}></i>
+                                {isScanningBt ? 'Memindai Printer...' : 'Cari Printer Bluetooth'}
+                              </button>
+                            )}
+                          </div>
+
+                          <p className="text-[9px] text-slate-500 font-medium leading-snug bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                            Mode On-Demand: Printer otomatis terhubung saat kasir menekan tombol <strong>Cetak Struk</strong>.
+                          </p>
+
+                          {pairedDevices.length > 0 && (
+                            <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
+                              <p className="text-[9px] font-black text-slate-600 uppercase">Pilih Printer Tersedia:</p>
+                              <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
+                                {pairedDevices.map((device) => (
+                                  <button
+                                    key={device.address}
+                                    type="button"
+                                    onClick={() => pairAndSavePrinter(device)}
+                                    disabled={btConnecting}
+                                    className="w-full flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-xl hover:border-blue-400 active:bg-blue-50 text-left cursor-pointer"
+                                  >
+                                    <div className="min-w-0 pr-2">
+                                      <p className="text-[10.5px] font-bold text-slate-800 truncate">{device.name || 'Printer Bluetooth'}</p>
+                                      <p className="text-[8.5px] font-mono text-slate-400">{device.address}</p>
+                                    </div>
+                                    <span className="text-[9px] font-black text-[#004A8B] bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg shrink-0">
+                                      {btConnecting ? 'Menyambung...' : 'Pilih'}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+                          <div className="flex items-start gap-2.5">
+                            <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#004A8B] flex items-center justify-center shrink-0">
+                              <i className="fa-brands fa-bluetooth-b"></i>
+                            </div>
+                            <div className="min-w-0">
+                              <h4 className="text-[10.5px] font-black text-slate-800 uppercase">Driver Printer RawBT</h4>
+                              <p className="text-[9.5px] text-slate-500 font-medium leading-snug mt-0.5">
+                                Jika cetak langsung tidak merespons, pastikan aplikasi <strong className="text-[#004A8B]">RawBT Print Service</strong> terpasang.
+                              </p>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <a
+                              href="https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="py-2.5 bg-[#004A8B] hover:bg-[#003a6e] text-white text-[9.5px] font-black uppercase rounded-xl transition-all text-center flex items-center justify-center gap-1.5"
+                              style={{ color: '#ffffff' }}
+                            >
+                              <i className="fa-brands fa-google-play"></i> RawBT
+                            </a>
+                            <button
+                              type="button"
+                              onClick={handleTestPrint}
+                              className="py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[9.5px] font-black uppercase rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-print"></i> Tes Print
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="p-3 border border-slate-200/80 rounded-2xl bg-white shadow-xs text-center">
+                            <span className="block text-[8.5px] text-slate-400 font-black uppercase">Ukuran Kertas</span>
+                            <span className="text-xs font-black text-slate-800 mt-0.5 block">58mm &amp; 80mm</span>
+                          </div>
+                          <div className="p-3 border border-slate-200/80 rounded-2xl bg-white shadow-xs text-center">
+                            <span className="block text-[8.5px] text-slate-400 font-black uppercase">Mode Cetak</span>
+                            <span className="text-xs font-black text-slate-800 mt-0.5 block">ESC/POS</span>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {/* 8. SINKRONISASI CLOUD (OWNER & KASIR) */}
+                    {openCategory === 'cloud' && (
+                      <>
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={cn(
+                              "w-3 h-3 rounded-full shrink-0",
+                              dbStatus === 'connected' ? "bg-emerald-500 animate-pulse" : dbStatus === 'checking' ? "bg-amber-400 animate-spin" : "bg-rose-500"
+                            )} />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[11px] font-black text-slate-900 uppercase">
+                                  {dbStatus === 'connected' ? 'Server Online' : dbStatus === 'checking' ? 'Memeriksa...' : 'Offline'}
+                                </span>
+                                <span className={cn(
+                                  "text-[8px] font-black uppercase px-2 py-0.5 rounded-full",
+                                  dbStatus === 'connected' ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : dbStatus === 'checking' ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700"
+                                )}>
+                                  {dbStatus === 'connected' ? 'Terkoneksi' : dbStatus === 'checking' ? 'Cek' : 'Putus'}
+                                </span>
+                              </div>
+                              <p className="text-[9.5px] font-medium text-slate-500 mt-0.5 truncate">
+                                {dbStatus === 'connected' && dbPingTime !== null ? `Respon server ${dbPingTime} ms` : 'Periksa koneksi internet Anda'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => checkDatabaseConnection(true)}
+                            disabled={dbStatus === 'checking'}
+                            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 active:scale-95 text-[#004A8B] text-[9.5px] font-black uppercase rounded-xl border border-blue-200 transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <i className={cn("fa-solid text-[9px]", dbStatus === 'checking' ? "fa-circle-notch fa-spin text-amber-500" : "fa-bolt")}></i>
+                            Cek
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5 text-center">
+                          <div className="p-3 bg-white border border-slate-200/80 rounded-2xl shadow-xs">
+                            <span className="block text-[8.5px] font-black text-slate-400 uppercase">Status Sync</span>
+                            <span className="text-[11px] font-black text-emerald-600 mt-0.5 block">Aktif</span>
+                          </div>
+                          <div className="p-3 bg-white border border-slate-200/80 rounded-2xl shadow-xs">
+                            <span className="block text-[8.5px] font-black text-slate-400 uppercase">Terakhir Sinkron</span>
+                            <span className="text-[11px] font-black text-[#004A8B] mt-0.5 block">
+                              {lastSyncTime ? new Date(lastSyncTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'Belum'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+                          <button
+                            type="button"
+                            onClick={handleSyncAll}
+                            disabled={isCloudLoading}
+                            className="w-full bg-[#004A8B] hover:bg-[#003a6e] text-white py-3 rounded-xl font-black text-[10.5px] shadow-sm uppercase tracking-wider flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
+                            style={{ color: '#ffffff' }}
+                          >
+                            <i className={isCloudLoading ? "fa-solid fa-circle-notch fa-spin" : "fa-solid fa-arrows-rotate"}></i>
+                            {isCloudLoading ? 'Sedang Sinkronisasi...' : 'Update Sync Sekarang'}
+                          </button>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={handleUploadToCloud}
+                              disabled={isCloudLoading}
+                              className="bg-slate-50 border border-slate-200 text-slate-700 py-2.5 rounded-xl font-black text-[9.5px] uppercase flex items-center justify-center gap-1.5 active:scale-95 transition-all hover:bg-blue-50/40 disabled:opacity-50 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-cloud-arrow-up text-[#004A8B]"></i>
+                              Upload Lokal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDownloadFromCloud}
+                              disabled={isCloudLoading}
+                              className="bg-slate-50 border border-slate-200 text-slate-700 py-2.5 rounded-xl font-black text-[9.5px] uppercase flex items-center justify-center gap-1.5 active:scale-95 transition-all hover:bg-blue-50/40 disabled:opacity-50 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-cloud-arrow-down text-[#004A8B]"></i>
+                              Ambil Cloud
+                            </button>
+                          </div>
+
+                          <p className="text-[9px] text-slate-500 font-medium text-center leading-snug pt-0.5">
+                            Tekan <strong>Update Sync Sekarang</strong> untuk menyamakan data terbaru dengan perangkat kasir lain.
+                          </p>
+                        </div>
+                      </>
+                    )}
+
                   </div>
                 </div>
               </div>
