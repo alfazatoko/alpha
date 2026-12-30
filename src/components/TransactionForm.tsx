@@ -67,10 +67,11 @@ interface TransactionFormProps {
   walletMode?: boolean
   walletBalances?: Record<string, number>
   onOpenWalletModal?: () => void
+  onOpenClosingModal?: () => void
 }
 
 const TransactionForm: React.FC<TransactionFormProps> = ({
-  onSave, isSaving, presets = [], onOpenVoucherJualCepat, activeStoreId, adminRules, initialMode, onModeChange, hideModeTabs, hideHeader, lastTx, onOpenRiwayatDetail, isOwner, onOpenTeksOtomatis, walletMode = false, walletBalances, onOpenWalletModal
+  onSave, isSaving, presets = [], onOpenVoucherJualCepat, activeStoreId, adminRules, initialMode, onModeChange, hideModeTabs, hideHeader, lastTx, onOpenRiwayatDetail, isOwner, onOpenTeksOtomatis, walletMode = false, walletBalances, onOpenWalletModal, onOpenClosingModal
 }) => {
   const userRole = isOwner !== undefined 
     ? (isOwner ? 'owner' : 'kasir') 
@@ -1978,10 +1979,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
             title={isActualOwner ? "Kustomisasi Nama Tombol & Teks Otomatis" : "Setting Keterangan Otomatis"}
           >
-            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shadow-sm">
-              <i className="fa-solid fa-pencil text-[11px] sm:text-[13px]"></i>
+            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shadow-sm">
+              <i className="fa-solid fa-pencil text-[10px] sm:text-[13px]"></i>
             </span>
-            <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+            <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
               {isActualOwner ? 'Edit' : 'Teks'}
             </span>
           </button>
@@ -1992,10 +1993,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
             title="Kalkulator"
           >
-            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
-              <i className="fa-solid fa-calculator text-[12px] sm:text-[13px]"></i>
+            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
+              <i className="fa-solid fa-calculator text-[10px] sm:text-[13px]"></i>
             </span>
-            <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+            <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
               Hitung
             </span>
           </button>
@@ -2007,10 +2008,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
               className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
               title="Pilih Tema"
             >
-              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
-                <i className="fa-solid fa-palette text-[12px] sm:text-[13px]"></i>
+            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-palette text-[10px] sm:text-[13px]"></i>
               </span>
-              <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+              <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
                 Tema
               </span>
             </button>
@@ -2035,11 +2036,30 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
               className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
               title={walletMode ? "Rincian Dompet Aset Bank (+ Tambah / Pindah Saldo)" : "Buka Pengaturan Isi Saldo"}
             >
-              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-sm">
-                <i className="fa-solid fa-wallet text-[12px] sm:text-[13px]"></i>
+              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-wallet text-[10px] sm:text-[13px]"></i>
               </span>
-              <span className="text-[7.5px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[32px] sm:max-w-[38px]">
+              <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
                 Dompet
+              </span>
+            </button>
+          )}
+
+          {onOpenClosingModal && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsThemeMenuOpen(false);
+                onOpenClosingModal();
+              }}
+              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+              title="Buka Update Saldo Closing"
+            >
+              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-scale-balanced text-[10px] sm:text-[13px]"></i>
+              </span>
+              <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
+                Closing
               </span>
             </button>
           )}

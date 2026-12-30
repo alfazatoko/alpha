@@ -5142,6 +5142,10 @@ const MainApp: React.FC<MainAppProps> = ({
                                 window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'teks' }));
                                 setActiveView('view-otomatis');
                               }}
+                              onOpenClosingModal={() => {
+                                setActiveView('view-laporan');
+                                setJurnalModalTrigger(prev => prev + 1);
+                              }}
                             />
                           </div>
                         </div>
@@ -5916,6 +5920,10 @@ const MainApp: React.FC<MainAppProps> = ({
                     sessionStorage.setItem('alphaPro_otomatis_tab', 'teks');
                     window.dispatchEvent(new CustomEvent('open-otomatis-tab', { detail: 'teks' }));
                     setActiveView('view-otomatis');
+                  }}
+                  onOpenClosingModal={() => {
+                    setActiveView('view-laporan');
+                    setJurnalModalTrigger(prev => prev + 1);
                   }}
                 />
             </div>

@@ -5916,15 +5916,15 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
               </button>
             </div>
 
-            {/* Tombol Jurnal Shift / Tutup Shift */}
+            {/* Tombol Closing Shift / Tutup Shift */}
             {props.onJurnalClick && (
               <button
                 onClick={props.onJurnalClick}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 active:scale-95 transition-all shadow-md shadow-indigo-500/20"
-                title="Buka / Tutup Shift & Setoran Kasir"
+                title="Buka Closing & Setoran Kasir"
               >
                 <i className="fa-solid fa-scale-balanced text-xs"></i>
-                <span>Jurnal Kasir</span>
+                <span>CLOSING</span>
               </button>
             )}
 
@@ -7240,7 +7240,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
         <div className="p-5 grid grid-cols-4 gap-y-6 gap-x-2 text-center bg-[#F9FBFF]">
           {[
             { id: 'view-isi-saldo', label: 'Aset Bank', icon: 'fa-wallet', color: 'bg-[#007AFF]', shadow: 'shadow-blue-500/40' },
-            { id: 'view-jurnal', label: 'Jurnal', icon: 'fa-book-open', color: 'bg-[#A03EFA]', shadow: 'shadow-purple-500/40', isJurnal: true },
+            { id: 'view-jurnal', label: 'CLOSING', icon: 'fa-scale-balanced', color: 'bg-[#A03EFA]', shadow: 'shadow-purple-500/40', isJurnal: true },
             { id: 'view-nota', label: 'Print', icon: 'fa-print', color: 'bg-[#00C875]', shadow: 'shadow-green-500/40' },
             { id: 'view-kalender', label: 'Kalender', icon: 'fa-calendar-days', color: 'bg-[#6F42C1]', shadow: 'shadow-purple-700/40' },
             { id: 'view-kontak', label: 'Kontak', icon: 'fa-user', color: 'bg-[#00B4D8]', shadow: 'shadow-cyan-500/40' },
@@ -10767,6 +10767,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 setShowWalletBreakdownModal(true)
               } else {
                 props.setActiveView('view-isi-saldo')
+              }
+            }}
+            onOpenClosingModal={() => {
+              if (props.onJurnalClick) {
+                props.setActiveView('view-laporan')
+                props.onJurnalClick()
+              } else {
+                props.setActiveView('view-laporan')
               }
             }}
           />
