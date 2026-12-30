@@ -784,14 +784,6 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       setTarikMasukAppId('OWNER');
     }
   }, [visibleChannels, tarikMasukAppId]);
-  // --- KALKULATOR STATE ---
-  const [showCalc, setShowCalc] = useState(false)
-  const [calcDisplay, setCalcDisplay] = useState('0')
-  const [calcExpression, setCalcExpression] = useState('')
-  const [calcPrev, setCalcPrev] = useState<number | null>(null)
-  const [calcOperator, setCalcOperator] = useState<string | null>(null)
-  const [calcNewInput, setCalcNewInput] = useState(true)
-
   // Effect untuk auto-focus saat ganti layar di Tema 3
   React.useEffect(() => {
     if (isTema3SheetOpen) {
@@ -1437,74 +1429,6 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     }
   }, [nominal, kategori, activeMode, sumberAplikasi, customLabels, activeStoreId, isAdminManuallyEdited, setAdmin, adminRules]);
   
-  // --- KALKULATOR LOGIC ---
-  const handleCalcBtn = (btn: string) => {
-    if (btn === 'C') {
-      setCalcDisplay('0'); setCalcExpression(''); setCalcPrev(null); setCalcOperator(null); setCalcNewInput(true); return;
-    }
-    if (btn === '⌫') {
-      setCalcDisplay(prev => prev.length > 1 ? prev.slice(0, -1) : '0'); return;
-    }
-    if (btn === '±') {
-      setCalcDisplay(prev => prev.startsWith('-') ? prev.slice(1) : '-' + prev); return;
-    }
-    if (['+', '−', '×', '÷'].includes(btn)) {
-      const opMap: Record<string,string> = {'−':'-','×':'*','÷':'/'}
-      const op = opMap[btn] || btn
-      const cur = parseFloat(calcDisplay.replace(/\./g,'').replace(',','.')) || 0
-      if (calcPrev !== null && calcOperator && !calcNewInput) {
-        const res = calcOperator === '+' ? calcPrev + cur : calcOperator === '-' ? calcPrev - cur : calcOperator === '*' ? calcPrev * cur : calcPrev / cur
-        setCalcDisplay(res % 1 === 0 ? res.toLocaleString('id-ID') : res.toLocaleString('id-ID', {maximumFractionDigits: 2}))
-        setCalcPrev(res)
-      } else {
-        setCalcPrev(cur)
-      }
-      setCalcOperator(op); setCalcNewInput(true)
-      setCalcExpression(calcDisplay + ' ' + btn)
-      return;
-    }
-    if (btn === '=') {
-      if (calcPrev === null || calcOperator === null) return
-      const cur = parseFloat(calcDisplay.replace(/\./g,'').replace(',','.')) || 0
-      const res = calcOperator === '+' ? calcPrev + cur : calcOperator === '-' ? calcPrev - cur : calcOperator === '*' ? calcPrev * cur : calcOperator === '/' && cur !== 0 ? calcPrev / cur : 0
-      const formatted = res % 1 === 0 ? res.toLocaleString('id-ID') : res.toLocaleString('id-ID', {maximumFractionDigits: 2})
-      setCalcExpression(calcExpression + ' ' + calcDisplay + ' =')
-      setCalcDisplay(formatted)
-      setCalcPrev(null); setCalcOperator(null); setCalcNewInput(true)
-      return;
-    }
-    if (btn === ',') {
-      if (calcDisplay.includes(',')) return
-      setCalcDisplay(prev => calcNewInput ? '0,' : prev + ',')
-      setCalcNewInput(false); return;
-    }
-    // Angka
-    const digit = btn
-    if (calcNewInput) {
-      setCalcDisplay(digit === '0' ? '0' : digit)
-      setCalcNewInput(false)
-    } else {
-      const raw = calcDisplay.replace(/\./g, '') // hapus separator ribuan
-      if (raw === '0') { setCalcDisplay(digit) }
-      else {
-        const newRaw = raw + digit
-        const num = parseInt(newRaw)
-        setCalcDisplay(num.toLocaleString('id-ID'))
-      }
-    }
-  }
-
-  const applyCalcToNominal = () => {
-    const rawNum = calcDisplay.replace(/\./g, '').replace(',', '.')
-    const num = parseFloat(rawNum)
-    if (isNaN(num) || num <= 0) return
-    const formatted = Math.floor(num).toLocaleString('id-ID')
-    setNominal(formatted)
-    setIsAdminManuallyEdited(false)
-    setShowCalc(false)
-    setTimeout(() => nominalRef.current?.focus(), 100)
-  }
-
   // Refs for navigation
   const btnDigitalRef = useRef<HTMLButtonElement>(null)
   const btnTarikRef = useRef<HTMLButtonElement>(null)
@@ -1965,7 +1889,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             <p className="text-[10px] sm:text-[12px] font-bold text-[#666666] leading-tight mt-0.5 truncate">Kategori Layanan</p>
           </div>
         )}
-        <div className="flex items-start gap-1 sm:gap-1.5 px-1.5 py-1 bg-white border border-gray-200 rounded-2xl shadow-sm shrink-0">
+        <div className="flex items-start gap-2 sm:gap-2.5 px-2 sm:px-2.5 py-1.5 mr-2 sm:mr-3 bg-white border border-gray-200 rounded-2xl shadow-sm shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1976,28 +1900,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 onOpenTeksOtomatis?.();
               }
             }}
-            className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+            className="flex flex-col items-center gap-1 min-w-[30px] cursor-pointer active:scale-95 transition-transform"
             title={isActualOwner ? "Kustomisasi Nama Tombol & Teks Otomatis" : "Setting Keterangan Otomatis"}
           >
-            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shadow-sm">
-              <i className="fa-solid fa-pencil text-[10px] sm:text-[13px]"></i>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shadow-sm">
+              <i className="fa-solid fa-pencil text-[11px] sm:text-[13px]"></i>
             </span>
-            <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
+            <span className="text-[8.5px] sm:text-[9px] font-black text-slate-600 leading-none whitespace-nowrap">
               {isActualOwner ? 'Edit' : 'Teks'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => { setShowCalc(v => !v); setIsThemeMenuOpen(false); }}
-            className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
-            title="Kalkulator"
-          >
-            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
-              <i className="fa-solid fa-calculator text-[10px] sm:text-[13px]"></i>
-            </span>
-            <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
-              Hitung
             </span>
           </button>
 
@@ -2005,19 +1915,19 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
             <button 
               type="button"
               onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+              className="flex flex-col items-center gap-1 min-w-[30px] cursor-pointer active:scale-95 transition-transform"
               title="Pilih Tema"
             >
-            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
-                <i className="fa-solid fa-palette text-[10px] sm:text-[13px]"></i>
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-[#0066ff] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-palette text-[11px] sm:text-[13px]"></i>
               </span>
-              <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
+              <span className="text-[8.5px] sm:text-[9px] font-black text-slate-600 leading-none whitespace-nowrap">
                 Tema
               </span>
             </button>
           
             {isThemeMenuOpen && (
-              <div className="absolute right-0 top-11 w-40 bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.1)] border border-gray-100 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="absolute right-0 top-12 w-40 bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.1)] border border-gray-100 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                 <p className="px-3 pb-1.5 text-[9px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 mb-1">Pilih Tema</p>
                 <button onClick={() => { setActiveTheme('TEMA_1'); setIsThemeMenuOpen(false); }} className={cn("w-full text-left px-3 py-2 text-[11px] font-bold transition-colors", activeTheme === 'TEMA_1' ? "text-blue-600 bg-blue-50" : "text-slate-700 hover:bg-blue-50 hover:text-blue-600")}>Tema 1 (Classic)</button>
                 <button onClick={() => { setActiveTheme('TEMA_2'); setIsThemeMenuOpen(false); }} className={cn("w-full text-left px-3 py-2 text-[11px] font-bold transition-colors", activeTheme === 'TEMA_2' ? "text-blue-600 bg-blue-50" : "text-slate-700 hover:bg-blue-50 hover:text-blue-600")}>Tema 2 (Utama)</button>
@@ -2033,13 +1943,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 setIsThemeMenuOpen(false);
                 onOpenWalletModal();
               }}
-              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+              className="flex flex-col items-center gap-1 min-w-[34px] cursor-pointer active:scale-95 transition-transform"
               title={walletMode ? "Rincian Dompet Aset Bank (+ Tambah / Pindah Saldo)" : "Buka Pengaturan Isi Saldo"}
             >
-              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-sm">
-                <i className="fa-solid fa-wallet text-[10px] sm:text-[13px]"></i>
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-wallet text-[11px] sm:text-[13px]"></i>
               </span>
-              <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
+              <span className="text-[8.5px] sm:text-[9px] font-black text-slate-600 leading-none whitespace-nowrap">
                 Dompet
               </span>
             </button>
@@ -2052,76 +1962,19 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 setIsThemeMenuOpen(false);
                 onOpenClosingModal();
               }}
-              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+              className="flex flex-col items-center gap-1 min-w-[34px] cursor-pointer active:scale-95 transition-transform"
               title="Buka Update Saldo Closing"
             >
-              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px] bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-sm">
-                <i className="fa-solid fa-scale-balanced text-[10px] sm:text-[13px]"></i>
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] sm:rounded-[10px] bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-sm">
+                <i className="fa-solid fa-scale-balanced text-[11px] sm:text-[13px]"></i>
               </span>
-              <span className="text-[7px] sm:text-[8px] font-black text-slate-600 leading-none truncate max-w-[30px] sm:max-w-[38px]">
+              <span className="text-[8.5px] sm:text-[9px] font-black text-slate-600 leading-none whitespace-nowrap">
                 Closing
               </span>
             </button>
           )}
         </div>
       </div>
-
-      {/* ===== PANEL KALKULATOR ===== */}
-      {showCalc && (
-        <div className="mb-4 animate-in fade-in slide-in-from-top-3 duration-300">
-          <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-4 shadow-[0_8px_30px_-8px_rgba(0,0,0,0.4)] border border-slate-700">
-            {/* Layar kalkulator */}
-            <div className="bg-slate-950/80 rounded-xl px-4 py-3 mb-3 min-h-[68px] flex flex-col justify-end items-end border border-slate-700/50">
-              <p className="text-slate-500 text-[10px] font-mono leading-none min-h-[14px] truncate w-full text-right">{calcExpression || '\u00a0'}</p>
-              <p className="text-white text-2xl font-black font-mono leading-tight tracking-wider mt-1 truncate max-w-full">{calcDisplay}</p>
-            </div>
-            {/* Grid tombol */}
-            {([
-              ['C', '±', '⌫', '÷'],
-              ['7', '8', '9', '×'],
-              ['4', '5', '6', '−'],
-              ['1', '2', '3', '+'],
-              ['0', ',', '=', '='],
-            ] as const).map((row, ri) => (
-              <div key={ri} className="grid grid-cols-4 gap-1.5 mb-1.5">
-                {row.map((btn, bi) => {
-                  if (ri === 4 && bi === 2) return null
-                  const isOp = ['+', '−', '×', '÷'].includes(btn)
-                  const isEq = btn === '='
-                  const isClear = btn === 'C'
-                  const opToInternal: Record<string,string> = {'÷':'/','×':'*','−':'-','+':'+'}
-                  const isActiveOp = calcOperator === (opToInternal[btn] || '') && calcNewInput
-                  return (
-                    <button
-                      key={`${ri}-${bi}`}
-                      onClick={() => handleCalcBtn(btn)}
-                      className={cn(
-                        'h-12 rounded-xl font-black text-[15px] transition-all active:scale-95 select-none',
-                        ri === 4 && bi === 3 ? 'col-span-2' : '',
-                        isClear ? 'bg-rose-500 text-white hover:bg-rose-400 shadow-sm'
-                          : isEq ? 'bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm hover:from-amber-300'
-                          : isOp ? cn('hover:bg-slate-600', isActiveOp ? 'bg-slate-500 text-amber-400' : 'bg-slate-700 text-amber-400')
-                          : btn === '±' || btn === '⌫' ? 'bg-slate-600 text-slate-200 hover:bg-slate-500'
-                          : 'bg-slate-700 text-white hover:bg-slate-600'
-                      )}
-                    >
-                      {btn}
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
-            {/* Tombol Pakai */}
-            <button
-              onClick={applyCalcToNominal}
-              className="w-full mt-2 h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black text-[12px] uppercase tracking-widest flex items-center justify-center gap-2 hover:from-emerald-400 transition-all shadow-md active:scale-[0.98]"
-            >
-              <i className="fa-solid fa-check-double text-sm"></i>
-              Pakai sebagai Nominal
-            </button>
-          </div>
-        </div>
-      )}
 
       {activeTheme === 'TEMA_1' ? (
       <>

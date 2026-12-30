@@ -8067,8 +8067,18 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               let pagi = 0
                               let siang = 0
                               let malam = 0
-                              type LateEntry = { tanggal: string; jam: string; shift: 'Pagi' | 'Siang' | 'Malam'; lateMins: number; alasan_telat?: string }
+                              type LateEntry = { tanggal: string; jamMasuk: string; jam: string; shift: 'Pagi' | 'Siang' | 'Malam'; lateMins: number; alasan_telat?: string }
                               const lateDates: LateEntry[] = []
+
+                              const formatLateBadge = (mins: number) => {
+                                const safe = Math.max(0, Math.round(mins || 0))
+                                if (safe >= 60) {
+                                  const h = Math.floor(safe / 60)
+                                  const m = safe % 60
+                                  return m === 0 ? `(${h}jam)` : `(${h}jam ${m}mnt)`
+                                }
+                                return `(-${safe}m)`
+                              }
 
                               // Hitung shift pagi/siang/malam & telat per shift HANYA dari kehadiran yang sah (entri pertama tiap hari)
                               const dailyFirstEntries = new Map<string, any>()
@@ -8097,7 +8107,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                 if (info.isLate && (info.isPagi || info.isSiang || info.isMalam)) {
                                   lateDates.push({
                                     tanggal: entry.tanggal,
-                                    jam: `${entry.jam_masuk} (-${info.lateMins}m)`,
+                                    jamMasuk: entry.jam_masuk,
+                                    jam: `${entry.jam_masuk} ${formatLateBadge(info.lateMins)}`,
                                     shift: shiftType,
                                     lateMins: info.lateMins,
                                     alasan_telat: entry.alasan_telat
@@ -8110,6 +8121,31 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               const latePagiDates = lateDates.filter(l => l.shift === 'Pagi')
                               const lateSiangDates = lateDates.filter(l => l.shift === 'Siang')
                               const lateMalamDates = lateDates.filter(l => l.shift === 'Malam')
+
+                              const totalLatePagiMins = latePagiDates.reduce((sum, l) => sum + (l.lateMins || 0), 0)
+                              const totalLateSiangMins = lateSiangDates.reduce((sum, l) => sum + (l.lateMins || 0), 0)
+                              const totalLateMalamMins = lateMalamDates.reduce((sum, l) => sum + (l.lateMins || 0), 0)
+                              const totalLateAllMins = totalLatePagiMins + totalLateSiangMins + totalLateMalamMins
+
+                              const formatLateDuration = (mins: number) => {
+                                const safe = Math.max(0, Math.round(mins || 0))
+                                const h = Math.floor(safe / 60)
+                                const m = safe % 60
+                                if (safe === 0) return '0 mnt'
+                                if (h === 0) return `${m} mnt`
+                                if (m === 0) return `${h} jam`
+                                return `${h} jam ${m} mnt`
+                              }
+
+                              const formatLateCompact = (mins: number) => {
+                                const safe = Math.max(0, Math.round(mins || 0))
+                                const h = Math.floor(safe / 60)
+                                const m = safe % 60
+                                if (safe === 0) return '0m'
+                                if (h === 0) return `${m}m`
+                                if (m === 0) return `${h}j`
+                                return `${h}j ${m}m`
+                              }
                               
                               const liburDates: string[] = []
                               for (let i = 1; i <= effectiveDaysPassed; i++) {
@@ -8141,7 +8177,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                           title="Ketuk untuk melihat rincian keterlambatan"
                                         >
                                           <i className="fa-solid fa-clock text-[8px]"></i>
-                                          <span>{lateDates.length}x Terlambat</span>
+                                          <span>{lateDates.length}x Terlambat • {formatLateCompact(totalLateAllMins)}</span>
                                         </button>
                                       ) : (
                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[9px] font-black tracking-wide whitespace-nowrap">
@@ -8299,9 +8335,30 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                 </span>
                                                 <h3 className="text-xs sm:text-base font-black tracking-tight uppercase truncate">Rincian Absensi Kasir</h3>
                                               </div>
-                                              <p className="text-[10.5px] sm:text-[11px] text-teal-100 font-bold mt-1 truncate">
-                                                Kasir: <span className="text-white font-black">{acc.name}</span> • <span className="text-white font-black">{selectedMonthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</span>
-                                              </p>
+                                              <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                                                <span className="text-[10px] sm:text-[10.5px] text-teal-100 font-bold shrink-0">Kasir:</span>
+                                                <div className="relative inline-flex items-center max-w-[175px] sm:max-w-[230px]">
+                                                  <select
+                                                    value={id}
+                                                    onChange={(e) => {
+                                                      setDetailedSummaryKasirId(e.target.value);
+                                                    }}
+                                                    className="appearance-none bg-white/20 hover:bg-white/30 text-white text-[10.5px] sm:text-[11px] font-black pl-2.5 pr-6 py-0.5 rounded-lg border border-white/35 outline-none cursor-pointer truncate transition-colors"
+                                                    title="Ganti kasir di toko ini"
+                                                  >
+                                                    {cashiers.map(([cid, cacc]) => (
+                                                      <option key={cid} value={cid} className="text-slate-800 bg-white font-bold">
+                                                        {cacc.name}
+                                                      </option>
+                                                    ))}
+                                                  </select>
+                                                  <i className="fa-solid fa-chevron-down text-[8px] text-teal-100 pointer-events-none absolute right-2"></i>
+                                                </div>
+                                                <span className="text-[10px] sm:text-[11px] text-teal-100 font-bold">•</span>
+                                                <span className="text-[10px] sm:text-[11px] text-white font-black whitespace-nowrap">
+                                                  {selectedMonthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
+                                                </span>
+                                              </div>
                                             </div>
                                             <button
                                               type="button"
@@ -8381,6 +8438,11 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                     <div className="mt-2">
                                                       <span className={cn("text-xl font-black", lateDates.length > 0 ? "text-red-700" : "text-slate-600")}>{lateDates.length}</span>
                                                       <span className={cn("text-[10px] font-bold ml-1", lateDates.length > 0 ? "text-red-600" : "text-slate-500")}>Kali</span>
+                                                      {totalLateAllMins > 0 && (
+                                                        <p className="text-[9.5px] font-black text-red-600/90 mt-0.5 leading-tight">
+                                                          {formatLateDuration(totalLateAllMins)} ({totalLateAllMins} mnt)
+                                                        </p>
+                                                      )}
                                                     </div>
                                                   </div>
 
@@ -8472,6 +8534,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                     >
                                                       <p className="text-[9px] font-black text-orange-600 uppercase">Telat Pagi</p>
                                                       <p className="text-sm font-black text-orange-800 mt-0.5">{latePagiDates.length}x</p>
+                                                      <p className="text-[8.5px] font-bold text-orange-700/80 mt-0.5 leading-tight">
+                                                        {totalLatePagiMins > 0 ? `${formatLateCompact(totalLatePagiMins)} (${totalLatePagiMins}m)` : '0 mnt'}
+                                                      </p>
                                                     </button>
                                                     <button
                                                       type="button"
@@ -8483,6 +8548,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                     >
                                                       <p className="text-[9px] font-black text-indigo-600 uppercase">Telat Siang</p>
                                                       <p className="text-sm font-black text-indigo-800 mt-0.5">{lateSiangDates.length}x</p>
+                                                      <p className="text-[8.5px] font-bold text-indigo-700/80 mt-0.5 leading-tight">
+                                                        {totalLateSiangMins > 0 ? `${formatLateCompact(totalLateSiangMins)} (${totalLateSiangMins}m)` : '0 mnt'}
+                                                      </p>
                                                     </button>
                                                     <button
                                                       type="button"
@@ -8494,6 +8562,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                     >
                                                       <p className="text-[9px] font-black text-purple-600 uppercase">Telat Malam</p>
                                                       <p className="text-sm font-black text-purple-800 mt-0.5">{lateMalamDates.length}x</p>
+                                                      <p className="text-[8.5px] font-bold text-purple-700/80 mt-0.5 leading-tight">
+                                                        {totalLateMalamMins > 0 ? `${formatLateCompact(totalLateMalamMins)} (${totalLateMalamMins}m)` : '0 mnt'}
+                                                      </p>
                                                     </button>
                                                   </div>
                                                 </div>
@@ -8548,7 +8619,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                             </span>
                                                             <span className="font-bold text-slate-700 truncate">{late.tanggal}</span>
                                                           </div>
-                                                          <span className="font-black text-red-600 shrink-0">{late.jam}</span>
+                                                          <div className="flex flex-col items-end leading-tight shrink-0">
+                                                            <span className="font-black text-red-600">{late.jamMasuk}</span>
+                                                            <span className="text-[8px] font-bold text-red-500">{formatLateBadge(late.lateMins)}</span>
+                                                          </div>
                                                         </div>
                                                       ))}
                                                       {lateDates.length > 2 && (
@@ -8578,6 +8652,81 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                   <h4 className="text-[11px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                                                     <i className="fa-solid fa-clock-rotate-left text-red-500"></i> Rincian Keterlambatan ({lateDates.length})
                                                   </h4>
+                                                </div>
+
+                                                {/* Ringkasan Akumulasi Total Menit & Jam Telat */}
+                                                <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 space-y-2">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setLateShiftFilter('all')}
+                                                    className={cn(
+                                                      "w-full rounded-xl p-2.5 border text-left flex items-center justify-between gap-2 transition-all cursor-pointer",
+                                                      totalLateAllMins > 0
+                                                        ? "bg-red-50/90 border-red-200 hover:bg-red-100/70"
+                                                        : "bg-emerald-50/70 border-emerald-200/80"
+                                                    )}
+                                                  >
+                                                    <div>
+                                                      <p className={cn("text-[9px] font-black uppercase tracking-wider", totalLateAllMins > 0 ? "text-red-600" : "text-emerald-600")}>
+                                                        Total Telat Keseluruhan
+                                                      </p>
+                                                      <p className={cn("text-sm sm:text-base font-black leading-tight mt-0.5", totalLateAllMins > 0 ? "text-red-700" : "text-emerald-700")}>
+                                                        {formatLateDuration(totalLateAllMins)}
+                                                      </p>
+                                                    </div>
+                                                    <div className="text-right shrink-0">
+                                                      <span className={cn("inline-block text-[10px] font-black px-2 py-0.5 rounded-lg border", totalLateAllMins > 0 ? "bg-white text-red-600 border-red-200" : "bg-white text-emerald-600 border-emerald-200")}>
+                                                        {totalLateAllMins} menit
+                                                      </span>
+                                                      <p className={cn("text-[9px] font-bold mt-0.5", totalLateAllMins > 0 ? "text-red-500" : "text-emerald-600")}>
+                                                        {lateDates.length}x terlambat
+                                                      </p>
+                                                    </div>
+                                                  </button>
+
+                                                  <div className={cn("grid gap-1.5 text-center", (malam > 0 || lateMalamDates.length > 0) ? "grid-cols-3" : "grid-cols-2")}>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setLateShiftFilter('Pagi')}
+                                                      className="bg-orange-50 hover:bg-orange-100 border border-orange-200/90 rounded-xl p-2 transition-all active:scale-95 cursor-pointer"
+                                                    >
+                                                      <p className="text-[8.5px] font-black text-orange-600 uppercase">Telat Pagi</p>
+                                                      <p className="text-[11px] sm:text-xs font-black text-orange-800 mt-0.5 leading-tight">
+                                                        {formatLateDuration(totalLatePagiMins)}
+                                                      </p>
+                                                      <p className="text-[8.5px] font-bold text-orange-700/80 mt-0.5">
+                                                        {totalLatePagiMins} mnt • {latePagiDates.length}x
+                                                      </p>
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setLateShiftFilter('Siang')}
+                                                      className="bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/90 rounded-xl p-2 transition-all active:scale-95 cursor-pointer"
+                                                    >
+                                                      <p className="text-[8.5px] font-black text-indigo-600 uppercase">Telat Siang</p>
+                                                      <p className="text-[11px] sm:text-xs font-black text-indigo-800 mt-0.5 leading-tight">
+                                                        {formatLateDuration(totalLateSiangMins)}
+                                                      </p>
+                                                      <p className="text-[8.5px] font-bold text-indigo-700/80 mt-0.5">
+                                                        {totalLateSiangMins} mnt • {lateSiangDates.length}x
+                                                      </p>
+                                                    </button>
+                                                    {(malam > 0 || lateMalamDates.length > 0) && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => setLateShiftFilter('Malam')}
+                                                        className="bg-purple-50 hover:bg-purple-100 border border-purple-200/90 rounded-xl p-2 transition-all active:scale-95 cursor-pointer"
+                                                      >
+                                                        <p className="text-[8.5px] font-black text-purple-600 uppercase">Telat Malam</p>
+                                                        <p className="text-[11px] sm:text-xs font-black text-purple-800 mt-0.5 leading-tight">
+                                                          {formatLateDuration(totalLateMalamMins)}
+                                                        </p>
+                                                        <p className="text-[8.5px] font-bold text-purple-700/80 mt-0.5">
+                                                          {totalLateMalamMins} mnt • {lateMalamDates.length}x
+                                                        </p>
+                                                      </button>
+                                                    )}
+                                                  </div>
                                                 </div>
 
                                                 {/* Filter Shift Pills (Pagi / Siang / Malam) */}
@@ -8649,9 +8798,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                               <span className="text-[11px] sm:text-xs font-bold text-slate-800">{dStr}</span>
                                                             </div>
                                                           </div>
-                                                          <span className="text-[10px] font-black text-red-600 bg-white px-2 py-1 rounded-lg border border-red-200 shadow-2xs shrink-0">
-                                                            {late.jam}
-                                                          </span>
+                                                          <div className="bg-white px-2 py-1 rounded-lg border border-red-200 shadow-2xs shrink-0 flex flex-col items-end leading-tight">
+                                                            <span className="text-[10.5px] font-black text-red-600">{late.jamMasuk}</span>
+                                                            <span className="text-[8.5px] font-bold text-red-500 mt-0.5">{formatLateBadge(late.lateMins)}</span>
+                                                          </div>
                                                         </div>
                                                         {late.alasan_telat ? (
                                                           <p className="text-[10px] text-slate-600 bg-white/80 px-2.5 py-1.5 rounded-xl border border-red-100/70">
