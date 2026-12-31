@@ -4,7 +4,7 @@ import { OwnerSettingsPanel } from '../components/OwnerSettingsPanel';
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { GlobalHeader } from '../components/GlobalHeader';
-import { formatRupiah, formatInputRupiah, cn, getLocalISOString, getLocalDateString, parseLocalISO, getShiftInfo, APP_VERSION, formatLocalISO, compressImage } from '../lib/utils'
+import { formatRupiah, formatInputRupiah, cn, getLocalISOString, getLocalDateString, parseLocalISO, getShiftInfo, ABSEN_FORGIVEN_TAG, getCleanAlasanTelat, isAbsenLateForgiven, APP_VERSION, formatLocalISO, compressImage } from '../lib/utils'
 import { supabase } from '../lib/supabase'
 import TransactionForm from '../components/TransactionForm'
 import SummaryCards from '../components/SummaryCards'
@@ -189,7 +189,8 @@ const GajiPanel: React.FC<{
   gajiBonusList?: any[]
   fetchGajiBonus?: () => void
   onConfirm?: (t: string, m: string, c: () => void) => void
-}> = ({ kasirList, absensiList, storeName, showToast, activeStoreId, transactions, gajiBonusList, fetchGajiBonus, onConfirm }) => {
+  onOpenSettingGajiKasir?: (kasirId: string) => void
+}> = ({ kasirList, absensiList, storeName, showToast, activeStoreId, transactions, gajiBonusList, fetchGajiBonus, onConfirm, onOpenSettingGajiKasir }) => {
   if (activeStoreId === 'all') {
     return (
       <div className="p-6 text-center bg-amber-50 border border-amber-100 rounded-2xl">
@@ -222,6 +223,7 @@ const GajiPanel: React.FC<{
   const [editIzin, setEditIzin] = useState(false)
   const [izinManual, setIzinManual] = useState("")
   const [catatan, setCatatan] = useState("")
+  const [selectedTermin, setSelectedTermin] = useState<number>(1)
   const slipRef = React.useRef<HTMLDivElement>(null)
   const receiptVisualRef = React.useRef<HTMLDivElement>(null)
 
@@ -230,6 +232,14 @@ const GajiPanel: React.FC<{
   // State untuk Tab Gaji Panel
   const [gajiTab, setGajiTab] = useState<'form-gaji' | 'riwayat-gaji' | 'bonus'>('form-gaji')
   const [expandedRiwayatGaji, setExpandedRiwayatGaji] = useState<string | null>(null)
+  const [editingGaji, setEditingGaji] = useState<{
+    id: any;
+    kasir_id: string;
+    nominal: string;
+    tanggal: string;
+    keterangan: string;
+  } | null>(null)
+  const [isSavingGajiEdit, setIsSavingGajiEdit] = useState(false)
   
   // Filter state for riwayat
   const [filterGajiKasir, setFilterGajiKasir] = useState<string>('semua')
@@ -397,26 +407,94 @@ const GajiPanel: React.FC<{
   }, [kasirArr, selectedKasir, bonusKasir])
 
   const selectedName = kasirList[selectedKasir]?.name || ''
+  const selectedKasirGajiConfig = kasirList[selectedKasir]?.gajiConfig
+
+  // Filter ketat riwayat gaji & bonus khusus toko aktif saja (anti tercampur antar toko)
+  const storeGajiBonusList = useMemo(() => {
+    return (gajiBonusList || []).filter((t: any) => t.store_id === activeStoreId)
+  }, [gajiBonusList, activeStoreId])
 
   // Sinkronisasi data absensi bulan ini untuk kasir terpilih
   const [yyyy, mm] = month.split("-").map(Number)
   const today = new Date()
   const isCurrentMonth = today.getFullYear() === yyyy && (today.getMonth() + 1) === mm
   const totalDaysInMonth = new Date(yyyy, mm, 0).getDate()
-  
-  let daysPassed = totalDaysInMonth
+
+  // Bangun daftar termin penggajian (1x, 2x, atau 3x sebulan sesuai setting kasir di Akun Karyawan)
+  const gajiFrekuensi: 1 | 2 | 3 = selectedKasirGajiConfig?.frekuensi === 2 ? 2 : selectedKasirGajiConfig?.frekuensi === 3 ? 3 : 1
+  const terminOptions = useMemo(() => {
+    const tglCfg = selectedKasirGajiConfig?.tanggalGajian || []
+    if (gajiFrekuensi === 1) {
+      const customEnd = Number(tglCfg[0]) || 0
+      const endDay = customEnd > 0 && customEnd <= totalDaysInMonth ? customEnd : totalDaysInMonth
+      return [{ index: 1, startDay: 1, endDay, rangeLabel: `1–${endDay}`, label: customEnd > 0 ? `Tgl 1–${endDay}` : '1 Bulan Penuh' }]
+    }
+    if (gajiFrekuensi === 2) {
+      const c1 = Math.max(2, Math.min(totalDaysInMonth - 2, Number(tglCfg[0]) || 15))
+      return [
+        { index: 1, startDay: 1, endDay: c1, rangeLabel: `1–${c1}`, label: `Termin 1 (1–${c1})` },
+        { index: 2, startDay: c1 + 1, endDay: totalDaysInMonth, rangeLabel: `${c1 + 1}–${totalDaysInMonth}`, label: `Termin 2 (${c1 + 1}–${totalDaysInMonth})` },
+      ]
+    }
+    const c1 = Math.max(2, Math.min(totalDaysInMonth - 4, Number(tglCfg[0]) || 10))
+    const c2 = Math.max(c1 + 2, Math.min(totalDaysInMonth - 2, Number(tglCfg[1]) || 20))
+    return [
+      { index: 1, startDay: 1, endDay: c1, rangeLabel: `1–${c1}`, label: `Termin 1 (1–${c1})` },
+      { index: 2, startDay: c1 + 1, endDay: c2, rangeLabel: `${c1 + 1}–${c2}`, label: `Termin 2 (${c1 + 1}–${c2})` },
+      { index: 3, startDay: c2 + 1, endDay: totalDaysInMonth, rangeLabel: `${c2 + 1}–${totalDaysInMonth}`, label: `Termin 3 (${c2 + 1}–${totalDaysInMonth})` },
+    ]
+  }, [gajiFrekuensi, selectedKasirGajiConfig, totalDaysInMonth])
+
+  // Cek termin mana saja di bulan terpilih yang sudah disimpan/dibayar
+  const paidTerminIndexes = useMemo(() => {
+    const paid = new Set<number>()
+    if (!selectedKasir) return paid
+    storeGajiBonusList
+      .filter((t: any) => t.jenis === 'Gaji' && t.kasir_id === selectedKasir)
+      .forEach((t: any) => {
+        const ket = String(t.keterangan || '')
+        terminOptions.forEach(opt => {
+          const exactTag = `Termin: ${opt.index}/${gajiFrekuensi} (${month})`
+          if (ket.includes(exactTag)) {
+            paid.add(opt.index)
+          }
+        })
+      })
+    return paid
+  }, [storeGajiBonusList, selectedKasir, terminOptions, gajiFrekuensi, month])
+
+  // Otomatis pilih termin pertama yang belum dibayar saat ganti kasir/bulan atau setelah simpan gaji
+  useEffect(() => {
+    if (gajiFrekuensi === 1) {
+      setSelectedTermin(1)
+      return
+    }
+    const firstUnpaid = terminOptions.find(opt => !paidTerminIndexes.has(opt.index))
+    setSelectedTermin(firstUnpaid ? firstUnpaid.index : gajiFrekuensi)
+  }, [selectedKasir, month, gajiFrekuensi, paidTerminIndexes.size])
+
+  const activeTermin = terminOptions.find(t => t.index === selectedTermin) || terminOptions[0]
+  const terminStartStr = `${month}-${String(activeTermin.startDay).padStart(2, '0')}`
+  const terminEndStr = `${month}-${String(activeTermin.endDay).padStart(2, '0')}`
+
+  let daysPassedInTermin = activeTermin.endDay - activeTermin.startDay + 1
   if (isCurrentMonth) {
-    daysPassed = today.getDate()
+    const curDay = today.getDate()
+    if (curDay < activeTermin.startDay) {
+      daysPassedInTermin = 0
+    } else {
+      daysPassedInTermin = Math.min(curDay, activeTermin.endDay) - activeTermin.startDay + 1
+    }
   } else if (new Date(yyyy, mm - 1) > today) {
-    daysPassed = 0
+    daysPassedInTermin = 0
   }
 
-  // Filter absensi kasir terpilih (tahan case sensitivity dan mendukung a.nama maupun a.nama_kasir)
+  // Filter absensi kasir terpilih khusus pada rentang tanggal termin aktif
   const cashierMonthAbsensi = useMemo(() => {
     const sKasirLower = (selectedKasir || '').toLowerCase().trim();
     const sNameLower = (selectedName || '').toLowerCase().trim();
     return (activeAbsensiList || []).filter(a => {
-      if (!a.tanggal || !a.tanggal.startsWith(month)) return false;
+      if (!a.tanggal || a.tanggal < terminStartStr || a.tanggal > terminEndStr) return false;
       const aUsername = (a.username || '').toLowerCase().trim();
       const aNama = (a.nama || a.nama_kasir || '').toLowerCase().trim();
       return (
@@ -426,7 +504,7 @@ const GajiPanel: React.FC<{
         (sKasirLower && aNama === sKasirLower)
       );
     });
-  }, [activeAbsensiList, selectedKasir, selectedName, month])
+  }, [activeAbsensiList, selectedKasir, selectedName, terminStartStr, terminEndStr])
 
   // 1. Hari Lembur: absensi dengan status 'Lembur'
   const autoLemburDays = useMemo(() => {
@@ -442,22 +520,23 @@ const GajiPanel: React.FC<{
 
   const autoRegulerDays = Math.max(0, autoHadirDays - autoLemburDays)
 
-  // 3. Hari Libur (Off):
+  // 3. Hari Libur (Off) khusus di rentang termin aktif
   const autoLiburDays = useMemo(() => {
     const explicitLibur = new Set(cashierMonthAbsensi.filter(a => a.status === 'Libur').map(a => a.tanggal)).size
     const attendedDates = new Set(cashierMonthAbsensi.filter(a => a.status !== 'Libur' && a.status !== 'Izin').map(a => a.tanggal))
     
     const todayStr = getLocalDateString()
+    const isTodayInTermin = isCurrentMonth && todayStr >= terminStartStr && todayStr <= terminEndStr
     const hasAttendedToday = attendedDates.has(todayStr)
-    let effectiveDaysPassed = daysPassed
-    if (isCurrentMonth && !hasAttendedToday) {
-      effectiveDaysPassed = Math.max(0, today.getDate() - 1)
+    let effectiveDaysPassed = daysPassedInTermin
+    if (isTodayInTermin && !hasAttendedToday) {
+      effectiveDaysPassed = Math.max(0, daysPassedInTermin - 1)
     }
     const unrecordedDays = Math.max(0, effectiveDaysPassed - attendedDates.size)
     return Math.max(explicitLibur, unrecordedDays)
-  }, [cashierMonthAbsensi, daysPassed, isCurrentMonth])
+  }, [cashierMonthAbsensi, daysPassedInTermin, isCurrentMonth, terminStartStr, terminEndStr])
 
-  const izinCount = izinList.filter(iz => iz.nama === selectedName && iz.tanggal.startsWith(month)).length
+  const izinCount = izinList.filter(iz => iz.nama === selectedName && iz.tanggal >= terminStartStr && iz.tanggal <= terminEndStr).length
 
   const hariKerja = editHariKerja ? (isNaN(parseInt(hariKerjaManual)) ? 0 : Math.max(0, parseInt(hariKerjaManual))) : autoHadirDays
   const hariLibur = editLibur ? (isNaN(parseInt(liburManual)) ? 0 : Math.max(0, parseInt(liburManual))) : autoLiburDays
@@ -474,18 +553,49 @@ const GajiPanel: React.FC<{
     return num.toLocaleString('id-ID');
   };
 
-  const ratePerHari = mode === "harian" ? parseNum(gajiPerHari) : Math.round(parseNum(gajiBulanan) / 30)
-  const defaultUangLembur = hariLembur * (ratePerHari || 50000)
+  // Muat setting awal gaji per kasir (bila Owner sudah mengaturnya di Akun Karyawan)
+  useEffect(() => {
+    if (!selectedKasirGajiConfig) return
+    setMode(selectedKasirGajiConfig.mode)
+    if (selectedKasirGajiConfig.mode === 'harian') {
+      setGajiPerHari(formatNum(selectedKasirGajiConfig.gajiPokok || 50000))
+    } else {
+      const terminNom =
+        gajiFrekuensi > 1 && Array.isArray(selectedKasirGajiConfig.nominalTermin)
+          ? (selectedKasirGajiConfig.nominalTermin[activeTermin.index - 1] ?? Math.round((selectedKasirGajiConfig.gajiPokok || 0) / gajiFrekuensi))
+          : (selectedKasirGajiConfig.gajiPokok || 0)
+      setGajiBulanan(formatNum(terminNom))
+    }
+  }, [selectedKasir, selectedKasirGajiConfig, gajiFrekuensi, activeTermin.index])
+
+  const fullMonthlySalary = selectedKasirGajiConfig?.mode === 'bulanan'
+    ? (selectedKasirGajiConfig.gajiPokok || parseNum(gajiBulanan))
+    : parseNum(gajiBulanan)
+  const ratePerHari = mode === "harian" ? parseNum(gajiPerHari) : Math.round(fullMonthlySalary / 30)
+  const lemburRatePerHari = (selectedKasirGajiConfig?.lemburPerHari && selectedKasirGajiConfig.lemburPerHari > 0)
+    ? selectedKasirGajiConfig.lemburPerHari
+    : (ratePerHari || 50000)
+  const izinRatePerHari = selectedKasirGajiConfig?.potongIzin === false
+    ? 0
+    : ((selectedKasirGajiConfig?.potonganIzinPerHari && selectedKasirGajiConfig.potonganIzinPerHari > 0)
+      ? selectedKasirGajiConfig.potonganIzinPerHari
+      : ratePerHari)
+  const tunjanganTetapVal = selectedKasirGajiConfig?.tunjanganTetap || 0
+
+  const defaultUangLembur = hariLembur * lemburRatePerHari
   const uangLemburVal = editUangLembur ? parseNum(uangLemburManual) : defaultUangLembur
 
   const gajiPokok = mode === "harian" ? hariKerja * ratePerHari : parseNum(gajiBulanan)
-  const potonganIzinVal = currentIzin * ratePerHari
-  const totalGaji = gajiPokok + uangLemburVal + parseNum(bonus) - potonganIzinVal - parseNum(potonganLain)
+  const potonganIzinVal = currentIzin * izinRatePerHari
+  const totalGaji = gajiPokok + uangLemburVal + tunjanganTetapVal + parseNum(bonus) - potonganIzinVal - parseNum(potonganLain)
 
   const monthDate = new Date(yyyy, mm - 1)
   const monthLabel = monthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+  const periodeDisplayLabel = gajiFrekuensi > 1
+    ? `${monthLabel} • Termin ${activeTermin.index}/${gajiFrekuensi} (Tgl ${activeTermin.rangeLabel})`
+    : monthLabel
 
-  // Reset mode edit saat ganti kasir atau periode bulan
+  // Reset mode edit saat ganti kasir, periode bulan, atau termin
   useEffect(() => {
     setEditHariKerja(false)
     setEditLibur(false)
@@ -496,9 +606,9 @@ const GajiPanel: React.FC<{
     setLiburManual(String(autoLiburDays))
     setLemburHariManual(String(autoLemburDays))
     setIzinManual(String(izinCount))
-    const calcDefaultLembur = autoLemburDays * (ratePerHari || 50000)
+    const calcDefaultLembur = autoLemburDays * lemburRatePerHari
     setUangLemburManual(calcDefaultLembur > 0 ? calcDefaultLembur.toLocaleString('id-ID') : "0")
-  }, [selectedKasir, month])
+  }, [selectedKasir, month, activeTermin.index])
 
   // Sinkronkan default manual jika belum diaktifkan edit manual
   useEffect(() => {
@@ -519,10 +629,10 @@ const GajiPanel: React.FC<{
 
   useEffect(() => {
     if (!editUangLembur) {
-      const calcDefaultLembur = hariLembur * (ratePerHari || 50000)
+      const calcDefaultLembur = hariLembur * lemburRatePerHari
       setUangLemburManual(calcDefaultLembur > 0 ? calcDefaultLembur.toLocaleString('id-ID') : "0")
     }
-  }, [hariLembur, ratePerHari, editUangLembur])
+  }, [hariLembur, lemburRatePerHari, editUangLembur])
 
   const generateSlipGajiReceiptText = () => {
     const w = 32;
@@ -564,7 +674,7 @@ const GajiPanel: React.FC<{
     t += center('SLIP GAJI KARYAWAN') + '\n';
     t += '='.repeat(w) + '\n';
     t += right('Kasir', selectedName) + '\n';
-    t += right('Periode', monthLabel.toUpperCase()) + '\n';
+    t += right('Periode', (gajiFrekuensi > 1 ? `${monthLabel} (${activeTermin.rangeLabel})` : monthLabel).toUpperCase()) + '\n';
     t += right('Waktu Cetak', `${dateStr} ${timeStr}`) + '\n';
     t += '-'.repeat(w) + '\n';
     t += center('RINCIAN KEHADIRAN') + '\n';
@@ -581,6 +691,9 @@ const GajiPanel: React.FC<{
     t += right('Gaji Pokok', `Rp ${formatNum(gajiPokok)}`) + '\n';
     if (uangLemburVal > 0) {
       t += right('Uang Lembur', `+Rp ${formatNum(uangLemburVal)}`) + '\n';
+    }
+    if (tunjanganTetapVal > 0) {
+      t += right('Tunjangan', `+Rp ${formatNum(tunjanganTetapVal)}`) + '\n';
     }
     if (parseNum(bonus) > 0) {
       t += right('Bonus', `+Rp ${formatNum(parseNum(bonus))}`) + '\n';
@@ -957,8 +1070,11 @@ const GajiPanel: React.FC<{
 
       // Bangun rincian gaji yang lengkap dan persis sama dengan form pencatatan
       const parts: string[] = [];
-      parts.push(`Periode: ${monthLabel}`);
-      parts.push(`Mode: ${mode === 'harian' ? `Harian (${formatRupiah(ratePerHari)}/hari)` : 'Bulanan'}`);
+      parts.push(`Periode: ${periodeDisplayLabel}`);
+      if (gajiFrekuensi > 1) {
+        parts.push(`Termin: ${activeTermin.index}/${gajiFrekuensi} (${month})`);
+      }
+      parts.push(`Mode: ${mode === 'harian' ? `Harian (${formatRupiah(ratePerHari)}/hari)` : (gajiFrekuensi > 1 ? `Bulanan ${gajiFrekuensi}x` : 'Bulanan')}`);
       parts.push(`Hadir: ${hariKerja} hari${autoLemburDays > 0 ? ` (${autoRegulerDays} Reg + ${autoLemburDays} Lembur)` : ''}`);
       parts.push(`Libur: ${hariLibur} hari`);
       if (hariLembur > 0 || autoLemburDays > 0) {
@@ -967,6 +1083,9 @@ const GajiPanel: React.FC<{
       parts.push(`Pokok: ${formatRupiah(gajiPokok)}`);
       if (uangLemburVal > 0) {
         parts.push(`Uang Lembur: ${formatRupiah(uangLemburVal)}`);
+      }
+      if (tunjanganTetapVal > 0) {
+        parts.push(`Tunjangan: ${formatRupiah(tunjanganTetapVal)}`);
       }
       if (parseNum(bonus) > 0) {
         parts.push(`Bonus: ${formatRupiah(parseNum(bonus))}`);
@@ -992,10 +1111,79 @@ const GajiPanel: React.FC<{
       };
       const { error } = await supabase.from('gaji_bonus').insert([newRecord]);
       if (error) throw error;
-      showToast("Berhasil menyimpan riwayat gaji lengkap ke server!");
+      showToast(
+        gajiFrekuensi > 1 && activeTermin.index < gajiFrekuensi
+          ? `Gaji Termin ${activeTermin.index}/${gajiFrekuensi} tersimpan! Lanjut hitung Termin ${activeTermin.index + 1}.`
+          : "Berhasil menyimpan riwayat gaji lengkap ke server!"
+      );
       if (fetchGajiBonus) fetchGajiBonus();
     } catch (e: any) {
       showToast("Gagal simpan: " + e.message);
+    }
+  };
+
+  const handleOpenEditGaji = (tx: any) => {
+    setEditingGaji({
+      id: tx.id,
+      kasir_id: tx.kasir_id || '',
+      nominal: formatNum(tx.nominal || 0),
+      tanggal: tx.timestamp ? String(tx.timestamp).split('T')[0] : new Date().toISOString().split('T')[0],
+      keterangan: String(tx.keterangan || '')
+    });
+  };
+
+  const handleSaveEditGaji = async () => {
+    if (!editingGaji) return;
+    if (!editingGaji.kasir_id) {
+      showToast("Pilih kasir terlebih dahulu!");
+      return;
+    }
+    setIsSavingGajiEdit(true);
+    try {
+      const numNominal = parseNum(editingGaji.nominal);
+      const originalDatePart = editingGaji.tanggal || new Date().toISOString().split('T')[0];
+      const updatedTimestamp = `${originalDatePart}T12:00:00.000Z`;
+      const { error } = await supabase
+        .from('gaji_bonus')
+        .update({
+          kasir_id: editingGaji.kasir_id,
+          nominal: numNominal,
+          timestamp: updatedTimestamp,
+          keterangan: editingGaji.keterangan.trim()
+        })
+        .eq('id', editingGaji.id);
+      if (error) throw error;
+      showToast("Riwayat gaji berhasil diperbarui!");
+      setEditingGaji(null);
+      if (fetchGajiBonus) fetchGajiBonus();
+    } catch (e: any) {
+      showToast("Gagal memperbarui riwayat gaji: " + e.message);
+    } finally {
+      setIsSavingGajiEdit(false);
+    }
+  };
+
+  const handleDeleteGaji = (tx: any) => {
+    const kName = kasirList[tx.kasir_id || '']?.name || 'Kasir';
+    const nomStr = formatRupiah(tx.nominal);
+    const executeDelete = async () => {
+      try {
+        const { error } = await supabase.from('gaji_bonus').delete().eq('id', tx.id);
+        if (error) throw error;
+        showToast("Riwayat gaji berhasil dihapus!");
+        if (fetchGajiBonus) fetchGajiBonus();
+      } catch (e: any) {
+        showToast("Gagal menghapus riwayat gaji: " + e.message);
+      }
+    };
+    if (onConfirm) {
+      onConfirm(
+        "Hapus Riwayat Gajih",
+        `Yakin ingin menghapus riwayat gaji ${kName} sebesar ${nomStr}? Tindakan ini tidak dapat dibatalkan.`,
+        executeDelete
+      );
+    } else if (window.confirm(`Yakin ingin menghapus riwayat gaji ${kName} sebesar ${nomStr}?`)) {
+      executeDelete();
     }
   };
 
@@ -1391,13 +1579,13 @@ const GajiPanel: React.FC<{
   };
 
   return (
-    <div className="space-y-4 pb-10">
+    <div className="space-y-3 pb-10">
       {/* TABS (KOLOM BERWARNA BIRU) */}
-      <div className="bg-gradient-to-br from-blue-600 to-sky-500 p-3 rounded-2xl mb-4 shadow-lg border border-blue-400/30">
-        <h3 className="text-[10px] font-black text-white/90 uppercase tracking-widest text-center mb-3 drop-shadow-sm">
+      <div className="bg-gradient-to-br from-blue-600 to-sky-500 p-2.5 sm:p-3 rounded-2xl mb-3 shadow-lg border border-blue-400/30">
+        <h3 className="text-[10px] font-black text-white/90 uppercase tracking-widest text-center mb-2.5 drop-shadow-sm">
           Menu Pengelolaan Gaji & Bonus
         </h3>
-        <div className="flex gap-2">
+        <div className="flex gap-1.5 sm:gap-2">
           <button 
             onClick={() => setGajiTab('form-gaji')}
             className={cn("flex-1 py-3 rounded-xl text-[9px] font-black uppercase whitespace-nowrap transition-all shadow-sm flex flex-col items-center justify-center gap-1", gajiTab === 'form-gaji' ? "bg-white text-blue-600 ring-2 ring-white/50 scale-105" : "bg-white/20 text-white hover:bg-white/30")}
@@ -1423,20 +1611,36 @@ const GajiPanel: React.FC<{
       </div>
 
       {gajiTab === 'form-gaji' && (
-        <div className="space-y-4 animate-in fade-in slide-in-from-left-4 duration-300">
-      <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-        <div className="grid grid-cols-2 gap-3 mb-3">
+        <div className="space-y-2.5 animate-in fade-in slide-in-from-left-4 duration-300">
+      <div className="p-0">
+        {onOpenSettingGajiKasir && (
+          <button
+            type="button"
+            onClick={() => onOpenSettingGajiKasir(selectedKasir)}
+            className="w-full mb-2.5 py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-black uppercase tracking-wider flex items-center justify-between gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-2xs"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <i className="fa-solid fa-sliders text-emerald-600 shrink-0"></i>
+              <span className="truncate">Setting Gajih Kasir {selectedName ? `(${selectedName})` : ''}</span>
+            </span>
+            <span className="flex items-center gap-1 text-[9px] text-emerald-700 shrink-0">
+              <span>Atur di Akun Kasir</span>
+              <i className="fa-solid fa-chevron-right text-[8px]"></i>
+            </span>
+          </button>
+        )}
+        <div className="grid grid-cols-2 gap-1.5 mb-2">
           <div>
             <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest block mb-1">PILIH KASIR</label>
             <div className="relative">
               <select
                 value={selectedKasir}
                 onChange={e => setSelectedKasir(e.target.value)}
-                className="w-full text-xs p-2.5 pr-8 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400 appearance-none cursor-pointer"
+                className="w-full text-xs py-2 pl-2 pr-7 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400 appearance-none cursor-pointer"
               >
                 {kasirArr.map(([id, k]) => <option key={id} value={id}>{k.name.toUpperCase()}</option>)}
               </select>
-              <i className="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 pointer-events-none"></i>
+              <i className="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 pointer-events-none"></i>
             </div>
           </div>
           <div>
@@ -1445,13 +1649,54 @@ const GajiPanel: React.FC<{
               type="month"
               value={month}
               onChange={e => setMonth(e.target.value)}
-              className="w-full text-xs p-2.5 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
+              className="w-full text-xs py-2 px-2 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
             />
           </div>
         </div>
 
+        {/* PEMILIH TERMIN OTOMATIS (KHUSUS KASIR YANG DIATUR 2x / 3x SEBULAN) */}
+        {gajiFrekuensi > 1 && (
+          <div className="mb-2 bg-emerald-50/80 border border-emerald-200 rounded-xl p-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[9px] font-black text-emerald-900 uppercase tracking-wider flex items-center gap-1.5">
+                <i className="fa-solid fa-calendar-check text-emerald-600"></i>
+                Jadwal Gaji {gajiFrekuensi}x Sebulan
+              </span>
+              <span className="text-[8.5px] font-black text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                {paidTerminIndexes.size >= gajiFrekuensi
+                  ? '✓ Semua Termin Lunas'
+                  : `Aktif: Termin ${activeTermin.index} (Tgl ${activeTermin.rangeLabel})`}
+              </span>
+            </div>
+            <div className={cn("grid gap-1.5", gajiFrekuensi === 2 ? "grid-cols-2" : "grid-cols-3")}>
+              {terminOptions.map(opt => {
+                const isPaidTermin = paidTerminIndexes.has(opt.index)
+                const isActiveTermin = activeTermin.index === opt.index
+                return (
+                  <button
+                    key={opt.index}
+                    type="button"
+                    onClick={() => setSelectedTermin(opt.index)}
+                    className={cn(
+                      "py-1.5 px-2 rounded-lg text-[9.5px] font-black border transition-all cursor-pointer flex items-center justify-center gap-1",
+                      isActiveTermin
+                        ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                        : isPaidTermin
+                          ? "bg-white text-emerald-700 border-emerald-300"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-emerald-50"
+                    )}
+                  >
+                    {isPaidTermin && <i className="fa-solid fa-circle-check text-[9px]"></i>}
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {/* LIVE SYNC STATUS & REFRESH BAR */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 px-3 py-2 bg-white rounded-xl border border-gray-200/80 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-2 py-2 bg-white rounded-xl border border-gray-200/80 shadow-2xs">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -1478,66 +1723,66 @@ const GajiPanel: React.FC<{
           </button>
         </div>
 
-        <div className="mb-3">
-          <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest block mb-2">MODE PENGHITUNGAN</label>
-          <div className="flex gap-2">
+        <div className="mb-2">
+          <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest block mb-1.5">MODE PENGHITUNGAN</label>
+          <div className="flex gap-1.5">
             <button
               onClick={() => setMode("harian")}
-              className={cn("flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all", mode === "harian" ? "bg-green-600 text-white shadow-sm" : "bg-white text-gray-500 border border-gray-200")}
+              className={cn("flex-1 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all", mode === "harian" ? "bg-green-600 text-white shadow-sm" : "bg-white text-gray-500 border border-gray-200")}
             >
               {mode === "harian" && <i className="fa-solid fa-check mr-1"></i>} Gajih / Hari
             </button>
             <button
               onClick={() => setMode("bulanan")}
-              className={cn("flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all", mode === "bulanan" ? "bg-green-600 text-white shadow-sm" : "bg-white text-gray-500 border border-gray-200")}
+              className={cn("flex-1 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all", mode === "bulanan" ? "bg-green-600 text-white shadow-sm" : "bg-white text-gray-500 border border-gray-200")}
             >
-              {mode === "bulanan" && <i className="fa-solid fa-check mr-1"></i>} Gajih Full 1 Bulan
+              {mode === "bulanan" && <i className="fa-solid fa-check mr-1"></i>} {gajiFrekuensi > 1 ? `Gajih Termin (${gajiFrekuensi}x/Bln)` : 'Gajih Full 1 Bulan'}
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 mb-3">
+        <div className="grid grid-cols-2 gap-1.5 mb-2">
           <div>
             <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest block mb-1">
-              {mode === "harian" ? "GAJI / HARI" : "GAJI FULL BULAN"}
+              {mode === "harian" ? "GAJI / HARI" : gajiFrekuensi > 1 ? `GAJI POKOK TERMIN ${activeTermin.index}` : "GAJI FULL BULAN"}
             </label>
             <div className="relative">
-              <span className="absolute left-2.5 top-2.5 text-xs font-bold text-gray-400">Rp</span>
+              <span className="absolute left-2 top-2 text-xs font-bold text-gray-400">Rp</span>
               <input
                 type="text"
                 inputMode="numeric"
                 value={mode === "harian" ? gajiPerHari : gajiBulanan}
                 onChange={e => mode === "harian" ? setGajiPerHari(formatNum(e.target.value)) : setGajiBulanan(formatNum(e.target.value))}
-                className="w-full text-xs py-2.5 pl-8 pr-3 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
+                className="w-full text-xs py-2 pl-7 pr-2 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
               />
             </div>
           </div>
           <div>
             <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest block mb-1">BONUS</label>
             <div className="relative">
-              <span className="absolute left-2.5 top-2.5 text-xs font-bold text-gray-400">Rp</span>
+              <span className="absolute left-2 top-2 text-xs font-bold text-gray-400">Rp</span>
               <input
                 type="text"
                 inputMode="numeric"
                 value={bonus}
                 onChange={e => setBonus(formatNum(e.target.value))}
-                className="w-full text-xs py-2.5 pl-8 pr-3 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
+                className="w-full text-xs py-2 pl-7 pr-2 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
               />
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 mb-3">
+        <div className="grid grid-cols-2 gap-1.5 mb-2">
           <div>
             <label className="text-[9px] font-black text-gray-500 uppercase tracking-widest block mb-1">POTONGAN LAIN</label>
             <div className="relative">
-              <span className="absolute left-2.5 top-2.5 text-xs font-bold text-red-400">Rp</span>
+              <span className="absolute left-2 top-2 text-xs font-bold text-red-400">Rp</span>
               <input
                 type="text"
                 inputMode="numeric"
                 value={potonganLain}
                 onChange={e => setPotonganLain(formatNum(e.target.value))}
-                className="w-full text-xs py-2.5 pl-8 pr-3 rounded-lg border border-red-200 outline-none font-bold bg-red-50 text-red-700 focus:border-red-400"
+                className="w-full text-xs py-2 pl-7 pr-2 rounded-lg border border-red-200 outline-none font-bold bg-red-50 text-red-700 focus:border-red-400"
               />
             </div>
           </div>
@@ -1548,17 +1793,17 @@ const GajiPanel: React.FC<{
               value={ketPotongan}
               onChange={e => setKetPotongan(e.target.value)}
               placeholder="Kasbon, dll"
-              className="w-full text-xs p-2.5 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
+              className="w-full text-xs py-2 px-2 rounded-lg border border-gray-200 outline-none font-bold bg-white focus:border-green-400"
             />
           </div>
         </div>
 
         {/* ROW KEHADIRAN (HADIR & LIBUR) */}
-        <div className="grid grid-cols-2 gap-3 mb-3">
+        <div className="grid grid-cols-2 gap-1.5 mb-2">
           <div>
             <div className="flex justify-between items-center mb-1">
               <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">HARI KERJA (HADIR)</span>
-              <label className="flex items-center gap-1.5 cursor-pointer select-none py-0.5 px-1 rounded hover:bg-blue-50 transition-colors">
+              <label className="flex items-center gap-1 cursor-pointer select-none py-0.5 px-1 rounded hover:bg-blue-50 transition-colors">
                 <input
                   type="checkbox"
                   checked={editHariKerja}
@@ -1581,15 +1826,15 @@ const GajiPanel: React.FC<{
                   min="0"
                   value={hariKerjaManual}
                   onChange={e => setHariKerjaManual(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-lg border border-blue-300 outline-none font-bold bg-blue-50 text-blue-700 focus:border-blue-500 pr-14"
+                  className="w-full text-xs py-2 px-2 rounded-lg border border-blue-300 outline-none font-bold bg-blue-50 text-blue-700 focus:border-blue-500 pr-12"
                   placeholder="0"
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-bold text-blue-500 bg-blue-100/80 px-1.5 py-0.5 rounded">hari</span>
+                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-blue-500 bg-blue-100/80 px-1.5 py-0.5 rounded">hari</span>
               </div>
             ) : (
-              <div className="w-full text-xs p-2.5 rounded-lg border border-gray-200 bg-gray-100 font-bold text-gray-700 flex justify-between items-center">
-                <span>{hariKerja} hari</span>
-                <span className="text-[9px] text-teal-700 font-bold bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
+              <div className="w-full text-xs py-2 px-2 rounded-lg border border-gray-200 bg-gray-100 font-bold text-gray-700 flex justify-between items-center gap-1">
+                <span className="whitespace-nowrap">{hariKerja} hari</span>
+                <span className="text-[8.5px] text-teal-700 font-bold bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200 truncate">
                   {autoLemburDays > 0 ? `${autoRegulerDays} Reg + ${autoLemburDays} Lembur` : 'Auto Absen'}
                 </span>
               </div>
@@ -1598,7 +1843,7 @@ const GajiPanel: React.FC<{
           <div>
             <div className="flex justify-between items-center mb-1">
               <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">HARI LIBUR (OFF)</span>
-              <label className="flex items-center gap-1.5 cursor-pointer select-none py-0.5 px-1 rounded hover:bg-rose-50 transition-colors">
+              <label className="flex items-center gap-1 cursor-pointer select-none py-0.5 px-1 rounded hover:bg-rose-50 transition-colors">
                 <input
                   type="checkbox"
                   checked={editLibur}
@@ -1621,22 +1866,22 @@ const GajiPanel: React.FC<{
                   min="0"
                   value={liburManual}
                   onChange={e => setLiburManual(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-lg border border-rose-300 outline-none font-bold bg-rose-50 text-rose-700 focus:border-rose-500 pr-14"
+                  className="w-full text-xs py-2 px-2 rounded-lg border border-rose-300 outline-none font-bold bg-rose-50 text-rose-700 focus:border-rose-500 pr-12"
                   placeholder="0"
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-bold text-rose-500 bg-rose-100/80 px-1.5 py-0.5 rounded">hari</span>
+                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-rose-500 bg-rose-100/80 px-1.5 py-0.5 rounded">hari</span>
               </div>
             ) : (
-              <div className="w-full text-xs p-2.5 rounded-lg border border-gray-200 bg-gray-100 font-bold text-gray-700 flex justify-between items-center">
-                <span>{hariLibur} hari</span>
-                <span className="text-[9px] text-rose-600 font-bold bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100">Auto Absen</span>
+              <div className="w-full text-xs py-2 px-2 rounded-lg border border-gray-200 bg-gray-100 font-bold text-gray-700 flex justify-between items-center gap-1">
+                <span className="whitespace-nowrap">{hariLibur} hari</span>
+                <span className="text-[8.5px] text-rose-600 font-bold bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100 truncate">Auto Absen</span>
               </div>
             )}
           </div>
         </div>
 
         {/* KOLOM KHUSUS LEMBUR DENGAN TEKS 'Lembur (X hri) = total Rp ...' */}
-        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-3 mb-3 shadow-xs">
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-2 mb-2 shadow-xs">
           <div className="flex justify-between items-center mb-2">
             <div className="flex items-center gap-1.5">
               <i className="fa-solid fa-bolt text-amber-500 text-xs"></i>
@@ -1649,7 +1894,7 @@ const GajiPanel: React.FC<{
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <div>
               <label className="text-[8px] font-black text-amber-800 uppercase tracking-wider block mb-1">
                 JML HARI LEMBUR
@@ -1676,7 +1921,7 @@ const GajiPanel: React.FC<{
                 TOTAL UPAH LEMBUR (RP)
               </label>
               <div className="relative">
-                <span className="absolute left-2.5 top-2 text-[11px] font-bold text-amber-600">Rp</span>
+                <span className="absolute left-2 top-2 text-[11px] font-bold text-amber-600">Rp</span>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1685,7 +1930,7 @@ const GajiPanel: React.FC<{
                     setEditUangLembur(true)
                     setUangLemburManual(formatNum(e.target.value))
                   }}
-                  className="w-full text-xs py-2 pl-8 pr-2.5 rounded-lg border border-amber-300 outline-none font-bold bg-white text-amber-900 focus:border-amber-500"
+                  className="w-full text-xs py-2 pl-7 pr-2 rounded-lg border border-amber-300 outline-none font-bold bg-white text-amber-900 focus:border-amber-500"
                 />
               </div>
             </div>
@@ -1693,10 +1938,10 @@ const GajiPanel: React.FC<{
         </div>
 
         {/* ROW IZIN / ALPHA JIKA ADA */}
-        <div className="mb-3">
+        <div className="mb-2">
           <div className="flex justify-between items-center mb-1">
             <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">IZIN / ALPHA</span>
-            <label className="flex items-center gap-1.5 cursor-pointer select-none py-0.5 px-1 rounded hover:bg-orange-50 transition-colors">
+            <label className="flex items-center gap-1 cursor-pointer select-none py-0.5 px-1 rounded hover:bg-orange-50 transition-colors">
               <input
                 type="checkbox"
                 checked={editIzin}
@@ -1719,13 +1964,13 @@ const GajiPanel: React.FC<{
                 min="0"
                 value={izinManual}
                 onChange={e => setIzinManual(e.target.value)}
-                className="w-full text-xs p-2.5 rounded-lg border border-orange-300 outline-none font-bold bg-orange-50 text-orange-700 focus:border-orange-500 pr-14"
+                className="w-full text-xs py-2 px-2 rounded-lg border border-orange-300 outline-none font-bold bg-orange-50 text-orange-700 focus:border-orange-500 pr-12"
                 placeholder="0"
               />
-              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-bold text-orange-500 bg-orange-100/80 px-1.5 py-0.5 rounded">hari</span>
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-orange-500 bg-orange-100/80 px-1.5 py-0.5 rounded">hari</span>
             </div>
           ) : (
-            <div className="w-full text-xs p-2.5 rounded-lg border border-gray-200 bg-gray-100 font-bold text-gray-700 flex justify-between items-center">
+            <div className="w-full text-xs py-2 px-2 rounded-lg border border-gray-200 bg-gray-100 font-bold text-gray-700 flex justify-between items-center">
               <span>{currentIzin} hari</span>
               <span className="text-[9px] text-amber-600 font-bold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100">Auto Absen</span>
             </div>
@@ -1739,20 +1984,20 @@ const GajiPanel: React.FC<{
             onChange={e => setCatatan(e.target.value)}
             rows={2}
             placeholder="Pesan untuk karyawan..."
-            className="w-full text-xs p-2.5 rounded-lg border border-gray-200 outline-none font-bold bg-white resize-none focus:border-green-400"
+            className="w-full text-xs py-2 px-2 rounded-lg border border-gray-200 outline-none font-bold bg-white resize-none focus:border-green-400"
           ></textarea>
         </div>
       </div>
 
-      <div ref={slipRef} className="bg-gradient-to-br from-green-700 to-emerald-500 p-6 text-white shadow-lg relative overflow-hidden">
+      <div ref={slipRef} className="bg-gradient-to-br from-green-700 to-emerald-500 p-3.5 sm:p-5 rounded-2xl text-white shadow-lg relative overflow-hidden">
         <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 w-24 h-24 bg-black/10 rounded-full blur-xl -ml-5 -mb-5 pointer-events-none"></div>
 
         <div className="relative z-10">
           <h2 className="text-center font-black text-lg tracking-widest uppercase mb-0.5 drop-shadow-sm">SLIP GAJI</h2>
-          <p className="text-center text-green-100 text-[10px] font-bold uppercase tracking-widest mb-4">PERIODE {monthLabel}</p>
+          <p className="text-center text-green-100 text-[10px] font-bold uppercase tracking-widest mb-3.5">PERIODE {periodeDisplayLabel}</p>
 
-          <div className="space-y-2.5 bg-black/10 p-4 rounded-2xl backdrop-blur-sm border border-white/10">
+          <div className="space-y-2.5 bg-black/10 p-3 sm:p-4 rounded-2xl backdrop-blur-sm border border-white/10">
             <div className="flex justify-between items-center text-sm border-b border-white/10 pb-2">
               <span className="text-[10px] font-bold text-green-100 uppercase tracking-widest">NAMA</span>
               <span className="font-black uppercase tracking-widest">{selectedName}</span>
@@ -1779,6 +2024,12 @@ const GajiPanel: React.FC<{
               <div className="flex justify-between text-[11px]">
                 <span className="text-green-100 font-bold uppercase">Uang Lembur</span>
                 <span className="font-black text-amber-200">+{formatRupiah(uangLemburVal)}</span>
+              </div>
+            )}
+            {tunjanganTetapVal > 0 && (
+              <div className="flex justify-between text-[11px]">
+                <span className="text-green-100 font-bold uppercase">Tunjangan Tetap</span>
+                <span className="font-black text-green-200">+{formatRupiah(tunjanganTetapVal)}</span>
               </div>
             )}
             <div className="flex justify-between text-[11px]">
@@ -1817,7 +2068,7 @@ const GajiPanel: React.FC<{
         </div>
       </div>
 
-      <div className="flex gap-2 mt-4 flex-wrap">
+      <div className="flex gap-1.5 sm:gap-2 mt-3 flex-wrap">
         <button
           onClick={handleSimpanGaji}
           className="flex-[1_1_45%] bg-blue-600 text-white py-3.5 rounded-2xl font-black text-[9px] uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-1.5"
@@ -1859,33 +2110,51 @@ const GajiPanel: React.FC<{
               {kasirArr.map(([id, k]) => <option key={id} value={id}>{k.name.toUpperCase()}</option>)}
             </select>
           </div>
-          {(gajiBonusList || [])?.filter((t: any) => t.jenis === 'Gaji' && (filterGajiKasir === 'semua' || t.kasir_id === filterGajiKasir)).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).map((tx: any) => {
+          {storeGajiBonusList.filter((t: any) => t.jenis === 'Gaji' && (filterGajiKasir === 'semua' || t.kasir_id === filterGajiKasir)).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).map((tx: any) => {
             const isExpanded = expandedRiwayatGaji === tx.id;
             const kasirName = kasirList[tx.kasir_id || '']?.name || 'Kasir Terhapus';
             const dateStr = new Date(tx.timestamp).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
             return (
-              <div key={tx.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden shadow-sm">
+              <div key={tx.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                  <div 
-                   className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50 transition-colors"
+                   className="p-3 sm:p-4 flex items-center justify-between gap-2 cursor-pointer hover:bg-gray-50 transition-colors"
                    onClick={() => setExpandedRiwayatGaji(isExpanded ? null : tx.id)}
                  >
-                   <div>
-                     <p className="text-xs font-black text-gray-800 uppercase tracking-widest">{kasirName}</p>
+                   <div className="min-w-0 flex-1">
+                     <p className="text-xs font-black text-gray-800 uppercase tracking-widest truncate">{kasirName}</p>
                      <p className="text-[10px] text-gray-500 font-bold mt-0.5"><i className="fa-regular fa-calendar text-green-500 mr-1"></i> {dateStr}</p>
                    </div>
-                   <div className="text-right">
-                     <p className="text-[11px] font-black text-green-600 tabular-nums">{formatRupiah(tx.nominal)}</p>
-                     <i className={`fa-solid fa-chevron-${isExpanded ? 'up' : 'down'} text-[10px] text-gray-400 mt-1`}></i>
+                   <div className="flex items-center gap-2 shrink-0">
+                     <div className="text-right">
+                       <p className="text-[11px] font-black text-green-600 tabular-nums">{formatRupiah(tx.nominal)}</p>
+                       <i className={`fa-solid fa-chevron-${isExpanded ? 'up' : 'down'} text-[10px] text-gray-400 mt-1`}></i>
+                     </div>
+                     <button
+                       type="button"
+                       onClick={(e) => { e.stopPropagation(); handleOpenEditGaji(tx); }}
+                       className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 border border-blue-200 hover:bg-blue-100 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                       title="Edit Riwayat Gajih"
+                     >
+                       <i className="fa-solid fa-pen-to-square text-[10px]"></i>
+                     </button>
+                     <button
+                       type="button"
+                       onClick={(e) => { e.stopPropagation(); handleDeleteGaji(tx); }}
+                       className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                       title="Hapus Riwayat Gajih"
+                     >
+                       <i className="fa-solid fa-trash-can text-[10px]"></i>
+                     </button>
                    </div>
                  </div>
                  {isExpanded && (
-                   <div className="p-4 bg-gray-50 border-t border-gray-100 text-[10px] font-bold text-gray-600 leading-relaxed space-y-2">
+                   <div className="p-2.5 sm:p-4 bg-gray-50 border-t border-gray-100 text-[10px] font-bold text-gray-600 leading-relaxed space-y-2">
                      <p className="text-green-700 font-black text-[9px] uppercase tracking-widest mb-1 border-b border-green-200/50 pb-1">Rincian Slip Gaji:</p>
                      {(() => {
                        const { items, catatan } = parseGajiDetails(tx.keterangan);
                        return (
                          <>
-                           <div className="space-y-1.5 bg-white p-3 rounded-xl border border-gray-200/70 shadow-2xs">
+                           <div className="space-y-1.5 bg-white p-2.5 sm:p-3 rounded-xl border border-gray-200/70 shadow-2xs">
                              {items.map((item, idx) => (
                                <div key={idx} className="flex justify-between items-center py-0.5 border-b border-gray-100 last:border-b-0">
                                  <span className="text-gray-500 uppercase text-[9px] font-bold tracking-wider">{item.label}</span>
@@ -1908,7 +2177,7 @@ const GajiPanel: React.FC<{
                              <span className="text-sm font-black text-emerald-700 tabular-nums">{formatRupiah(tx.nominal)}</span>
                            </div>
 
-                           <div className="flex gap-2 mt-3 pt-2 border-t border-gray-200/80">
+                           <div className="flex gap-1.5 sm:gap-2 mt-3 pt-2 border-t border-gray-200/80 flex-wrap">
                               <button onClick={() => shareHistoryData(tx, 'jpg')} className="flex-1 py-2.5 bg-[#0066FF] text-white rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-blue-700 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs">
                                 <i className="fa-solid fa-download"></i> UNDUH JPG
                               </button>
@@ -1917,6 +2186,12 @@ const GajiPanel: React.FC<{
                               </button>
                               <button onClick={() => printHistoryReceipt(tx)} className="flex-1 py-2.5 bg-slate-800 text-white rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-slate-900 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs">
                                 <i className="fa-solid fa-print"></i> PRINT
+                              </button>
+                              <button onClick={() => handleOpenEditGaji(tx)} className="py-2.5 px-3 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-blue-100 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs">
+                                <i className="fa-solid fa-pen-to-square"></i> EDIT
+                              </button>
+                              <button onClick={() => handleDeleteGaji(tx)} className="py-2.5 px-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-rose-100 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs">
+                                <i className="fa-solid fa-trash-can"></i> HAPUS
                               </button>
                            </div>
                          </>
@@ -1927,7 +2202,7 @@ const GajiPanel: React.FC<{
               </div>
             )
           })}
-          {(!(gajiBonusList || []) || (gajiBonusList || []).filter((t: any) => t.jenis === 'Gaji').length === 0) && (
+          {storeGajiBonusList.filter((t: any) => t.jenis === 'Gaji' && (filterGajiKasir === 'semua' || t.kasir_id === filterGajiKasir)).length === 0 && (
              <div className="text-center py-10 bg-white/50 rounded-3xl border border-white border-dashed">
                <i className="fa-solid fa-box-open text-3xl text-gray-200 mb-2"></i>
                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Belum ada riwayat gajih</p>
@@ -1937,8 +2212,8 @@ const GajiPanel: React.FC<{
       )}
 
       {gajiTab === 'bonus' && (
-        <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-          <div className="bg-blue-50 p-4 rounded-2xl border border-blue-100">
+        <div className="space-y-3 animate-in fade-in slide-in-from-right-4 duration-300">
+          <div className="p-0">
             <h4 className="text-[10px] font-black text-blue-800 uppercase tracking-widest mb-3 flex items-center gap-2">
               <i className="fa-solid fa-gift"></i> Form Bonus Kasir
             </h4>
@@ -2021,7 +2296,7 @@ const GajiPanel: React.FC<{
               })()}
               
               {/* KOLOM 2: Bonus Bulan Sekian (Periode Hak) */}
-              <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3.5 space-y-2.5 shadow-2xs">
+              <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-2.5 sm:p-3.5 space-y-2.5 shadow-2xs">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <label className="text-[9px] font-black text-amber-900 uppercase tracking-widest flex items-center gap-1.5">
                     <i className="fa-solid fa-gift text-amber-600 text-xs"></i>
@@ -2167,7 +2442,7 @@ const GajiPanel: React.FC<{
                 {kasirArr.map(([id, k]) => <option key={id} value={id}>{k.name.toUpperCase()}</option>)}
               </select>
             </div>
-            {(gajiBonusList || [])?.filter((t: any) => t.jenis === 'Bonus' && (filterBonusKasir === 'semua' || t.kasir_id === filterBonusKasir)).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).map((tx: any) => {
+            {storeGajiBonusList.filter((t: any) => t.jenis === 'Bonus' && (filterBonusKasir === 'semua' || t.kasir_id === filterBonusKasir)).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).map((tx: any) => {
               const kasirName = kasirList[tx.kasir_id || '']?.name || 'Kasir Terhapus';
               const tglInputStr = new Date(tx.timestamp).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
               const isPaid = tx.keterangan.includes('Sudah Dibayar');
@@ -2194,7 +2469,7 @@ const GajiPanel: React.FC<{
                 : (isPaid ? tglInputStr : '—');
               
               return (
-                <div key={tx.id} className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm flex items-start justify-between gap-3">
+                <div key={tx.id} className="bg-white rounded-2xl border border-gray-100 p-2.5 sm:p-4 shadow-sm flex items-start justify-between gap-2 sm:gap-3">
                    <div className="flex-1 min-w-0">
                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
                        <p className="text-xs font-black text-gray-800 uppercase tracking-widest">{kasirName}</p>
@@ -2243,7 +2518,7 @@ const GajiPanel: React.FC<{
                 </div>
               )
             })}
-            {(!(gajiBonusList || []) || (gajiBonusList || []).filter((t: any) => t.jenis === 'Bonus').length === 0) && (
+            {storeGajiBonusList.filter((t: any) => t.jenis === 'Bonus' && (filterBonusKasir === 'semua' || t.kasir_id === filterBonusKasir)).length === 0 && (
                <div className="text-center py-10 bg-white/50 rounded-3xl border border-white border-dashed">
                  <i className="fa-solid fa-gift text-3xl text-gray-200 mb-2"></i>
                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Belum ada riwayat bonus</p>
@@ -2656,6 +2931,113 @@ const GajiPanel: React.FC<{
                   <span>Cetak Struk Sekarang</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT RIWAYAT GAJIH */}
+      {editingGaji && (
+        <div
+          className="fixed inset-0 z-[260] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200"
+          onClick={() => setEditingGaji(null)}
+        >
+          <div
+            className="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-100 animate-in zoom-in-95 duration-200 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-50/60 to-white">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-sm shadow-xs">
+                  <i className="fa-solid fa-pen-to-square"></i>
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm leading-tight">Edit Riwayat Gajih</h3>
+                  <p className="text-[10px] text-slate-500 font-bold mt-0.5">Koreksi data gaji tersimpan</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingGaji(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-left">
+              <div>
+                <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider block mb-1">Kasir</label>
+                <div className="relative">
+                  <select
+                    value={editingGaji.kasir_id}
+                    onChange={e => setEditingGaji(prev => prev ? { ...prev, kasir_id: e.target.value } : null)}
+                    className="w-full text-xs p-2.5 pr-8 rounded-xl border border-slate-200 font-bold bg-white outline-none focus:border-emerald-500 appearance-none cursor-pointer"
+                  >
+                    {kasirArr.map(([id, k]) => <option key={id} value={id}>{k.name.toUpperCase()}</option>)}
+                  </select>
+                  <i className="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 pointer-events-none"></i>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider block mb-1">Tanggal</label>
+                  <input
+                    type="date"
+                    value={editingGaji.tanggal}
+                    onChange={e => setEditingGaji(prev => prev ? { ...prev, tanggal: e.target.value } : null)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-slate-200 font-bold bg-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider block mb-1">Total Diterima</label>
+                  <div className="relative">
+                    <span className="absolute left-2.5 top-2.5 text-xs font-bold text-gray-400">Rp</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={editingGaji.nominal}
+                      onChange={e => setEditingGaji(prev => prev ? { ...prev, nominal: formatNum(e.target.value) } : null)}
+                      className="w-full text-xs py-2.5 pl-8 pr-2 rounded-xl border border-slate-200 font-black bg-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider block mb-1">Rincian / Keterangan</label>
+                <textarea
+                  rows={3}
+                  value={editingGaji.keterangan}
+                  onChange={e => setEditingGaji(prev => prev ? { ...prev, keterangan: e.target.value } : null)}
+                  className="w-full text-[11px] p-2.5 rounded-xl border border-slate-200 font-medium bg-slate-50 focus:bg-white outline-none focus:border-emerald-500 resize-y"
+                />
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isSavingGajiEdit}
+                onClick={() => setEditingGaji(null)}
+                className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isSavingGajiEdit}
+                onClick={handleSaveEditGaji}
+                className="px-4 py-2 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-sm active:scale-95 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isSavingGajiEdit ? (
+                  <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                ) : (
+                  <i className="fa-solid fa-check text-xs"></i>
+                )}
+                <span>Simpan Perubahan</span>
+              </button>
             </div>
           </div>
         </div>
@@ -3116,12 +3498,12 @@ const CatatanPanel: React.FC<{
 
     return (
       <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <table className="w-full text-left border-collapse min-w-[320px]">
+        <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black text-slate-500 uppercase tracking-wider">
-              <th className="py-2.5 px-3 w-10 text-center">No</th>
-              <th className="py-2.5 px-3">Catatan & Rincian</th>
-              <th className="py-2.5 px-3 w-28 text-center">Aksi</th>
+              <th className="py-2 px-1.5 w-7 text-center">No</th>
+              <th className="py-2 px-2">Catatan & Rincian</th>
+              <th className="py-2 px-1.5 w-[88px] sm:w-24 text-center">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs">
@@ -3141,7 +3523,7 @@ const CatatanPanel: React.FC<{
                   )}
                 >
                   {/* Kolom 1: No Urut */}
-                  <td className="py-3 px-2 text-center align-top">
+                  <td className="py-2.5 px-1 text-center align-top">
                     <div className="flex flex-col items-center justify-center gap-1">
                       <span className="font-black text-xs text-slate-400">
                         {idx + 1}
@@ -3153,7 +3535,7 @@ const CatatanPanel: React.FC<{
                   </td>
 
                   {/* Kolom 2: Catatan, Rincian, Kategori & Foto */}
-                  <td className="py-3 px-3 align-top space-y-1.5">
+                  <td className="py-2.5 px-2 align-top space-y-1.5 min-w-0">
                     {/* Header Baris: Kategori & Tanggal (Tanda Lunas dihapus sesuai permintaan) */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className={cn("text-[8.5px] font-bold px-1.5 py-0.5 rounded-md border flex items-center gap-1", cat.color)}>
@@ -3228,7 +3610,7 @@ const CatatanPanel: React.FC<{
                   </td>
 
                   {/* Kolom 3: Dua Tombol Aksi (Tampil/Sembunyikan & Edit) */}
-                  <td className="py-3 px-2 align-top text-center">
+                  <td className="py-2.5 px-1.5 align-top text-center">
                     <div className="flex flex-col gap-1.5 w-full">
                       {/* Tombol 1: Tampil / Sembunyikan */}
                       <button
@@ -3268,7 +3650,7 @@ const CatatanPanel: React.FC<{
   };
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-3 pb-16">
       {/* Hidden File Input untuk Unggah Foto */}
       <input
         ref={fileInputBaruRef}
@@ -3286,7 +3668,7 @@ const CatatanPanel: React.FC<{
       />
 
       {/* Header Aksi Atas: Buat Catatan Baru, Status Cloud Sync, & Refresh (Rapi, Tidak Terpotong) */}
-      <div className="flex flex-col gap-3 bg-white p-3.5 rounded-2xl border border-slate-100 shadow-sm">
+      <div className="flex flex-col gap-2.5 bg-white p-2.5 rounded-2xl border border-slate-100 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-sm shrink-0">
@@ -3343,7 +3725,7 @@ const CatatanPanel: React.FC<{
       {/* 2. Favorit                                               */}
       {/* 3. Ceklis Done                                           */}
       {/* ======================================================== */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200">
+      <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200">
         {/* 1. Folder: Semua Aktif */}
         <button
           type="button"
@@ -4547,14 +4929,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     const lates: any[] = [];
     Object.values(byDate).forEach(e => {
       const explicitShift = (e.shift === 'PAGI' || e.shift === 'SIANG' || e.shift === 'MALAM') ? e.shift : undefined;
-      const info = getShiftInfo(e.jam_masuk, financialSettings, explicitShift);
+      const info = getShiftInfo(e.jam_masuk, financialSettings, explicitShift, e);
       if (info.isLate) {
         lates.push({
           tanggal: e.tanggal,
           jam: e.jam_masuk,
           lateMins: info.lateMins,
           shiftName: info.shiftName,
-          alasan_telat: e.alasan_telat
+          alasan_telat: getCleanAlasanTelat(e.alasan_telat)
         });
       }
     });
@@ -4586,7 +4968,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
     Object.values(firstLogins).forEach(e => {
       const explicitShift = (e.shift === 'PAGI' || e.shift === 'SIANG' || e.shift === 'MALAM') ? e.shift : undefined;
-      const info = getShiftInfo(e.jam_masuk, financialSettings, explicitShift);
+      const info = getShiftInfo(e.jam_masuk, financialSettings, explicitShift, e);
       if (info.isLate) {
         lateEntries.push({
           date: e.tanggal,
@@ -4594,7 +4976,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           lateMins: info.lateMins,
           shift: info.shiftName,
           time: e.jam_masuk,
-          alasan_telat: e.alasan_telat
+          alasan_telat: getCleanAlasanTelat(e.alasan_telat)
         });
       }
     });
@@ -4657,6 +5039,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   })
 
   const [localAbsensiOverrides, setLocalAbsensiOverrides] = useState<Record<string | number, string>>({})
+  const [localAlasanOverrides, setLocalAlasanOverrides] = useState<Record<string | number, string | null>>({})
+  const [forgivingAbsenId, setForgivingAbsenId] = useState<string | number | null>(null)
   const [updatingLemburIds, setUpdatingLemburIds] = useState<Record<string | number, boolean>>({})
   const [absensiRefreshKey, setAbsensiRefreshKey] = useState(0)
   const [isSelfieGalleryOpen, setIsSelfieGalleryOpen] = useState(false)
@@ -4672,27 +5056,34 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
     shift: 'PAGI' | 'SIANG' | 'MALAM'
     jamMasuk: string
     alasanTelat: string
+    forgiveLate: boolean
   } | null>(null)
   const [isSavingAbsen, setIsSavingAbsen] = useState(false)
 
-  // Sinkronisasi absensiList dengan perubahan status lokal secara instan (Zero Lag)
+  // Sinkronisasi absensiList dengan perubahan status & maafkan telat secara instan (Zero Lag)
   const effectiveAbsensiList = useMemo(() => {
     const list = props.absensiList || [];
-    if (Object.keys(localAbsensiOverrides).length === 0) return list;
+    if (Object.keys(localAbsensiOverrides).length === 0 && Object.keys(localAlasanOverrides).length === 0) return list;
     return list.map(a => {
-      if (a.id && localAbsensiOverrides[a.id] !== undefined) {
-        return { ...a, status: localAbsensiOverrides[a.id] };
-      }
-      return a;
+      if (!a.id) return a;
+      const hasStatus = localAbsensiOverrides[a.id] !== undefined;
+      const hasAlasan = localAlasanOverrides[a.id] !== undefined;
+      if (!hasStatus && !hasAlasan) return a;
+      return {
+        ...a,
+        ...(hasStatus ? { status: localAbsensiOverrides[a.id] } : {}),
+        ...(hasAlasan ? { alasan_telat: localAlasanOverrides[a.id] } : {})
+      };
     });
-  }, [props.absensiList, localAbsensiOverrides, absensiRefreshKey]);
+  }, [props.absensiList, localAbsensiOverrides, localAlasanOverrides, absensiRefreshKey]);
 
   const handleOpenEditAbsen = (cashierId: string, acc: KasirAccount, dateStr: string, entry?: any) => {
     let initialShift: 'PAGI' | 'SIANG' | 'MALAM' = 'PAGI';
     if (entry && entry.jam_masuk) {
-      const info = getShiftInfo(entry.jam_masuk, financialSettings);
+      const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift, entry);
       initialShift = (info.shiftName as any) || 'PAGI';
     }
+    const forgiven = isAbsenLateForgiven(entry);
     setEditingAbsen({
       entry: entry || null,
       cashierId,
@@ -4702,17 +5093,49 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
       status: (entry?.status as any) || 'Hadir',
       shift: initialShift,
       jamMasuk: entry?.jam_masuk || (entry ? '' : '07:30:00'),
-      alasanTelat: entry?.alasan_telat || ''
+      alasanTelat: forgiven ? '' : getCleanAlasanTelat(entry?.alasan_telat),
+      forgiveLate: forgiven
     })
   }
+
+  const handleForgiveLate = async (entryId: any, entryObj?: any) => {
+    const targetId = entryId ?? entryObj?.id;
+    if (!targetId) {
+      if (props.showToast) props.showToast('Data absensi belum memiliki ID server. Gunakan tombol Edit Absensi.');
+      return;
+    }
+    setForgivingAbsenId(targetId);
+    try {
+      const { error } = await supabase
+        .from('absensi')
+        .update({ alasan_telat: ABSEN_FORGIVEN_TAG })
+        .eq('id', targetId);
+      if (error) throw error;
+
+      if (Array.isArray(props.absensiList)) {
+        const target = props.absensiList.find(a => String(a.id) === String(targetId));
+        if (target) target.alasan_telat = ABSEN_FORGIVEN_TAG;
+      }
+      if (entryObj) entryObj.alasan_telat = ABSEN_FORGIVEN_TAG;
+      setLocalAlasanOverrides(prev => ({ ...prev, [targetId]: ABSEN_FORGIVEN_TAG }));
+      setAbsensiRefreshKey(k => k + 1);
+      if (props.showToast) props.showToast('Keterlambatan dimaafkan! Status menjadi tepat waktu tanpa keterangan telat.');
+    } catch (err: any) {
+      console.error('Gagal memaafkan telat:', err);
+      if (props.showToast) props.showToast('Gagal memaafkan keterlambatan: ' + (err?.message || 'Error'));
+    } finally {
+      setForgivingAbsenId(null);
+    }
+  };
 
   const handleSaveEditAbsen = async () => {
     if (!editingAbsen) return
     setIsSavingAbsen(true)
     
-    const { entry, dateStr, selectedCashierId, status, shift, jamMasuk, alasanTelat } = editingAbsen
+    const { entry, dateStr, selectedCashierId, status, shift, jamMasuk, alasanTelat, forgiveLate } = editingAbsen
     const newAccount = props.kasirList[selectedCashierId]
     const newCashierName = newAccount?.name || selectedCashierId
+    const finalAlasanTelat = forgiveLate ? ABSEN_FORGIVEN_TAG : (getCleanAlasanTelat(alasanTelat) || null)
 
     try {
       if (entry && entry.id) {
@@ -4723,7 +5146,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           status,
           shift,
           jam_masuk: jamMasuk || (status === 'Libur' ? '-' : entry.jam_masuk || '07:30:00'),
-          alasan_telat: alasanTelat.trim() || null
+          alasan_telat: finalAlasanTelat
         }
 
         let { error } = await supabase
@@ -4753,6 +5176,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           ...prev,
           [entry.id]: status
         }))
+        setLocalAlasanOverrides(prev => ({
+          ...prev,
+          [entry.id]: finalAlasanTelat
+        }))
       } else {
         // Insert new record (misal: tandai Libur atau absensi manual oleh Owner)
         const activeSid = props.activeStoreId === 'all' ? (props.pantauStoreId === 'all' ? null : props.pantauStoreId) : props.activeStoreId
@@ -4765,7 +5192,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           status,
           shift,
           jam_masuk: jamMasuk || (status === 'Libur' ? '-' : '07:30:00'),
-          alasan_telat: alasanTelat.trim() || null
+          alasan_telat: finalAlasanTelat
         }
 
         let { data, error } = await supabase
@@ -7565,8 +7992,26 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
             </div>
 
             {/* Sub-View Content */}
-            <div className={cn("flex-1 overflow-y-auto custom-scrollbar bg-slate-50", props.isPc ? "p-8 flex flex-col items-center" : "p-5 pb-24")}>
-              <div className={cn("w-full", props.isPc && "max-w-4xl")}>
+            {(() => {
+              const isWideEdgeView =
+                activeOwnerSubView === 'absen' ||
+                activeOwnerSubView === 'gaji' ||
+                activeOwnerSubView === 'izin' ||
+                activeOwnerSubView === 'catatan';
+              return (
+                <div
+                  className={cn(
+                    "flex-1 overflow-y-auto custom-scrollbar bg-slate-50",
+                    isWideEdgeView
+                      ? props.isPc
+                        ? "p-2.5 lg:p-3.5"
+                        : "px-1 pt-2 pb-24"
+                      : props.isPc
+                        ? "p-8 flex flex-col items-center"
+                        : "p-5 pb-24"
+                  )}
+                >
+                  <div className={cn("w-full", props.isPc && !isWideEdgeView && "max-w-4xl")}>
             {activeOwnerSubView === 'monitor' && (
               <div className="space-y-4">
                 {(!props.pantauStoreId || props.pantauStoreId === 'all') ? (
@@ -8020,10 +8465,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                     }
                     
                     return (
-                      <div className="space-y-6">
+                      <div className="space-y-4">
                         {/* REKAPITULASI BULAN INI */}
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between px-1">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between px-0.5">
                             <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
                               Rekap {selectedMonthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
                             </p>
@@ -8032,7 +8477,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                             </span>
                           </div>
                           
-                          <div className="flex flex-col gap-3">
+                          <div className="flex flex-col gap-2.5">
                             {cashiers.map(([id, acc]) => {
                               // Data absensi bulan ini untuk kasir ini (pencocokan kebal case-sensitivity & nama_kasir/nama)
                               const sIdLower = (id || '').toLowerCase().trim()
@@ -8067,7 +8512,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               let pagi = 0
                               let siang = 0
                               let malam = 0
-                              type LateEntry = { tanggal: string; jamMasuk: string; jam: string; shift: 'Pagi' | 'Siang' | 'Malam'; lateMins: number; alasan_telat?: string }
+                              type LateEntry = { entryId?: any; entry?: any; tanggal: string; jamMasuk: string; jam: string; shift: 'Pagi' | 'Siang' | 'Malam'; lateMins: number; alasan_telat?: string }
                               const lateDates: LateEntry[] = []
 
                               const formatLateBadge = (mins: number) => {
@@ -8089,7 +8534,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               })
 
                               dailyFirstEntries.forEach(entry => {
-                                const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift);
+                                const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift, entry);
                                 const shiftType: 'Pagi' | 'Siang' | 'Malam' = info.isPagi
                                   ? 'Pagi'
                                   : info.isMalam
@@ -8106,12 +8551,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
                                 if (info.isLate && (info.isPagi || info.isSiang || info.isMalam)) {
                                   lateDates.push({
+                                    entryId: entry.id,
+                                    entry,
                                     tanggal: entry.tanggal,
                                     jamMasuk: entry.jam_masuk,
                                     jam: `${entry.jam_masuk} ${formatLateBadge(info.lateMins)}`,
                                     shift: shiftType,
                                     lateMins: info.lateMins,
-                                    alasan_telat: entry.alasan_telat
+                                    alasan_telat: getCleanAlasanTelat(entry.alasan_telat)
                                   })
                                 }
                               })
@@ -8158,9 +8605,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               const totalLembur = monthData.filter(e => e.status === 'Lembur').length
                               
                               return (
-                                <div key={`rekap-${id}`} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 relative overflow-hidden group">
+                                <div key={`rekap-${id}`} className="bg-white rounded-2xl p-2.5 shadow-sm border border-gray-100 relative overflow-hidden group">
                                   <div className="absolute top-0 left-0 w-1 h-full bg-teal-500"></div>
-                                  <div className="flex items-center justify-between mb-3 pl-1 gap-2 flex-wrap sm:flex-nowrap">
+                                  <div className="flex items-center justify-between mb-2.5 pl-1.5 gap-1.5 flex-wrap sm:flex-nowrap">
                                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                                       <h4 className="text-[11px] sm:text-[12px] font-black text-gray-800 uppercase tracking-widest truncate" title={acc.name}>
                                         {acc.name}
@@ -8201,13 +8648,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                     </button>
                                   </div>
 
-                                  <div className="grid grid-cols-4 gap-2 text-center">
-                                    <div className="bg-teal-50/50 rounded-xl p-2 border border-teal-50">
+                                  <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center">
+                                    <div className="bg-teal-50/50 rounded-xl p-1.5 sm:p-2 border border-teal-50">
                                       <p className="text-[8px] font-bold text-teal-600 uppercase mb-1">Hadir</p>
                                       <p className="text-[12px] font-black text-teal-700">{totalHadir}</p>
                                     </div>
                                     <div
-                                      className={cn("bg-orange-50/50 rounded-xl p-2 border transition-all", latePagiDates.length > 0 ? "border-orange-300 cursor-pointer active:scale-95 shadow-sm" : "border-orange-50")}
+                                      className={cn("bg-orange-50/50 rounded-xl p-1.5 sm:p-2 border transition-all", latePagiDates.length > 0 ? "border-orange-300 cursor-pointer active:scale-95 shadow-sm" : "border-orange-50")}
                                       onClick={() => {
                                         if (latePagiDates.length > 0) {
                                           setDetailedSummaryKasirId(id);
@@ -8223,7 +8670,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                       <p className="text-[12px] font-black text-orange-700">{pagi}</p>
                                     </div>
                                     <div
-                                      className={cn("bg-indigo-50/50 rounded-xl p-2 border transition-all", lateSiangDates.length > 0 ? "border-indigo-300 cursor-pointer active:scale-95 shadow-sm" : "border-indigo-50")}
+                                      className={cn("bg-indigo-50/50 rounded-xl p-1.5 sm:p-2 border transition-all", lateSiangDates.length > 0 ? "border-indigo-300 cursor-pointer active:scale-95 shadow-sm" : "border-indigo-50")}
                                       onClick={() => {
                                         if (lateSiangDates.length > 0) {
                                           setDetailedSummaryKasirId(id);
@@ -8239,7 +8686,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                       <p className="text-[12px] font-black text-indigo-700">{siang}</p>
                                     </div>
                                     <div 
-                                      className={cn("bg-rose-50/50 rounded-xl p-2 border transition-all", liburDates.length > 0 ? "border-rose-300 cursor-pointer active:scale-95 shadow-sm" : "border-rose-50")}
+                                      className={cn("bg-rose-50/50 rounded-xl p-1.5 sm:p-2 border transition-all", liburDates.length > 0 ? "border-rose-300 cursor-pointer active:scale-95 shadow-sm" : "border-rose-50")}
                                       onClick={() => liburDates.length > 0 ? setAbsenLiburHistoryId(absenLiburHistoryId === id ? null : id) : undefined}
                                     >
                                       <div className="flex items-center justify-center gap-1 mb-1">
@@ -8798,9 +9245,27 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                               <span className="text-[11px] sm:text-xs font-bold text-slate-800">{dStr}</span>
                                                             </div>
                                                           </div>
-                                                          <div className="bg-white px-2 py-1 rounded-lg border border-red-200 shadow-2xs shrink-0 flex flex-col items-end leading-tight">
-                                                            <span className="text-[10.5px] font-black text-red-600">{late.jamMasuk}</span>
-                                                            <span className="text-[8.5px] font-bold text-red-500 mt-0.5">{formatLateBadge(late.lateMins)}</span>
+                                                          <div className="flex items-center gap-1.5 shrink-0">
+                                                            <div className="bg-white px-2 py-1 rounded-lg border border-red-200 shadow-2xs flex flex-col items-end leading-tight">
+                                                              <span className="text-[10.5px] font-black text-red-600">{late.jamMasuk}</span>
+                                                              <span className="text-[8.5px] font-bold text-red-500 mt-0.5">{formatLateBadge(late.lateMins)}</span>
+                                                            </div>
+                                                            {props.kasirRole === 'owner' && (
+                                                              <button
+                                                                type="button"
+                                                                disabled={forgivingAbsenId === late.entryId}
+                                                                onClick={() => handleForgiveLate(late.entryId, late.entry)}
+                                                                className="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[9.5px] font-black uppercase tracking-wider shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                                                                title="Maafkan keterlambatan (jadikan tepat waktu & hapus alasan telat)"
+                                                              >
+                                                                {forgivingAbsenId === late.entryId ? (
+                                                                  <i className="fa-solid fa-circle-notch fa-spin text-[9px]"></i>
+                                                                ) : (
+                                                                  <i className="fa-solid fa-check text-[9px]"></i>
+                                                                )}
+                                                                <span>Maafkan</span>
+                                                              </button>
+                                                            )}
                                                           </div>
                                                         </div>
                                                         {late.alasan_telat ? (
@@ -8898,15 +9363,16 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                       const [y, m, d] = (entry.tanggal || '').split('-');
                                                       const dObj = y && m && d ? new Date(Number(y), Number(m)-1, Number(d)) : null;
                                                       const dStr = dObj ? dObj.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }) : entry.tanggal;
-                                                      const shiftInf = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift);
+                                                      const shiftInf = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift, entry);
+                                                      const cleanAlasanLog = getCleanAlasanTelat(entry.alasan_telat);
                                                       return (
                                                         <div key={eidx} className="bg-white rounded-xl p-3 border border-slate-100 flex items-center justify-between shadow-2xs hover:bg-slate-50/80 transition-colors">
                                                           <div className="flex flex-col">
                                                             <span className="text-xs font-black text-slate-800">{dStr}</span>
                                                             <div className="flex items-center gap-2 mt-0.5">
                                                               <span className="text-[10px] text-slate-500 font-bold">Masuk: {entry.jam_masuk || '-'}</span>
-                                                              {entry.alasan_telat && (
-                                                                <span className="text-[9px] text-red-500 font-bold truncate max-w-[150px]">("{entry.alasan_telat}")</span>
+                                                              {cleanAlasanLog && (
+                                                                <span className="text-[9px] text-red-500 font-bold truncate max-w-[150px]">("{cleanAlasanLog}")</span>
                                                               )}
                                                             </div>
                                                           </div>
@@ -8968,14 +9434,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
                         {/* KEHADIRAN HARI INI */}
                         {isCurrentMonth && (
-                        <div className="space-y-3">
-                          <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-1">
+                        <div className="space-y-2.5">
+                          <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5">
                             Kehadiran Hari Ini ({today.toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })})
                           </p>
                           
-                          <div className="bg-white rounded-[1.5rem] shadow-sm border border-gray-100 overflow-hidden">
+                          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                             {/* Header Summary */}
-                            <div className="bg-teal-50/70 px-4 py-2.5 border-b border-slate-200 flex justify-between items-center">
+                            <div className="bg-teal-50/70 px-3 py-2 border-b border-slate-200 flex justify-between items-center">
                               <h4 className="text-[11px] font-black text-teal-900 uppercase tracking-widest">
                                 Status Shift
                               </h4>
@@ -8986,12 +9452,12 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                             </div>
                             
                             {/* Sub-Header Kolom Buku Tulis (Garis Horizontal Bersih) */}
-                            <div className="flex items-center justify-between bg-slate-50 border-b border-slate-200/80 text-[8px] font-black text-slate-400 uppercase tracking-wider select-none px-3.5 py-1.5">
-                              <div className="flex-1 pr-3 flex items-center">
-                                <span className="w-[48%] text-left">Kasir</span>
+                            <div className="flex items-center justify-between bg-slate-50 border-b border-slate-200/80 text-[8px] font-black text-slate-400 uppercase tracking-wider select-none px-2.5 py-1.5">
+                              <div className="flex-1 pr-2 flex items-center">
+                                <span className="w-[46%] sm:w-[48%] text-left">Kasir</span>
                                 <span className="flex-1 text-center">Shift & Status</span>
                               </div>
-                              <div className="shrink-0 text-right min-w-[70px]">Jam Masuk</div>
+                              <div className="shrink-0 text-right min-w-[60px] sm:min-w-[68px]">Jam Masuk</div>
                             </div>
 
                             <div>
@@ -9003,7 +9469,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                 let shiftColor = 'text-slate-400 bg-slate-50 border border-slate-200'
                                 
                                 if (entry) {
-                                  const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift);
+                                  const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift, entry);
                                   shiftLabel = info.shiftName;
                                   if (info.shiftName === 'PAGI') shiftColor = 'text-amber-700 bg-amber-50 border border-amber-200';
                                   else if (info.shiftName === 'MALAM') shiftColor = 'text-indigo-700 bg-indigo-50 border border-indigo-200';
@@ -9018,13 +9484,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                 return (
                                   <div 
                                     key={`today-${id}`} 
-                                    className="flex items-center justify-between py-2.5 px-3.5 border-b border-slate-100 last:border-b-0 bg-white hover:bg-slate-50/70 transition-colors"
+                                    className="flex items-center justify-between py-2.5 px-2.5 border-b border-slate-100 last:border-b-0 bg-white hover:bg-slate-50/70 transition-colors"
                                   >
                                     {/* Area Kiri & Tengah: Kasir, Shift, dan Keterangan Telat (Lebar Penuh Tanpa Garis Berdiri) */}
-                                    <div className="flex-1 min-w-0 pr-3 flex flex-col justify-center">
+                                    <div className="flex-1 min-w-0 pr-2 flex flex-col justify-center">
                                       {/* Baris 1: Nama Kasir (Kiri) & Shift / Status (Tengah) */}
                                       <div className="flex items-center">
-                                        <div className="w-[48%] min-w-0 pr-2 flex items-center gap-1.5 flex-wrap">
+                                        <div className="w-[46%] sm:w-[48%] min-w-0 pr-1.5 flex items-center gap-1.5 flex-wrap">
                                           <p className="text-[10px] sm:text-[11px] font-black text-slate-900 uppercase tracking-tight truncate leading-tight" title={acc.name}>
                                             {acc.name}
                                           </p>
@@ -9063,21 +9529,21 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                       </div>
 
                                       {/* Baris 2: Keterangan Telat (1 Baris Saja, Melebar dari Bawah Kasir sampai Bawah Shift) */}
-                                      {entry?.alasan_telat && (
+                                      {getCleanAlasanTelat(entry?.alasan_telat) && (
                                         <div className="mt-1 flex items-center gap-1.5 min-w-0">
                                           <i className="fa-regular fa-comment-dots text-[8px] text-red-500 shrink-0"></i>
                                           <p 
                                             className="text-[8px] sm:text-[8.5px] text-red-600 font-bold truncate whitespace-nowrap leading-tight bg-red-50/90 px-2 py-0.5 rounded border border-red-200/70 flex-1 min-w-0" 
-                                            title={entry.alasan_telat}
+                                            title={getCleanAlasanTelat(entry?.alasan_telat)}
                                           >
-                                            "{entry.alasan_telat}"
+                                            "{getCleanAlasanTelat(entry?.alasan_telat)}"
                                           </p>
                                         </div>
                                       )}
                                     </div>
 
                                     {/* Area Kanan: Jam Masuk & Tombol Edit */}
-                                    <div className="shrink-0 text-right pl-2 flex flex-col items-end justify-center relative min-w-[70px]">
+                                    <div className="shrink-0 text-right pl-1.5 flex flex-col items-end justify-center relative min-w-[60px] sm:min-w-[68px]">
                                       {props.kasirRole === 'owner' && (
                                         <button 
                                           type="button"
@@ -9134,13 +9600,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                       : [];
 
                     return (
-                      <div className="space-y-4">
-                        <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-1">
+                      <div className="space-y-3">
+                        <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest px-0.5">
                           Riwayat Bulan {new Date(yyyy, mm - 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
                         </p>
                         
                         {daysInSelectedMonth.length === 0 ? (
-                          <div className="bg-white rounded-[1.5rem] p-8 text-center border border-gray-100 shadow-sm">
+                          <div className="bg-white rounded-2xl p-8 text-center border border-gray-100 shadow-sm">
                             <div className="w-12 h-12 rounded-full bg-gray-50 flex items-center justify-center mx-auto mb-3 text-gray-300">
                               <i className="fa-regular fa-calendar-xmark text-xl"></i>
                             </div>
@@ -9153,9 +9619,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                             const dayAttendance = effectiveAbsensiList.filter(a => a.tanggal === dateStr)
 
                             return (
-                              <div key={dateStr} className="bg-white rounded-[1.5rem] shadow-sm border border-gray-100 overflow-hidden">
+                              <div key={dateStr} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                                 {/* Date Header */}
-                                <div className="bg-blue-50/70 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                                <div className="bg-blue-50/70 px-3 py-2 border-b border-slate-200 flex items-center justify-between">
                                   <h4 className="text-[11px] font-black text-blue-900">
                                     {date.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}
                                   </h4>
@@ -9167,12 +9633,12 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                 </div>
                                 
                                 {/* Sub-Header Kolom Buku Tulis (Garis Horizontal Bersih) */}
-                                <div className="flex items-center justify-between bg-slate-50 border-b border-slate-200/80 text-[8px] font-black text-slate-400 uppercase tracking-wider select-none px-3.5 py-1.5">
-                                  <div className="flex-1 pr-3 flex items-center">
-                                    <span className="w-[48%] text-left">Kasir</span>
+                                <div className="flex items-center justify-between bg-slate-50 border-b border-slate-200/80 text-[8px] font-black text-slate-400 uppercase tracking-wider select-none px-2.5 py-1.5">
+                                  <div className="flex-1 pr-2 flex items-center">
+                                    <span className="w-[46%] sm:w-[48%] text-left">Kasir</span>
                                     <span className="flex-1 text-center">Shift & Status</span>
                                   </div>
-                                  <div className="shrink-0 text-right min-w-[70px]">Jam Masuk</div>
+                                  <div className="shrink-0 text-right min-w-[60px] sm:min-w-[68px]">Jam Masuk</div>
                                 </div>
 
                                 <div>
@@ -9183,7 +9649,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                     let shiftColor = 'text-slate-400'
                                     
                                     if (entry) {
-                                      const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift);
+                                      const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift, entry);
                                       shiftLabel = info.shiftName;
                                       if (info.isPagi) shiftColor = 'text-orange-600 font-black';
                                       else shiftColor = 'text-purple-600 font-black';
@@ -9197,13 +9663,13 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                     return (
                                       <div 
                                         key={id} 
-                                        className="flex items-center justify-between py-2.5 px-3.5 border-b border-slate-100 last:border-b-0 bg-white hover:bg-slate-50/70 transition-colors"
+                                        className="flex items-center justify-between py-2.5 px-2.5 border-b border-slate-100 last:border-b-0 bg-white hover:bg-slate-50/70 transition-colors"
                                       >
                                         {/* Area Kiri & Tengah: Kasir, Shift, dan Keterangan Telat (Lebar Penuh Tanpa Garis Berdiri) */}
-                                        <div className="flex-1 min-w-0 pr-3 flex flex-col justify-center">
+                                        <div className="flex-1 min-w-0 pr-2 flex flex-col justify-center">
                                           {/* Baris 1: Nama Kasir (Kiri) & Shift / Status (Tengah) */}
                                           <div className="flex items-center">
-                                            <div className="w-[48%] min-w-0 pr-2 flex items-center gap-1.5 flex-wrap">
+                                            <div className="w-[46%] sm:w-[48%] min-w-0 pr-1.5 flex items-center gap-1.5 flex-wrap">
                                               <p className="text-[10px] sm:text-[11px] font-black text-slate-900 uppercase tracking-tight truncate leading-tight" title={acc.name}>
                                                 {acc.name}
                                               </p>
@@ -9242,21 +9708,21 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                           </div>
 
                                           {/* Baris 2: Keterangan Telat (1 Baris Saja, Melebar dari Bawah Kasir sampai Bawah Shift) */}
-                                          {entry?.alasan_telat && (
+                                          {getCleanAlasanTelat(entry?.alasan_telat) && (
                                             <div className="mt-1 flex items-center gap-1.5 min-w-0">
                                               <i className="fa-regular fa-comment-dots text-[8px] text-red-500 shrink-0"></i>
                                               <p 
                                                 className="text-[8px] sm:text-[8.5px] text-red-600 font-bold truncate whitespace-nowrap leading-tight bg-red-50 px-1.5 py-0.5 rounded border border-red-200/70 flex-1 min-w-0" 
-                                                title={entry.alasan_telat}
+                                                title={getCleanAlasanTelat(entry?.alasan_telat)}
                                               >
-                                                "{entry.alasan_telat}"
+                                                "{getCleanAlasanTelat(entry?.alasan_telat)}"
                                               </p>
                                             </div>
                                           )}
                                         </div>
 
                                         {/* Area Kanan: Jam Masuk & Tombol Edit */}
-                                        <div className="shrink-0 text-right pl-2 flex flex-col items-end justify-center relative min-w-[70px]">
+                                        <div className="shrink-0 text-right pl-1.5 flex flex-col items-end justify-center relative min-w-[60px] sm:min-w-[68px]">
                                           {props.kasirRole === 'owner' && (
                                             <button 
                                               type="button"
@@ -9419,17 +9885,54 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                             </div>
                           )}
 
-                          {/* 4. Edit Keterangan Terlambat */}
+                          {/* 4. Maafkan Keterlambatan & Edit Keterangan Terlambat */}
+                          {editingAbsen.status !== 'Libur' && editingAbsen.status !== 'Izin' && (
+                            <div className={cn(
+                              "p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all",
+                              editingAbsen.forgiveLate
+                                ? "bg-emerald-50 border-emerald-300"
+                                : "bg-slate-50 border-slate-200"
+                            )}>
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-black text-slate-800 uppercase tracking-wide">
+                                  Maafkan Keterlambatan
+                                </p>
+                                <p className="text-[8.5px] font-bold text-slate-500 leading-snug mt-0.5">
+                                  {editingAbsen.forgiveLate
+                                    ? 'Aktif: Dianggap tepat waktu & alasan telat dihapus bersih.'
+                                    : 'Aktifkan bila ada alasan kuat agar tidak diberi keterangan telat.'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditingAbsen(prev => prev ? {
+                                  ...prev,
+                                  forgiveLate: !prev.forgiveLate,
+                                  alasanTelat: !prev.forgiveLate ? '' : prev.alasanTelat
+                                } : null)}
+                                className={cn(
+                                  "px-3 py-1.5 rounded-lg text-[9.5px] font-black uppercase tracking-wider shrink-0 transition-all cursor-pointer",
+                                  editingAbsen.forgiveLate
+                                    ? "bg-emerald-600 text-white shadow-xs"
+                                    : "bg-white text-slate-700 border border-slate-300 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300"
+                                )}
+                              >
+                                {editingAbsen.forgiveLate ? '✓ Dimaafkan' : 'Maafkan'}
+                              </button>
+                            </div>
+                          )}
+
                           <div>
                             <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider block mb-1">
                               Keterangan Terlambat Absen <span className="text-slate-400 font-medium lowercase">(opsional)</span>
                             </label>
                             <textarea
                               value={editingAbsen.alasanTelat}
+                              disabled={editingAbsen.forgiveLate}
                               onChange={(e) => setEditingAbsen(prev => prev ? { ...prev, alasanTelat: e.target.value } : null)}
-                              placeholder="Tulis atau edit keterangan keterlambatan..."
+                              placeholder={editingAbsen.forgiveLate ? "Dimaafkan — alasan telat dikosongkan." : "Tulis atau edit keterangan keterlambatan..."}
                               rows={2}
-                              className="w-full text-xs p-2 rounded-xl border border-slate-200 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white resize-none font-medium text-slate-800"
+                              className="w-full text-xs p-2 rounded-xl border border-slate-200 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white disabled:bg-slate-100 disabled:text-slate-400 resize-none font-medium text-slate-800"
                             />
                           </div>
                         </div>
@@ -9499,6 +10002,15 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   gajiBonusList={props.gajiBonusList}
                   fetchGajiBonus={props.fetchGajiBonus}
                   onConfirm={props.onConfirm}
+                  onOpenSettingGajiKasir={(kasirId) => {
+                    if (kasirId) {
+                      localStorage.setItem('open_akun_karyawan_id', kasirId);
+                      localStorage.setItem('scroll_to_gaji_setting', '1');
+                    }
+                    localStorage.setItem('open_akun_category', 'karyawan');
+                    localStorage.setItem('open_akun_tab', 'karyawan');
+                    props.setActiveView('view-akun-karyawan');
+                  }}
                 />
               )}
 
@@ -9527,9 +10039,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
               )}
 
               {activeOwnerSubView === 'izin' && (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {/* Form Input Izin */}
-                  <div className="bg-orange-50 p-4 rounded-2xl border border-orange-100">
+                  <div className="p-0">
                     <h4 className="text-[10px] font-black text-orange-800 uppercase tracking-widest mb-3 flex items-center gap-2">
                       <i className="fa-solid fa-pen-to-square"></i> Catat Izin Baru
                     </h4>
@@ -9612,7 +10124,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                             <div key={monthKey} className="border border-gray-100 rounded-2xl bg-white overflow-hidden shadow-sm">
                               <div 
                                 onClick={() => setExpandedMonthIzin(isExpanded ? null : monthKey)}
-                                className="p-3 bg-gray-50 flex items-center justify-between cursor-pointer hover:bg-gray-100 transition-colors"
+                                className="p-2.5 sm:p-3 bg-gray-50 flex items-center justify-between cursor-pointer hover:bg-gray-100 transition-colors"
                               >
                                 <div className="flex items-center gap-2">
                                   <i className={`fa-solid ${isExpanded ? 'fa-folder-open text-orange-500' : 'fa-folder text-orange-400'} text-lg`}></i>
@@ -9625,9 +10137,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                               </div>
                               
                               {isExpanded && (
-                                <div className="p-2 space-y-2 bg-white/50 border-t border-gray-100">
+                                <div className="p-1.5 sm:p-2 space-y-2 bg-white/50 border-t border-gray-100">
                                   {items.map((item: any) => (
-                                    <div key={item.originalIndex} className="p-3 border border-gray-100 rounded-xl bg-white flex justify-between items-start gap-2 shadow-sm">
+                                    <div key={item.originalIndex} className="p-2.5 sm:p-3 border border-gray-100 rounded-xl bg-white flex justify-between items-start gap-2 shadow-sm">
                                       <div className="flex-1 min-w-0">
                                         <p className="text-xs font-black text-gray-800">{item.nama}</p>
                                         <p className="text-[9px] text-orange-600 font-bold mt-0.5">
@@ -10888,8 +11400,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   onViewAuditDetail={handleViewAuditDetail}
                 />
               )}
-            </div>
-            </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         );
       })()}

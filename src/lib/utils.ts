@@ -294,17 +294,34 @@ export const checkShiftLateness = (
   return { isLate, lateMins, shiftName: normShift || 'PAGI' };
 };
 
+export const ABSEN_FORGIVEN_TAG = '[DIMAAFKAN]';
+
+export const isAbsenLateForgiven = (entryOrAlasan?: string | { alasan_telat?: string | null } | null): boolean => {
+  if (!entryOrAlasan) return false;
+  const raw = typeof entryOrAlasan === 'string' ? entryOrAlasan : entryOrAlasan.alasan_telat;
+  return Boolean(raw && String(raw).toUpperCase().includes(ABSEN_FORGIVEN_TAG));
+};
+
+export const getCleanAlasanTelat = (alasan?: string | null): string => {
+  if (!alasan) return '';
+  return String(alasan).replace(/\[DIMAAFKAN\]/gi, '').trim();
+};
+
 export const getShiftInfo = (
   jam_masuk: string,
   finSettings?: Record<string, string>,
-  explicitShift?: 'PAGI' | 'SIANG' | 'MALAM' | string
+  explicitShift?: 'PAGI' | 'SIANG' | 'MALAM' | string,
+  entryOrForgiven?: boolean | { alasan_telat?: string | null } | null
 ) => {
+  const forgiven = typeof entryOrForgiven === 'boolean'
+    ? entryOrForgiven
+    : isAbsenLateForgiven(entryOrForgiven);
   const normShift = explicitShift ? (explicitShift.toUpperCase() as 'PAGI' | 'SIANG' | 'MALAM') : undefined;
   if (normShift && (normShift === 'PAGI' || normShift === 'SIANG' || normShift === 'MALAM')) {
     const lateness = checkShiftLateness(jam_masuk, normShift, finSettings);
     return {
-      isLate: lateness.isLate,
-      lateMins: lateness.lateMins,
+      isLate: forgiven ? false : lateness.isLate,
+      lateMins: forgiven ? 0 : lateness.lateMins,
       shiftName: normShift,
       isPagi: normShift === 'PAGI',
       isSiang: normShift === 'SIANG',
@@ -338,8 +355,8 @@ export const getShiftInfo = (
     const s = activeShifts[0];
     const lateness = checkShiftLateness(jam_masuk, s.id, finSettings);
     return {
-      isLate: lateness.isLate,
-      lateMins: lateness.lateMins,
+      isLate: forgiven ? false : lateness.isLate,
+      lateMins: forgiven ? 0 : lateness.lateMins,
       shiftName: s.id,
       isPagi: s.id === 'PAGI',
       isSiang: s.id === 'SIANG',
@@ -381,8 +398,8 @@ export const getShiftInfo = (
 
   const lateness = checkShiftLateness(jam_masuk, detectedId, finSettings);
   return {
-    isLate: lateness.isLate,
-    lateMins: lateness.lateMins,
+    isLate: forgiven ? false : lateness.isLate,
+    lateMins: forgiven ? 0 : lateness.lateMins,
     shiftName: detectedId,
     isPagi: detectedId === 'PAGI',
     isSiang: detectedId === 'SIANG',

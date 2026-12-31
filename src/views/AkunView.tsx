@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { GlobalHeader } from '../components/GlobalHeader';
 import { cn, compressImage, getShiftInfo, getActiveShifts, APP_VERSION } from '../lib/utils'
+import type { KasirAccount, KasirGajiConfig } from '../components/LoginScreen'
 import { supabase } from '../lib/supabase'
 import { AUDIO_PRESETS, playPresetSound, preloadTransactionSound } from '../lib/audioManager'
 import { 
@@ -393,6 +394,398 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
   const [editKaryawanJoin, setEditKaryawanJoin] = useState('')
   const [editKaryawanOff, setEditKaryawanOff] = useState('')
   const [editKaryawanCatatan, setEditKaryawanCatatan] = useState('')
+
+  const buildDefaultTerminAmounts = (total: number, freq: 1 | 2 | 3): number[] => {
+    const safeTotal = Math.max(0, Math.round(total || 0))
+    if (freq === 1) return [safeTotal]
+    if (freq === 2) {
+      const half = Math.floor(safeTotal / 2)
+      return [half, safeTotal - half]
+    }
+    const third = Math.floor(safeTotal / 3)
+    return [third, third, safeTotal - third * 2]
+  }
+
+  const buildDefaultTanggalGajian = (freq: 1 | 2 | 3): number[] => {
+    if (freq === 1) return [0]
+    if (freq === 2) return [15, 0]
+    return [10, 20, 0]
+  }
+
+  const normalizeKasirGajiConfig = (kData?: any): KasirGajiConfig => {
+    const cfg = kData?.gajiConfig
+    if (cfg && (cfg.mode === 'harian' || cfg.mode === 'bulanan')) {
+      const freq: 1 | 2 | 3 = cfg.frekuensi === 2 ? 2 : cfg.frekuensi === 3 ? 3 : 1
+      const pokok = Math.max(0, Number(cfg.gajiPokok) || 0)
+      const defDates = buildDefaultTanggalGajian(freq)
+      const dates = Array.isArray(cfg.tanggalGajian) && cfg.tanggalGajian.length === freq
+        ? cfg.tanggalGajian.map((d: any) => Math.max(0, Math.min(31, Number(d) || 0)))
+        : defDates
+      const defAmounts = buildDefaultTerminAmounts(pokok, freq)
+      const amounts = Array.isArray(cfg.nominalTermin) && cfg.nominalTermin.length === freq
+        ? cfg.nominalTermin.map((n: any) => Math.max(0, Number(n) || 0))
+        : defAmounts
+      return {
+        mode: cfg.mode,
+        gajiPokok: pokok,
+        frekuensi: freq,
+        tanggalGajian: dates,
+        nominalTermin: amounts,
+        lemburPerHari: Math.max(0, Number(cfg.lemburPerHari) || 0),
+        potongIzin: cfg.potongIzin !== false,
+        potonganIzinPerHari: Math.max(0, Number(cfg.potonganIzinPerHari) || 0),
+        tunjanganTetap: Math.max(0, Number(cfg.tunjanganTetap) || 0)
+      }
+    }
+    const fallbackPokok = Math.max(0, Number(kData?.gajiPokok) || 50000)
+    return {
+      mode: 'harian',
+      gajiPokok: fallbackPokok,
+      frekuensi: 1,
+      tanggalGajian: [0],
+      nominalTermin: [fallbackPokok],
+      lemburPerHari: 0,
+      potongIzin: true,
+      potonganIzinPerHari: 0,
+      tunjanganTetap: 0
+    }
+  }
+
+  const [editGajiConfig, setEditGajiConfig] = useState<KasirGajiConfig>(() => normalizeKasirGajiConfig())
+
+  useEffect(() => {
+    if (!props.active) return;
+    const targetKaryawanId = localStorage.getItem('open_akun_karyawan_id');
+    const shouldScrollGaji = localStorage.getItem('scroll_to_gaji_setting') === '1';
+    if (targetKaryawanId) {
+      setSelectedKaryawan(targetKaryawanId);
+      localStorage.removeItem('open_akun_karyawan_id');
+    }
+    if (shouldScrollGaji) {
+      localStorage.removeItem('scroll_to_gaji_setting');
+      setTimeout(() => {
+        const el = document.getElementById('owner-gaji-config-section');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 300);
+    }
+    if (selectedKaryawan && props.kasirList?.[selectedKaryawan]) {
+      const kData = props.kasirList[selectedKaryawan];
+      setEditGajiConfig(normalizeKasirGajiConfig(kData));
+      setEditKaryawanJoin(kData.tanggalJoin || '');
+      setEditKaryawanCatatan(kData.catatanAwalKerja || '');
+      setEditKaryawanGaji(String(kData.gajiPokok || ''));
+      setIsEditingJoinDate(false);
+    }
+  }, [selectedKaryawan, props.kasirList, props.active])
+
+  const formatRibuan = (n: number) => (Math.max(0, Math.round(n || 0))).toLocaleString('id-ID')
+  const parseAngka = (s: string) => parseInt(String(s || '').replace(/\D/g, '')) || 0
+
+  const renderOwnerGajiConfigSection = () => {
+    if (props.kasirRole !== 'owner') return null
+    const freq = editGajiConfig.frekuensi
+    const totalTermin = (editGajiConfig.nominalTermin || []).reduce((s, v) => s + (Number(v) || 0), 0)
+    const selisihBulanan = editGajiConfig.mode === 'bulanan' ? totalTermin - (editGajiConfig.gajiPokok || 0) : 0
+
+    const updateMode = (newMode: 'harian' | 'bulanan') => {
+      setEditGajiConfig(prev => {
+        const nextPokok = newMode === 'bulanan' && prev.gajiPokok <= 200000 ? 1000000 : (newMode === 'harian' && prev.gajiPokok >= 500000 ? 50000 : prev.gajiPokok)
+        return {
+          ...prev,
+          mode: newMode,
+          gajiPokok: nextPokok,
+          nominalTermin: buildDefaultTerminAmounts(nextPokok, prev.frekuensi)
+        }
+      })
+    }
+
+    const updateFrekuensi = (newFreq: 1 | 2 | 3) => {
+      setEditGajiConfig(prev => ({
+        ...prev,
+        frekuensi: newFreq,
+        tanggalGajian: buildDefaultTanggalGajian(newFreq),
+        nominalTermin: buildDefaultTerminAmounts(prev.gajiPokok, newFreq)
+      }))
+    }
+
+    const getRangePreview = (idx: number) => {
+      const dates = editGajiConfig.tanggalGajian
+      if (freq === 1) {
+        return dates[0] > 0 ? `Tgl 1 s/d ${dates[0]}` : 'Tgl 1 s/d Akhir Bulan'
+      }
+      if (freq === 2) {
+        const c1 = Math.max(2, Math.min(27, dates[0] || 15))
+        return idx === 0 ? `Tgl 1 s/d ${c1}` : `Tgl ${c1 + 1} s/d Akhir Bulan`
+      }
+      const c1 = Math.max(2, Math.min(25, dates[0] || 10))
+      const c2 = Math.max(c1 + 2, Math.min(28, dates[1] || 20))
+      if (idx === 0) return `Tgl 1 s/d ${c1}`
+      if (idx === 1) return `Tgl ${c1 + 1} s/d ${c2}`
+      return `Tgl ${c2 + 1} s/d Akhir Bulan`
+    }
+
+    return (
+      <div id="owner-gaji-config-section" className="bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/40 rounded-2xl p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 border-b border-emerald-200/70 pb-2">
+          <div className="flex items-center gap-1.5">
+            <i className="fa-solid fa-money-check-dollar text-emerald-600 text-xs"></i>
+            <span className="text-[10px] font-black text-emerald-900 dark:text-emerald-300 uppercase tracking-wider">
+              Setting Awal Gaji Kasir (Khusus Owner)
+            </span>
+          </div>
+          <span className="text-[8px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white uppercase">
+            Rahasia
+          </span>
+        </div>
+
+        {/* Mode & Nominal Gaji */}
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[8.5px] font-black text-slate-600 uppercase block mb-1">Tipe Hitungan Gaji</label>
+            <div className="grid grid-cols-2 gap-1 bg-white p-1 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => updateMode('harian')}
+                className={cn(
+                  "py-1.5 rounded-lg text-[9.5px] font-black uppercase transition-all cursor-pointer",
+                  editGajiConfig.mode === 'harian' ? "bg-emerald-600 text-white shadow-xs" : "text-slate-500 hover:bg-slate-50"
+                )}
+              >
+                Harian
+              </button>
+              <button
+                type="button"
+                onClick={() => updateMode('bulanan')}
+                className={cn(
+                  "py-1.5 rounded-lg text-[9.5px] font-black uppercase transition-all cursor-pointer",
+                  editGajiConfig.mode === 'bulanan' ? "bg-emerald-600 text-white shadow-xs" : "text-slate-500 hover:bg-slate-50"
+                )}
+              >
+                Bulanan
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[8.5px] font-black text-slate-600 uppercase block mb-1">
+              {editGajiConfig.mode === 'harian' ? 'Nominal Gaji / Hari' : 'Gaji Pokok / Bulan'}
+            </label>
+            <div className="relative">
+              <span className="absolute left-2.5 top-2 text-[11px] font-bold text-slate-400">Rp</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formatRibuan(editGajiConfig.gajiPokok)}
+                onChange={e => {
+                  const nom = parseAngka(e.target.value)
+                  setEditGajiConfig(prev => ({
+                    ...prev,
+                    gajiPokok: nom,
+                    nominalTermin: buildDefaultTerminAmounts(nom, prev.frekuensi)
+                  }))
+                }}
+                className="w-full text-xs py-2 pl-7 pr-2 rounded-xl border border-slate-200 font-black bg-white text-slate-900 outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Frekuensi Gajian (1x, 2x, 3x) */}
+        <div>
+          <label className="text-[8.5px] font-black text-slate-600 uppercase block mb-1">Jadwal Pembayaran Gaji</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([1, 2, 3] as const).map(f => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => updateFrekuensi(f)}
+                className={cn(
+                  "py-2 px-1 rounded-xl text-[9.5px] font-black uppercase border transition-all cursor-pointer",
+                  freq === f
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-emerald-50"
+                )}
+              >
+                {f}x Sebulan
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Tanggal Gajian & Pembagian Nominal Termin */}
+        <div className="bg-white rounded-xl border border-emerald-200/70 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[9px] font-black text-emerald-900 uppercase">
+              Atur Tanggal Cut-Off {editGajiConfig.mode === 'bulanan' && freq > 1 ? '& Pembagian Termin' : 'Gajian'}
+            </span>
+            {editGajiConfig.mode === 'bulanan' && freq > 1 && (
+              <button
+                type="button"
+                onClick={() => setEditGajiConfig(prev => ({
+                  ...prev,
+                  nominalTermin: buildDefaultTerminAmounts(prev.gajiPokok, prev.frekuensi)
+                }))}
+                className="text-[8.5px] font-black px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+              >
+                Bagi Rata
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {Array.from({ length: freq }).map((_, idx) => {
+              const isLast = idx === freq - 1
+              const dateVal = editGajiConfig.tanggalGajian[idx] ?? 0
+              const nomVal = editGajiConfig.nominalTermin[idx] ?? 0
+              return (
+                <div key={idx} className="flex flex-wrap items-center gap-1.5 bg-slate-50/80 p-2 rounded-lg border border-slate-100">
+                  <div className="min-w-[88px] flex-1">
+                    <p className="text-[9px] font-black text-slate-700 uppercase">Termin {idx + 1}</p>
+                    <p className="text-[8.5px] font-bold text-emerald-700">{getRangePreview(idx)}</p>
+                  </div>
+
+                  {/* Tanggal Cut-off */}
+                  <div className="w-[104px] shrink-0">
+                    <label className="text-[7.5px] font-black text-slate-400 uppercase block">Tgl Gajian</label>
+                    {isLast ? (
+                      <div className="text-[10px] font-black text-slate-600 bg-slate-200/70 px-2 py-1 rounded-lg text-center">
+                        Akhir Bulan
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-0.5">
+                        <span className="text-[9px] font-bold text-slate-400">Tgl</span>
+                        <input
+                          type="number"
+                          min={idx === 0 ? 2 : (editGajiConfig.tanggalGajian[0] || 10) + 2}
+                          max={freq === 3 && idx === 0 ? 25 : 28}
+                          value={dateVal || (idx === 0 ? (freq === 2 ? 15 : 10) : 20)}
+                          onChange={e => {
+                            const val = Math.max(2, Math.min(28, Number(e.target.value) || 15))
+                            setEditGajiConfig(prev => {
+                              const nextDates = [...prev.tanggalGajian]
+                              nextDates[idx] = val
+                              if (prev.frekuensi === 3 && idx === 0 && nextDates[1] <= val + 1) {
+                                nextDates[1] = Math.min(28, val + 5)
+                              }
+                              return { ...prev, tanggalGajian: nextDates }
+                            })
+                          }}
+                          className="w-full text-[11px] font-black text-slate-800 outline-none text-center"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Nominal per termin (khusus mode bulanan & > 1x) */}
+                  {editGajiConfig.mode === 'bulanan' && freq > 1 && (
+                    <div className="w-[115px] shrink-0">
+                      <label className="text-[7.5px] font-black text-slate-400 uppercase block">Nominal Termin</label>
+                      <div className="relative">
+                        <span className="absolute left-2 top-1 text-[9.5px] font-bold text-slate-400">Rp</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatRibuan(nomVal)}
+                          onChange={e => {
+                            const val = parseAngka(e.target.value)
+                            setEditGajiConfig(prev => {
+                              const nextNoms = [...prev.nominalTermin]
+                              nextNoms[idx] = val
+                              return { ...prev, nominalTermin: nextNoms }
+                            })
+                          }}
+                          className="w-full text-[11px] py-1 pl-6 pr-1.5 rounded-lg border border-slate-200 font-black bg-white text-slate-900 outline-none focus:border-emerald-500 text-right"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {editGajiConfig.mode === 'bulanan' && freq > 1 && (
+            <div className={cn(
+              "text-[9px] font-black px-2.5 py-1.5 rounded-lg flex items-center justify-between",
+              selisihBulanan === 0 ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-800 border border-amber-200"
+            )}>
+              <span>Total {freq} Termin: Rp {formatRibuan(totalTermin)}</span>
+              <span>
+                {selisihBulanan === 0
+                  ? '✓ Pas 100% Gaji Bulanan'
+                  : `Selisih ${selisihBulanan > 0 ? '+' : '-'}Rp ${formatRibuan(Math.abs(selisihBulanan))}`}
+              </span>
+            </div>
+          )}
+
+          {editGajiConfig.mode === 'harian' && (
+            <p className="text-[8.5px] font-bold text-slate-500 leading-snug">
+              * Mode Harian otomatis menghitung hari kerja di tiap rentang tanggal termin × Rp {formatRibuan(editGajiConfig.gajiPokok)}/hari, dan reset ulang di termin berikutnya.
+            </p>
+          )}
+        </div>
+
+        {/* Pengaturan Tambahan: Lembur, Potongan Izin, Tunjangan */}
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[8px] font-black text-slate-600 uppercase block mb-1">
+              Tarif Lembur / Hari <span className="text-slate-400 font-bold">(0 = Auto)</span>
+            </label>
+            <div className="relative">
+              <span className="absolute left-2.5 top-2 text-[10px] font-bold text-slate-400">Rp</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formatRibuan(editGajiConfig.lemburPerHari || 0)}
+                onChange={e => setEditGajiConfig(prev => ({ ...prev, lemburPerHari: parseAngka(e.target.value) }))}
+                className="w-full text-[11px] py-1.5 pl-7 pr-2 rounded-xl border border-slate-200 font-black bg-white text-slate-800 outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[8px] font-black text-slate-600 uppercase block mb-1">
+              Tunjangan Tetap / Termin
+            </label>
+            <div className="relative">
+              <span className="absolute left-2.5 top-2 text-[10px] font-bold text-slate-400">Rp</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formatRibuan(editGajiConfig.tunjanganTetap || 0)}
+                onChange={e => setEditGajiConfig(prev => ({ ...prev, tunjanganTetap: parseAngka(e.target.value) }))}
+                className="w-full text-[11px] py-1.5 pl-7 pr-2 rounded-xl border border-slate-200 font-black bg-white text-slate-800 outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-xl border border-slate-200/80">
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={editGajiConfig.potongIzin !== false}
+              onChange={e => setEditGajiConfig(prev => ({ ...prev, potongIzin: e.target.checked }))}
+              className="w-3.5 h-3.5 rounded text-emerald-600 accent-emerald-600 cursor-pointer"
+            />
+            <span className="text-[9.5px] font-black text-slate-700 uppercase">Potong Gaji Jika Izin/Alpha</span>
+          </label>
+          {editGajiConfig.potongIzin !== false && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[8px] font-bold text-slate-400 uppercase">Rp/Hr (0=Auto):</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formatRibuan(editGajiConfig.potonganIzinPerHari || 0)}
+                onChange={e => setEditGajiConfig(prev => ({ ...prev, potonganIzinPerHari: parseAngka(e.target.value) }))}
+                className="w-20 text-[10.5px] py-1 px-2 rounded-lg border border-slate-200 font-black bg-slate-50 text-slate-800 outline-none text-right"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [isEditingJoinDate, setIsEditingJoinDate] = useState(false)
   const [paymentType, setPaymentType] = useState<'gaji' | 'bonus'>('gaji')
@@ -2682,6 +3075,8 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                                           style={{ color: '#000000', WebkitTextFillColor: '#000000' }}
                                         />
                                       </div>
+
+                                      {renderOwnerGajiConfigSection()}
                                     </div>
                                     
                                     <div className="flex gap-4">
@@ -2692,10 +3087,12 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                                               await props.onSaveCashierSelf(selectedKaryawan, {
                                                 ...props.kasirList![selectedKaryawan],
                                                 tanggalJoin: editKaryawanJoin,
-                                                catatanAwalKerja: editKaryawanCatatan
+                                                catatanAwalKerja: editKaryawanCatatan,
+                                                gajiPokok: editGajiConfig.gajiPokok,
+                                                gajiConfig: editGajiConfig
                                               });
                                               setIsEditingJoinDate(false); // Kunci kembali setelah berhasil disimpan
-                                              notifySettingSaved('Data karyawan berhasil disimpan!');
+                                              notifySettingSaved('Data karyawan & setting gaji berhasil disimpan!');
                                             }
                                           } catch (err: any) {
                                             alert(err.message || "Gagal menyimpan HR kasir");
@@ -3507,7 +3904,7 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
             });
 
             dailyFirstEntries.forEach(entry => {
-              const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift);
+              const info = getShiftInfo(entry.jam_masuk, financialSettings, entry.shift, entry);
               if (info.isPagi) {
                 pagi++;
                 if (info.isLate) {
@@ -4572,6 +4969,8 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                                         />
                                       </div>
 
+                                      {renderOwnerGajiConfigSection()}
+
                                       <button
                                         type="button"
                                         onClick={async () => {
@@ -4580,10 +4979,12 @@ const AkunView: React.FC<AkunViewProps> = (props) => {
                                               await props.onSaveCashierSelf(selectedKaryawan, {
                                                 ...props.kasirList![selectedKaryawan],
                                                 tanggalJoin: editKaryawanJoin,
-                                                catatanAwalKerja: editKaryawanCatatan
+                                                catatanAwalKerja: editKaryawanCatatan,
+                                                gajiPokok: editGajiConfig.gajiPokok,
+                                                gajiConfig: editGajiConfig
                                               });
                                               setIsEditingJoinDate(false);
-                                              notifySettingSaved('Data karyawan berhasil disimpan!');
+                                              notifySettingSaved('Data karyawan & setting gaji berhasil disimpan!');
                                             }
                                           } catch (err: any) {
                                             alert(err.message || "Gagal menyimpan HR kasir");

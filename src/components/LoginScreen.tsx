@@ -4,6 +4,18 @@ import { supabase } from '../lib/supabase'
 import { isAbsenSelfieEnabled, saveAbsenSelfieRecord } from '../lib/absenSelfieService'
 import { AbsenSelfieCapture } from './AbsenSelfieCapture'
 
+export interface KasirGajiConfig {
+  mode: 'harian' | 'bulanan'
+  gajiPokok: number
+  frekuensi: 1 | 2 | 3
+  tanggalGajian: number[]
+  nominalTermin: number[]
+  lemburPerHari?: number
+  potongIzin?: boolean
+  potonganIzinPerHari?: number
+  tunjanganTetap?: number
+}
+
 export interface KasirAccount {
   pin: string
   role: 'owner' | 'kasir'
@@ -16,6 +28,7 @@ export interface KasirAccount {
   tanggalJoin?: string
   catatanAwalKerja?: string
   gajiPokok?: number
+  gajiConfig?: KasirGajiConfig
   totalOffBulanIni?: number
   avatar?: string
   paymentHistory?: any[]

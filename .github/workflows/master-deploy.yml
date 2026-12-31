@@ -101,19 +101,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success()
         with:
-          tag_name: v1.7.7
-          name: "ALFAZA ALPHA POS v1.7.7"
+          tag_name: v1.7.8
+          name: "ALFAZA ALPHA POS v1.7.8"
           body: |
-            ### Pembaruan Aplikasi v1.7.7
-            - **Performa & Sinkronisasi Real-Time Owner–Kasir:**
-              - Perbaikan saldo kasir yang sempat kosong saat dibuka dari HP Owner lain: cache snapshot harian lokal, update realtime inkremental (tanpa reset ke Rp 0), serta auto re-sync hening saat aplikasi kembali aktif dari background.
-              - Penghapusan duplikasi fetch & channel realtime saat startup serta cache pembacaan label toko per render untuk mencegah lag.
-            - **Jurnal Penyesuaian Saldo & Update Saldo Closing (10 Dompet):**
-              - Sinkronisasi penuh seluruh 10 ID dompet (`BANK`, `ewallet`, `PPOB`, `BANK_2`, `PPOB_2`, `APP_6`–`APP_10`) termasuk Operan Shift.
-              - Desain baru panel rekonsiliasi Jurnal + popup Update Saldo Closing dengan sticky summary bar, tombol cepat `= Buku`, prefill & opsi `Perbarui / Timpa`.
-            - **Pengaturan Tombol, Teks Oto, Biaya Admin, Fee Aplikasi & Popup UI:**
-              - Tampilan minimalis berbasis daftar & popup dropdown pada **Teks Oto**, **Biaya Admin**, **Fee Aplikasi**, dan **Nama Tombol** (3 kartu menu utama + popup edit/tambah dompet), serta perbaikan label `Paket Data` (`ID: VOUCHER`).
-              - Popup pengaturan Owner & Akun, detail Catatan Owner popup, urutan `Terbaru` & `Hutang Terbesar` (prioritas belum lunas) di Kasbon, serta ringkasan telat Pagi/Siang/Malam pada Absen Kasir.
+            ### Pembaruan Aplikasi v1.7.8
+            - **Aset Bank, Laci Kasir & Rekap Modal:**
+              - Penambahan ringkasan **Rekap Modal & Pemakaian** (`Total Modal`, `Modal Bank`, `Modal Laci`, `Total Terpakai`, dan `Sisa Bank + Laci`) dengan popup rincian lengkap 1 kolom yang mudah dibaca di layar HP.
+              - Penyelarasan tinggi kartu **Aset Bank** & **Laci Kasir** serta penyatuan baris kontrol **Dompet ON/OFF** & **Filter Kasir** menjadi 2 kolom minimalis sejajar di HP.
+            - **SDM, Absen Kasir & Penggajian:**
+              - Pengaturan awal gaji kasir **1x / 2x / 3x sebulan** per akun kasir (khusus Owner, tersembunyi dari login kasir), tombol pintas ke setting gaji dari menu Gajih, serta filter **per toko** & fitur **Edit / Hapus** di Riwayat Gaji.
+              - Fitur **Maafkan Keterlambatan** (1 klik di Rincian Telat & toggle di Edit Absensi) serta tampilan **Absen, Gajih, Izin, Catatan** yang dibuat lebih lebar/full tepi layar.
+            - **Form Transaksi & Navigasi:**
+              - Shortcut tombol **CLOSING** di beranda & navbar form transaksi, perapihan tombol aksi, dan rekap durasi telat kasir.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

@@ -740,6 +740,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   const [channelPopupTab, setChannelPopupTab] = useState<'tambah' | 'pindah'>('tambah');
   const [laciPopupTab, setLaciPopupTab] = useState<'modal' | 'setor' | 'ambil'>('modal');
   const [showSaldoAwalPopup, setShowSaldoAwalPopup] = useState(false);
+  const [showModalRekapPopup, setShowModalRekapPopup] = useState(false);
   const [saldoAwalInputs, setSaldoAwalInputs] = useState<Record<string, string>>({});
   const [saldoAwalNote, setSaldoAwalNote] = useState('');
 
@@ -1047,9 +1048,32 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   const getKasirDisplayLabel = (uname: string) =>
     kasirOptions.find(k => k.username === uname)?.name || uname;
 
-  const renderKasirFilterBar = (compact = false) => {
+  const renderKasirFilterBar = (compact = false, mini = false) => {
     if (props.kasirRole !== 'owner' || !props.setFilterKasir) return null;
     const isAllKasir = !props.filterKasir || props.filterKasir === 'Semua';
+
+    if (mini) {
+      return (
+        <div className="rounded-xl border bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 px-2 py-1.5 shadow-xs flex items-center gap-1.5 min-w-0 h-full">
+          <div className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 text-[10px]">
+            <i className="fa-solid fa-user-check"></i>
+          </div>
+          <select
+            value={props.filterKasir || 'Semua'}
+            onChange={e => props.setFilterKasir?.(e.target.value)}
+            aria-label="Filter Kasir"
+            className="flex-1 min-w-0 bg-transparent text-[10px] font-black text-slate-800 dark:text-slate-100 outline-none cursor-pointer truncate pr-1"
+          >
+            <option value="Semua">Semua Kasir</option>
+            {kasirOptions.map(k => (
+              <option key={k.username} value={k.username}>
+                {k.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
 
     return (
       <div
@@ -1227,10 +1251,43 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
     );
   }, [activeChannelIds, walletBalances]);
 
+  const modalSummary = useMemo(() => {
+    const allWallets = [...Object.values(walletBalances.channels), walletBalances.umum];
+    const appSaldoAwal = allWallets.reduce((s, w) => s + (w?.saldoAwal || 0), 0);
+    const appTopupMasuk = allWallets.reduce((s, w) => s + (w?.topupMasuk || 0), 0);
+    const totalIsiAplikasi = appSaldoAwal + appTopupMasuk;
+
+    const totalTambahLaci = walletBalances.laciKasir.modalTunaiMasuk || 0;
+    const totalModalSemua = totalIsiAplikasi + totalTambahLaci;
+
+    const terpakaiAplikasi = allWallets.reduce((s, w) => s + (w?.transaksiKeluar || 0), 0);
+    const terpakaiLaciTarik = walletBalances.laciKasir.tarikTunaiKeluar || 0;
+    const totalTerpakai = terpakaiAplikasi + terpakaiLaciTarik;
+
+    const sisaAplikasi = walletBalances.totalAsetBank || 0;
+    const sisaLaci = walletBalances.laciKasir.saldoAkhir || 0;
+    const totalSisa = sisaAplikasi + sisaLaci;
+
+    return {
+      appSaldoAwal,
+      appTopupMasuk,
+      totalIsiAplikasi,
+      totalTambahLaci,
+      totalModalSemua,
+      terpakaiAplikasi,
+      terpakaiLaciTarik,
+      totalTerpakai,
+      sisaAplikasi,
+      sisaLaci,
+      totalSisa
+    };
+  }, [walletBalances]);
+
+  const formatNoRp = (val: number) => formatRupiah(val).replace(/^Rp\s*/i, '');
+
   const renderWalletCards = () => {
     const showUmumCard =
       walletBalances.umum.saldoAkhir !== 0 || walletBalances.umum.mutations.length > 0;
-    const formatNoRp = (val: number) => formatRupiah(val).replace(/^Rp\s*/i, '');
 
     return (
       <div className="space-y-1.5 sm:space-y-2">
@@ -1271,19 +1328,23 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
 
         {/* Ringkasan Gabungan: Total Aset Bank & Laci Kasir */}
         <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
-          <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 sm:p-3 text-white shadow-md shadow-blue-600/15 relative overflow-hidden">
+          <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 sm:p-3 text-white shadow-md shadow-blue-600/15 relative overflow-hidden flex flex-col justify-between">
             <div className="flex items-center justify-between gap-1.5 mb-1">
               <span className="text-[9px] font-black uppercase tracking-wider text-blue-100 truncate">
                 Aset Bank
               </span>
-              <i className="fa-solid fa-building-columns text-xs text-white/70 shrink-0"></i>
+              <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-building-columns text-xs text-white/90"></i>
+              </div>
             </div>
-            <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
-              {formatRupiah(walletBalances.totalAsetBank)}
-            </p>
-            <p className="text-[8.5px] font-bold text-blue-100/85 mt-1 truncate">
-              Semua aplikasi
-            </p>
+            <div>
+              <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
+                {formatRupiah(walletBalances.totalAsetBank)}
+              </p>
+              <p className="text-[8.5px] font-bold text-blue-100/90 mt-1 truncate">
+                Isi: {formatNoRp(modalSummary.totalIsiAplikasi)} • Pakai: {formatNoRp(modalSummary.terpakaiAplikasi)}
+              </p>
+            </div>
           </div>
 
           <div
@@ -1301,7 +1362,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
               }
             }}
             className={cn(
-              "rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-2.5 sm:p-3 text-white shadow-md shadow-emerald-600/15 text-left transition-all relative overflow-hidden cursor-pointer",
+              "rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-2.5 sm:p-3 text-white shadow-md shadow-emerald-600/15 text-left transition-all relative overflow-hidden cursor-pointer flex flex-col justify-between",
               selectedInspectWallet === 'LACI' && "ring-2 ring-emerald-300"
             )}
           >
@@ -1321,16 +1382,49 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                 <i className="fa-solid fa-plus text-sm font-black"></i>
               </button>
             </div>
-            <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
-              {formatRupiah(walletBalances.laciKasir.saldoAkhir)}
-            </p>
-            <p className="text-[8.5px] font-bold text-emerald-100/90 mt-1 truncate">
-              {walletBalances.laciKasir.ambilTunaiOwner > 0
-                ? `Diambil: ${formatRupiah(walletBalances.laciKasir.ambilTunaiOwner)}`
-                : 'Tombol +: kelola laci'}
-            </p>
+            <div>
+              <p className="text-sm sm:text-lg font-black tabular-nums leading-tight truncate">
+                {formatRupiah(walletBalances.laciKasir.saldoAkhir)}
+              </p>
+              <p className="text-[8.5px] font-bold text-emerald-100/90 mt-1 truncate">
+                Tambah: {formatNoRp(modalSummary.totalTambahLaci)}
+                {walletBalances.laciKasir.ambilTunaiOwner > 0
+                  ? ` • Ambil: ${formatNoRp(walletBalances.laciKasir.ambilTunaiOwner)}`
+                  : ''}
+              </p>
+            </div>
           </div>
         </div>
+
+        {/* Rekap Modal & Pemakaian Global (Klik untuk Rincian Popup) */}
+        <button
+          type="button"
+          onClick={() => setShowModalRekapPopup(true)}
+          className="w-full text-left bg-white dark:bg-slate-800 hover:bg-slate-50/90 dark:hover:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700 px-3 py-2.5 shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <i className="fa-solid fa-scale-balanced text-indigo-600 text-xs shrink-0"></i>
+              <h3 className="text-[10.5px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider truncate">
+                Rekap Modal &amp; Pemakaian
+              </h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 tabular-nums shrink-0">
+              Total Modal: {formatRupiah(modalSummary.totalModalSemua)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-700/70">
+            <p className="text-[9.5px] font-bold text-slate-600 dark:text-slate-300 tabular-nums leading-snug">
+              Modal Bank: <span className="font-black text-blue-700 dark:text-blue-300">{formatNoRp(modalSummary.totalIsiAplikasi)}</span>
+              <span className="mx-1 text-slate-300 dark:text-slate-600">•</span>
+              Modal Laci: <span className="font-black text-emerald-700 dark:text-emerald-300">{formatNoRp(modalSummary.totalTambahLaci)}</span>
+            </p>
+            <span className="inline-flex items-center gap-1 text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wide shrink-0">
+              Rincian <i className="fa-solid fa-chevron-right text-[8px]"></i>
+            </span>
+          </div>
+        </button>
 
         {/* Kartu Dompet Owner (Saldo Non Tunai: Tarik Tunai, QRIS & Admin Dalam) */}
         <div
@@ -2352,6 +2446,131 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
     );
   };
 
+  const renderModalRekapPopup = () => {
+    if (!showModalRekapPopup) return null;
+
+    return (
+      <div
+        className="fixed inset-0 z-[240] flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-150"
+        onClick={() => setShowModalRekapPopup(false)}
+      >
+        <div
+          className="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[90vh] flex flex-col"
+          onClick={e => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="bg-gradient-to-r from-indigo-600 to-blue-700 px-4 sm:px-5 py-3.5 flex items-center justify-between text-white shrink-0">
+            <div className="min-w-0 pr-2">
+              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider flex items-center gap-1.5">
+                <i className="fa-solid fa-scale-balanced text-indigo-100"></i> Rincian Modal &amp; Pemakaian
+              </h3>
+              <p className="text-[10px] font-bold text-indigo-100 mt-0.5 tabular-nums">
+                Total Modal Awal: {formatRupiah(modalSummary.totalModalSemua)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowModalRekapPopup(false)}
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <i className="fa-solid fa-xmark text-sm"></i>
+            </button>
+          </div>
+
+          {/* Body */}
+          <div className="p-3.5 sm:p-4 overflow-y-auto space-y-3">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-200/90 dark:divide-slate-700/80 overflow-hidden bg-white dark:bg-slate-800/60">
+              {/* 1. Modal Bank / Isi Saldo Aplikasi */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-black text-blue-700 dark:text-blue-300 uppercase tracking-wide block">
+                    Modal Bank (Isi Saldo Aplikasi)
+                  </span>
+                  <p className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                    Awal: {formatNoRp(modalSummary.appSaldoAwal)} + Isi: {formatNoRp(modalSummary.appTopupMasuk)}
+                  </p>
+                </div>
+                <p className="text-xs sm:text-sm font-black text-blue-900 dark:text-blue-100 tabular-nums shrink-0 text-right">
+                  {formatRupiah(modalSummary.totalIsiAplikasi)}
+                </p>
+              </div>
+
+              {/* 2. Modal Laci / Tambah Laci Kasir */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-black text-emerald-700 dark:text-emerald-300 uppercase tracking-wide block">
+                    Modal Laci (Tambah Laci Kasir)
+                  </span>
+                  <p className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                    Total modal tunai laci masuk hari ini
+                  </p>
+                </div>
+                <p className="text-xs sm:text-sm font-black text-emerald-900 dark:text-emerald-100 tabular-nums shrink-0 text-right">
+                  {formatRupiah(modalSummary.totalTambahLaci)}
+                </p>
+              </div>
+
+              {/* Total Modal Gabungan */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-50 dark:bg-slate-900/50">
+                <span className="text-[10.5px] font-black text-slate-700 dark:text-slate-200 uppercase tracking-wide">
+                  Total Modal Awal (Bank + Laci)
+                </span>
+                <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tabular-nums shrink-0 text-right">
+                  {formatRupiah(modalSummary.totalModalSemua)}
+                </p>
+              </div>
+
+              {/* 3. Total Terpakai */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-black text-rose-700 dark:text-rose-300 uppercase tracking-wide block">
+                    Total Terpakai
+                  </span>
+                  <p className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                    App: {formatNoRp(modalSummary.terpakaiAplikasi)} • Tarik Laci: {formatNoRp(modalSummary.terpakaiLaciTarik)}
+                  </p>
+                </div>
+                <p className="text-xs sm:text-sm font-black text-rose-700 dark:text-rose-300 tabular-nums shrink-0 text-right">
+                  {formatRupiah(modalSummary.totalTerpakai)}
+                </p>
+              </div>
+
+              {/* 4. Sisa Bank + Laci */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-indigo-50/60 dark:bg-indigo-950/30">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-black text-indigo-700 dark:text-indigo-300 uppercase tracking-wide block">
+                    Sisa Bank + Laci Saat Ini
+                  </span>
+                  <p className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                    Bank: {formatNoRp(modalSummary.sisaAplikasi)} • Laci: {formatNoRp(modalSummary.sisaLaci)}
+                  </p>
+                </div>
+                <p className="text-xs sm:text-sm font-black text-indigo-900 dark:text-indigo-100 tabular-nums shrink-0 text-right">
+                  {formatRupiah(modalSummary.totalSisa)}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 leading-relaxed px-1">
+              * Setoran tunai dari Laci ke Aplikasi tidak dihitung dobel sebagai Modal Awal karena merupakan perpindahan kas internal.
+            </p>
+          </div>
+
+          {/* Footer */}
+          <div className="px-3.5 sm:px-4 py-3 bg-slate-50 dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-700 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowModalRekapPopup(false)}
+              className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-widest cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderWalletMutationsCard = () => {
     const isLaciSelected = selectedInspectWallet === 'LACI';
     const isOwnerSelected = selectedInspectWallet === 'OWNER_NON_TUNAI';
@@ -2493,9 +2712,68 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
     );
   };
 
-  const renderWalletModeSwitchCard = (compact = false) => {
+  const renderWalletModeSwitchCard = (compact = false, mini = false) => {
     if (props.kasirRole !== 'owner' || !props.onToggleWalletMode) return null;
     const isAll = Boolean(props.isAllStoreSelected) || props.activeStoreId === 'all' || !props.activeStoreId;
+
+    if (mini) {
+      return (
+        <div
+          className={cn(
+            "rounded-xl border transition-all flex items-center justify-between gap-1.5 px-2 py-1.5 shadow-xs min-w-0 h-full",
+            walletMode
+              ? "bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70"
+              : "bg-slate-100/90 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+          )}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div
+              className={cn(
+                "w-6 h-6 rounded-lg flex items-center justify-center shrink-0 text-[10px]",
+                walletMode
+                  ? "bg-emerald-600 text-white"
+                  : "bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-300 border border-slate-200 dark:border-slate-600"
+              )}
+            >
+              <i className="fa-solid fa-wallet"></i>
+            </div>
+            <div className="min-w-0 flex items-center gap-1">
+              <span className="text-[10px] font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight truncate">
+                Dompet
+              </span>
+              <span
+                className={cn(
+                  "text-[7.5px] font-black px-1 py-0.5 rounded-full uppercase shrink-0 leading-none",
+                  walletMode
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-300/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                )}
+              >
+                {walletMode ? 'ON' : 'OFF'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isAll}
+            onClick={() => props.onToggleWalletMode?.(!walletMode)}
+            title={isAll ? 'Pilih toko spesifik terlebih dahulu' : walletMode ? 'Matikan Mode Dompet (OFF)' : 'Aktifkan Mode Dompet (ON)'}
+            className={cn(
+              "w-9 h-5 rounded-full p-0.5 transition-all duration-300 relative shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+              walletMode ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-600"
+            )}
+          >
+            <div
+              className={cn(
+                "w-4 h-4 bg-white rounded-full shadow-sm transition-all duration-300",
+                walletMode ? "translate-x-4" : "translate-x-0"
+              )}
+            ></div>
+          </button>
+        </div>
+      );
+    }
 
     return (
       <div
@@ -2629,6 +2907,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
           </div>
           {renderActionPopupModal()}
           {renderSaldoAwalPopup()}
+          {renderModalRekapPopup()}
           {renderManageOptionsModal()}
         </div>
       );
@@ -2855,8 +3134,17 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
       </div>
 
       <div className="px-1.5 pb-[110px] space-y-2">
-        {renderWalletModeSwitchCard()}
-        {renderKasirFilterBar()}
+        {props.kasirRole === 'owner' && (props.onToggleWalletMode || props.setFilterKasir) && (
+          <div
+            className={cn(
+              "grid gap-1.5 items-stretch",
+              props.onToggleWalletMode && props.setFilterKasir ? "grid-cols-2" : "grid-cols-1"
+            )}
+          >
+            {renderWalletModeSwitchCard(true, true)}
+            {renderKasirFilterBar(true, true)}
+          </div>
+        )}
 
         {/* Banner Operan Saldo (Mobile) */}
         {hasOperkan && (
@@ -2987,6 +3275,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
       {/* MODAL KELOLA PILIHAN CEPAT (KHUSUS OWNER) */}
       {renderActionPopupModal()}
       {renderSaldoAwalPopup()}
+      {renderModalRekapPopup()}
       {renderManageOptionsModal()}
     </div>
   )

@@ -378,8 +378,16 @@ const App: React.FC = () => {
             supabase.from('store_cashiers').upsert(upserts).then();
           }
 
-          // Gunakan sqlCashiers sebagai basis utama
-          const finalCashiers = { ...sqlCashiers };
+          // Gunakan cList (store_settings.cashiers) sebagai dasar atribut tambahan (avatar, alamat, gajiConfig, dll)
+          // lalu timpa field kredensial/identitas utama dari store_cashiers SQL
+          const finalCashiers: Record<string, KasirAccount> = {};
+          const allUsernames = new Set([...Object.keys(cList), ...Object.keys(sqlCashiers)]);
+          allUsernames.forEach(uname => {
+            finalCashiers[uname] = {
+              ...(cList[uname] || {}),
+              ...(sqlCashiers[uname] || {})
+            } as KasirAccount;
+          });
 
           // Timpa/Update dengan data dari sqlProfiles jika ada
           sqlProfiles.forEach(p => {
@@ -3185,18 +3193,23 @@ const MainApp: React.FC<MainAppProps> = ({
 
   // --- DYNAMIC DATA FETCHER FOR PAST DATES ---
   const fetchGajiBonus = useCallback(async () => {
-    let q = supabase.from('gaji_bonus').select('*').order('timestamp', { ascending: false }).limit(500);
-    if (activeStoreId !== 'all') {
-      const targetStoreId = activeStoreId === 'all' && pantauStoreId ? pantauStoreId : activeStoreId;
-      if (targetStoreId !== 'all') {
-         q = q.eq('store_id', targetStoreId);
-      }
+    if (!googleUid) return;
+    const effectiveStoreId = activeStoreId !== 'all' ? activeStoreId : pantauStoreId;
+    if (!effectiveStoreId || effectiveStoreId === 'all') {
+      setGajiBonusList([]);
+      return;
     }
-    const { data, error } = await q;
+    const { data, error } = await supabase
+      .from('gaji_bonus')
+      .select('*')
+      .eq('user_id', googleUid)
+      .eq('store_id', effectiveStoreId)
+      .order('timestamp', { ascending: false })
+      .limit(500);
     if (!error && data) {
       setGajiBonusList(data);
     }
-  }, [activeStoreId, pantauStoreId]);
+  }, [activeStoreId, pantauStoreId, googleUid]);
 
   useEffect(() => {
     if (!googleUid) return;
@@ -5593,6 +5606,8 @@ const MainApp: React.FC<MainAppProps> = ({
                       googleEmail={googleEmail}
                       onUploadToCloud={handleUploadToCloud}
                       onDownloadFromCloud={handleDownloadFromCloud}
+                      gajiBonusList={gajiBonusList}
+                      fetchGajiBonus={fetchGajiBonus}
                       financialSettings={financialSettings}
                       onSaveFinancial={saveFinancial}
                       onSaveCashierSelf={handleSaveCashierSelf}
