@@ -246,6 +246,9 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
     if (parsed.catatanTambahan) {
       text += `Ket       : ${parsed.catatanTambahan.substring(0, 20)}\n`;
     }
+    if (parsed.penerima) {
+      text += `Penerima  : ${parsed.penerima.substring(0, 20)}\n`;
+    }
     text += formatReceiptDivider() + '\n';
 
     if (appFee > 0) {
@@ -326,6 +329,12 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
             {displaySubKategori && displayCatatanTambahan && (
               <div className="text-[9px] text-slate-500 font-medium tracking-tight truncate max-w-[180px] sm:max-w-[260px] leading-none">
                 {displayCatatanTambahan}
+              </div>
+            )}
+            {parsed.penerima && (
+              <div className="text-[9px] text-emerald-700 font-bold tracking-tight truncate max-w-[180px] sm:max-w-[260px] leading-none flex items-center gap-1">
+                <i className="fa-solid fa-user text-[7.5px]"></i>
+                <span className="truncate">{parsed.penerima}</span>
               </div>
             )}
             <div className="text-[9px] text-slate-500 font-bold tracking-tight leading-none mt-0.5">
@@ -524,6 +533,12 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
                   <div className="flex items-center justify-between text-[11px] pt-1 mt-0.5 border-t border-blue-200/50">
                     <span className="text-gray-400 font-medium">Ket. Tambahan:</span>
                     <span className="font-semibold text-gray-700 text-right">{parsed.catatanTambahan}</span>
+                  </div>
+                )}
+                {parsed.penerima && (
+                  <div className="flex items-center justify-between text-[11px] pt-1 mt-0.5 border-t border-blue-200/50">
+                    <span className="text-gray-400 font-medium">Penerima:</span>
+                    <span className="font-bold text-emerald-700 text-right">{parsed.penerima}</span>
                   </div>
                 )}
               </div>
@@ -739,6 +754,12 @@ const TransactionRow: React.FC<TransactionRowProps> = ({
                     <div className="flex justify-between items-start text-[10px]">
                       <span className="text-slate-500 font-sans font-bold">Ket  :</span>
                       <span className="text-slate-700 text-right flex-1 ml-2 break-words">{parsed.catatanTambahan}</span>
+                    </div>
+                  )}
+                  {parsed.penerima && (
+                    <div className="flex justify-between items-start text-[10px]">
+                      <span className="text-slate-500 font-sans font-bold">Penerima:</span>
+                      <span className="text-slate-700 text-right flex-1 ml-2 break-words">{parsed.penerima}</span>
                     </div>
                   )}
                 </div>

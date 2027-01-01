@@ -8004,8 +8004,8 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                     "flex-1 overflow-y-auto custom-scrollbar bg-slate-50",
                     isWideEdgeView
                       ? props.isPc
-                        ? "p-2.5 lg:p-3.5"
-                        : "px-1 pt-2 pb-24"
+                        ? "p-3 lg:p-4"
+                        : "px-3 pt-3 pb-24"
                       : props.isPc
                         ? "p-8 flex flex-col items-center"
                         : "p-5 pb-24"
@@ -8377,7 +8377,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
               {activeOwnerSubView === 'absen' && (
                 <div className="relative">
                   {/* FILTER BULAN DAN TABS - STICKY RESPONSIVE & SWIPEABLE JEMPOL */}
-                  <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md pt-1 pb-2.5 border-b border-gray-100/80 mb-3 space-y-2">
+                  <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md px-2.5 pt-2 pb-2.5 rounded-2xl border border-gray-100 shadow-xs mb-3 space-y-2">
                     {/* Baris 1: Periode Kehadiran & Tombol Akses Cepat Album Selfie */}
                     <div className="flex items-center justify-between gap-2 px-0.5">
                       <div className="flex items-center gap-2 min-w-0">

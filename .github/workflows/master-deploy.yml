@@ -101,18 +101,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success()
         with:
-          tag_name: v1.7.8
-          name: "ALFAZA ALPHA POS v1.7.8"
+          tag_name: v1.7.9
+          name: "ALFAZA ALPHA POS v1.7.9"
           body: |
-            ### Pembaruan Aplikasi v1.7.8
-            - **Aset Bank, Laci Kasir & Rekap Modal:**
-              - Penambahan ringkasan **Rekap Modal & Pemakaian** (`Total Modal`, `Modal Bank`, `Modal Laci`, `Total Terpakai`, dan `Sisa Bank + Laci`) dengan popup rincian lengkap 1 kolom yang mudah dibaca di layar HP.
-              - Penyelarasan tinggi kartu **Aset Bank** & **Laci Kasir** serta penyatuan baris kontrol **Dompet ON/OFF** & **Filter Kasir** menjadi 2 kolom minimalis sejajar di HP.
-            - **SDM, Absen Kasir & Penggajian:**
-              - Pengaturan awal gaji kasir **1x / 2x / 3x sebulan** per akun kasir (khusus Owner, tersembunyi dari login kasir), tombol pintas ke setting gaji dari menu Gajih, serta filter **per toko** & fitur **Edit / Hapus** di Riwayat Gaji.
-              - Fitur **Maafkan Keterlambatan** (1 klik di Rincian Telat & toggle di Edit Absensi) serta tampilan **Absen, Gajih, Izin, Catatan** yang dibuat lebih lebar/full tepi layar.
-            - **Form Transaksi & Navigasi:**
-              - Shortcut tombol **CLOSING** di beranda & navbar form transaksi, perapihan tombol aksi, dan rekap durasi telat kasir.
+            ### Pembaruan Aplikasi v1.7.9
+            - **Form Transaksi (Tema 1, 2 & 3):**
+              - Mengganti daftar preset inline yang memenuhi layar dengan **Popup Preset** berkolom pencarian dan **filter cepat pintar** (filter operator otomatis untuk Pulsa/Data, nominal untuk Token/PLN, serta kata kunci/brand relevan untuk layanan lain).
+              - Popup preset terbuka otomatis setelah memilih sub-layanan yang memiliki preset, dan bisa dibuka ulang lewat tombol **`PRESET`** di sebelah kiri dalam kolom keterangan.
+              - Menambah kolom minimalis **Rincian Penerima** (tampilan awal 1 baris, otomatis menjadi 2 baris saat diisi) lengkap dengan popup **Kontak Penerima** (pencarian, tambah kontak baru sinkron Supabase, pakai sekali, hapus cepat) dan tag `[PENERIMA:...]` yang tampil rapi di **Riwayat** dan **Nota/Struk**.
+            - **Tampilan Absen, Gajih, Izin & Catatan:**
+              - Memberi jarak tepi (padding) yang lebih nyaman ke dalam (`px-3` mobile, `p-3 lg:p-4` PC) agar tidak mepet tepi layar dan selaras dengan halaman Riwayat.
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

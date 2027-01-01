@@ -838,6 +838,8 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                               {(() => {
                                 const fin = getTransactionFinancials(t, customLabels);
                                 const appFee = fin.appFee;
+                                const penerimaMatch = (t.keterangan || '').match(/\[\s*penerima:([^\]]+)\]/i);
+                                const penerimaText = penerimaMatch ? penerimaMatch[1].trim() : '';
                                 const cleanKet = (t.keterangan || '')
                                   .replace(/\[\s*fee_app:\d+\s*\]/gi, '')
                                   .replace(/\[\s*fee_net\s*\]/gi, '')
@@ -846,12 +848,20 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                                   .replace(/\[\s*admin[_\s]dalam\s*\]/gi, '')
                                   .replace(/\[\s*split:[^\]]*\]/gi, '')
                                   .replace(/\[\s*sys:[^\]]*\]/gi, '')
+                                  .replace(/\[\s*penerima:[^\]]*\]/gi, '')
+                                  .replace(/\[\s*masuk_app:[^\]]*\]/gi, '')
+                                  .replace(/\[\s*tarik_id:[^\]]*\]/gi, '')
                                   .trim();
                                 return (
                                   <>
                                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate" title={t.keterangan}>
                                       {cleanKet || '-'}
                                     </span>
+                                    {penerimaText && (
+                                      <span className="text-[8px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 px-1.5 py-0.2 rounded font-bold border border-emerald-200 dark:border-emerald-900/40 truncate max-w-[160px]" title={penerimaText}>
+                                        <i className="fa-solid fa-user text-[7px] mr-1"></i>{penerimaText}
+                                      </span>
+                                    )}
                                     {appFee > 0 && (
                                       <span className="text-[7px] bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 px-1 py-0.2 rounded font-black border border-amber-200 dark:border-amber-900/30">
                                         FEE: {appFee.toLocaleString('id-ID')}

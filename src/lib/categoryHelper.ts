@@ -887,6 +887,7 @@ export interface ParsedTransactionDetails {
   sumberTransaksi: string;
   layananProduk: string;
   catatanTambahan: string;
+  penerima?: string;
   baris1Judul: string;
   baris2Sub: string;
   baris3Catatan: string;
@@ -916,6 +917,10 @@ export const parseTransactionDetails = (
   const sysId = getTransactionSystemId(tx, labels);
   const rawKet = (tx.keterangan || '').trim();
 
+  // Ekstrak tag penerima [PENERIMA:...]
+  const penerimaMatch = rawKet.match(/\[\s*penerima:([^\]]+)\]/i);
+  const penerima = penerimaMatch ? penerimaMatch[1].trim() : '';
+
   // Bersihkan semua technical tags
   const cleanKet = rawKet
     .replace(/\[\s*non[_\s]tunai\s*\]/gi, '')
@@ -932,6 +937,7 @@ export const parseTransactionDetails = (
     .replace(/\[\s*masuk_app:[^\]]+\]/gi, '')
     .replace(/\[\s*tarik_id:[^\]]+\]/gi, '')
     .replace(/\[\s*split:[^\]]+\]/gi, '')
+    .replace(/\[\s*penerima:[^\]]+\]/gi, '')
     .trim();
 
   const lines = cleanKet.split('\n').map(l => l.trim()).filter(Boolean);
@@ -1008,6 +1014,7 @@ export const parseTransactionDetails = (
       sumberTransaksi: 'Tunai Laci Kasir',
       layananProduk: metode,
       catatanTambahan: note,
+      penerima,
       baris1Judul: 'TARIK TUNAI',
       baris2Sub: metode,
       baris3Catatan: note
@@ -1032,6 +1039,7 @@ export const parseTransactionDetails = (
       sumberTransaksi: '-',
       layananProduk: finalItem,
       catatanTambahan: manualNotes,
+      penerima,
       baris1Judul: katName.toUpperCase(),
       baris2Sub: finalItem,
       baris3Catatan: manualNotes
@@ -1102,6 +1110,7 @@ export const parseTransactionDetails = (
     sumberTransaksi: sumberNama,
     layananProduk: targetLayanan,
     catatanTambahan: manualNotes,
+    penerima,
     baris1Judul: sumberNama.toUpperCase(),
     baris2Sub: targetLayanan,
     baris3Catatan: manualNotes

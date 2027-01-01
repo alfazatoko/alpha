@@ -32,6 +32,12 @@ import {
   type TarikSlotConfig,
   parseTransactionDetails 
 } from '../lib/categoryHelper'
+import {
+  PresetPickerModal,
+  KontakPickerModal,
+  RincianPenerimaField,
+  getMatchingPresetsForContext
+} from './TransactionPickerModals'
 
 const SUMBER_APLIKASI_BANK = TRANSFER_CHANNELS.map(c => ({
   id: c.id,
@@ -346,6 +352,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false)
   const [showMultiPayInfo, setShowMultiPayInfo] = useState(false)
   const [showTarikMasukInfo, setShowTarikMasukInfo] = useState(false)
+  const [penerima, setPenerima] = useState('')
+  const [isPresetModalOpen, setIsPresetModalOpen] = useState(false)
+  const [isKontakModalOpen, setIsKontakModalOpen] = useState(false)
   const [orderKuotaMode, setOrderKuotaMode] = useState<'MODAL_JUAL' | 'NOMINAL_ADMIN'>(() => {
     const username = localStorage.getItem('alphaPro_username') || 'unknown';
     const isExplicit = localStorage.getItem(`app_order_kuota_explicit_${username}`) === 'true';
@@ -1630,6 +1639,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     // 3. Set Keterangan produk: Simpan nama preset apa adanya (misal MAXIM ISI 40 / TOKEN LISTRIK 20K)
     setKeterangan(cleanPKet.toUpperCase());
     setIsKetAuto(true);
+    setIsPresetModalOpen(false);
 
     // 4. Set Nominal & Admin (Modal & Jual)
     if (hasPresetPricing) {
@@ -1706,6 +1716,11 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
     if (activeMode === 'DIGITAL' && selectedTujuanFee > 0 && !finalKeteranganBase.includes('[FEE_APP:')) {
       finalKeteranganBase += ` [FEE_APP:${selectedTujuanFee}]`;
+    }
+
+    const cleanPenerima = penerima.replace(/[\[\]]/g, '').trim();
+    if (cleanPenerima && !/\[PENERIMA:/i.test(finalKeteranganBase)) {
+      finalKeteranganBase += ` [PENERIMA:${cleanPenerima}]`;
     }
 
     if (activeMode === 'AKSESORIS') {
@@ -1865,6 +1880,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       setNominal('')
       setAdmin('')
       setKeterangan('')
+      setPenerima('')
       setNominalCashSplit('')
       setNominalNonTunaiSplit('')
       setSelectedTujuanFee(0)
@@ -2242,6 +2258,15 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* KARTU UTAMA TEMA 1: KETERANGAN + NOMINAL/ADMIN + MULTI PAY + SIMPAN + RINGKASAN */}
         <div className="mx-1.5 sm:mx-2 mb-2 bg-[#eef5ff] rounded-[24px] border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-2.5 py-2.5 space-y-2">
+        <div className="mb-1.5">
+          <RincianPenerimaField
+            value={penerima}
+            onChange={setPenerima}
+            onOpenKontak={() => setIsKontakModalOpen(true)}
+            compact
+          />
+        </div>
+
         <div className="relative group">
           <div className="rounded-xl px-0.5">
             <div className="flex justify-between items-center mb-1.5">
@@ -2272,86 +2297,43 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                   {autoTextPrefix}
                 </div>
               )}
-              <textarea 
-                ref={keteranganRef}
-                onFocus={handleInputFocus}
-                rows={isKetAuto ? 1 : 2} 
-                placeholder={isLainnyaActive ? "Wajib tulis nama layanan / bank / produk disini..." : "Keterangan tambahan (opsional)..."} 
-                value={activeMode === 'TARIK' && keterangan.startsWith('TARIK_TUNAI|') ? keterangan.substring(12) : keterangan}
-                onChange={(e) => {
-                  const val = e.target.value ? e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1) : '';
-                  setKeterangan(val);
-                  setErrorMsg(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    setTimeout(() => {
-                      nominalRef.current?.focus();
-                      nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }, 10);
-                  }
-                }}
-                className="w-full resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[20px]"
-              ></textarea>
+              <div className="flex items-start gap-2">
+                {(activeMode === 'DIGITAL' || activeMode === 'TARIK') && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPresetModalOpen(true)}
+                    className="shrink-0 mt-0.5 px-2 py-0.5 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer"
+                    title="Pilih Preset"
+                  >
+                    <i className="fa-solid fa-bolt text-[8px]"></i>
+                    <span>PRESET</span>
+                  </button>
+                )}
+                <textarea 
+                  ref={keteranganRef}
+                  onFocus={handleInputFocus}
+                  rows={isKetAuto ? 1 : 2} 
+                  placeholder={isLainnyaActive ? "Wajib tulis nama layanan / bank / produk disini..." : "Keterangan tambahan (opsional)..."} 
+                  value={activeMode === 'TARIK' && keterangan.startsWith('TARIK_TUNAI|') ? keterangan.substring(12) : keterangan}
+                  onChange={(e) => {
+                    const val = e.target.value ? e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1) : '';
+                    setKeterangan(val);
+                    setErrorMsg(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      setTimeout(() => {
+                        nominalRef.current?.focus();
+                        nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }, 10);
+                    }
+                  }}
+                  className="w-full flex-1 resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[20px]"
+                ></textarea>
+              </div>
             </div>
           </div>
-
-          {/* Autocomplete Suggestions */}
-          {presets && presets.length > 0 && (activeMode === 'DIGITAL' || activeMode === 'TARIK') && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {(() => {
-                const safeKet = keterangan || selectedTujuan || selectedBank || '';
-                const safeKat = kategori || '';
-                const cleanQuery = safeKet.toUpperCase()
-                  .replace(safeKat.toUpperCase(), '')
-                  .replace(/=/g, '')
-                  .replace(/-/g, '')
-                  .replace(/>/g, '')
-                  .trim()
-                  .toLowerCase();
-                const searchWords = cleanQuery.split(/\s+/).filter(Boolean);
-                
-                // Only show if user has typed something and there's a match
-                if (searchWords.length === 0) return null;
-                
-                const safeKatSysId = resolveSystemId(safeKat, customLabels);
-                const filtered = presets.filter(p => {
-                  if (!p || p.id?.startsWith?.('_') || typeof p.keterangan !== 'string' || !p.keterangan.trim()) return false;
-                  const pCat = p.kategori || 'Order Kuota';
-                  const pKetLower = p.keterangan.toLowerCase();
-                  const pSysId = resolveSystemId(pCat, customLabels);
-                  const catMatch = pCat.toLowerCase() === safeKat.toLowerCase() || (pSysId !== 'OTHER' && pSysId === safeKatSysId);
-                  return catMatch && searchWords.every(w => pKetLower.includes(w));
-                });
-                
-                if (filtered.length === 0) return null;
-                
-                return filtered.map(p => {
-                  const pCat = p.kategori || 'Order Kuota';
-                  const pKet = p.keterangan || '';
-                  const pModal = Number(p.modal) || 0;
-                  const pJual = Number(p.jual) || 0;
-                  const pSysId = resolveSystemId(pCat, customLabels);
-                  const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleSelectPresetItem(p)}
-                      className="bg-purple-100 hover:bg-purple-200 text-purple-700 text-[9px] font-black uppercase tracking-tighter px-2 py-1 rounded-md transition-all text-left cursor-pointer"
-                    >
-                      {isOrderKuota
-                        ? (orderKuotaMode === 'NOMINAL_ADMIN' 
-                            ? `${pKet} (Nom:${pModal / 1000}k Adm:${Math.max(0, pJual - pModal) / 1000}k)` 
-                            : `${pKet} (M:${pModal / 1000}k J:${pJual / 1000}k)`)
-                        : pKet}
-                    </button>
-                  );
-                })
-              })()}
-            </div>
-          )}
         </div>
 
         {/* PAYMENT MODE TOGGLE FOR AKSESORIS */}
@@ -2913,6 +2895,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* KARTU UTAMA TERPADU: KETERANGAN + NOMINAL/ADMIN + MULTI PAY + SIMPAN */}
         <div className="mx-1.5 sm:mx-2 mb-2 bg-[#eef5ff] rounded-[24px] border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-2.5 py-2.5 space-y-2">
+        {/* RINCIAN PENERIMA */}
+        <RincianPenerimaField
+          value={penerima}
+          onChange={setPenerima}
+          onOpenKontak={() => setIsKontakModalOpen(true)}
+          compact
+        />
+
         {/* KETERANGAN */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
@@ -2961,79 +2951,42 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 {autoTextPrefix}
               </div>
             )}
-            <textarea 
-              ref={keteranganRef}
-              onFocus={handleInputFocus}
-              rows={1}
-              placeholder={isLainnyaActive ? "Wajib tulis nama layanan / bank / produk disini..." : "Keterangan tambahan (opsional)..."}
-              value={activeMode === 'TARIK' && keterangan.startsWith('TARIK_TUNAI|') ? keterangan.substring(12) : keterangan}
-              onChange={(e) => {
-                const val = e.target.value ? e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1) : '';
-                setKeterangan(val);
-                setErrorMsg(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  setTimeout(() => {
-                    nominalRef.current?.focus();
-                    nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }, 10);
-                }
-              }}
-              className="w-full resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[18px]"
-            ></textarea>
+            <div className="flex items-start gap-2">
+              {(activeMode === 'DIGITAL' || activeMode === 'TARIK') && (
+                <button
+                  type="button"
+                  onClick={() => setIsPresetModalOpen(true)}
+                  className="shrink-0 px-2 py-0.5 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Pilih Preset"
+                >
+                  <i className="fa-solid fa-bolt text-[8px]"></i>
+                  <span>PRESET</span>
+                </button>
+              )}
+              <textarea 
+                ref={keteranganRef}
+                onFocus={handleInputFocus}
+                rows={1}
+                placeholder={isLainnyaActive ? "Wajib tulis nama layanan / bank / produk disini..." : "Keterangan tambahan (opsional)..."}
+                value={activeMode === 'TARIK' && keterangan.startsWith('TARIK_TUNAI|') ? keterangan.substring(12) : keterangan}
+                onChange={(e) => {
+                  const val = e.target.value ? e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1) : '';
+                  setKeterangan(val);
+                  setErrorMsg(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setTimeout(() => {
+                      nominalRef.current?.focus();
+                      nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 10);
+                  }
+                }}
+                className="w-full flex-1 resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[18px]"
+              ></textarea>
+            </div>
           </div>
-
-          {/* Autocomplete Suggestions */}
-          {presets && presets.length > 0 && (activeMode === 'DIGITAL' || activeMode === 'TARIK') && (() => {
-            const safeKet = keterangan || selectedTujuan || selectedBank || '';
-            const safeKat = kategori || '';
-            const cleanQuery = safeKet.toUpperCase()
-              .replace(safeKat.toUpperCase(), '')
-              .replace(/=/g, '')
-              .replace(/-/g, '')
-              .replace(/>/g, '')
-              .trim()
-              .toLowerCase();
-            const searchWords = cleanQuery.split(/\s+/).filter(Boolean);
-            if (searchWords.length === 0) return null;
-            const safeKatSysId = resolveSystemId(safeKat, customLabels);
-            const filtered = presets.filter(p => {
-              if (!p || p.id?.startsWith?.('_') || typeof p.keterangan !== 'string' || !p.keterangan.trim()) return false;
-              const pCat = p.kategori || 'Order Kuota';
-              const pKetLower = p.keterangan.toLowerCase();
-              const pSysId = resolveSystemId(pCat, customLabels);
-              const catMatch = pCat.toLowerCase() === safeKat.toLowerCase() || (pSysId !== 'OTHER' && pSysId === safeKatSysId);
-              return catMatch && searchWords.every(w => pKetLower.includes(w));
-            });
-            if (filtered.length === 0) return null;
-            
-            return (
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {filtered.map(p => {
-                  const pCat = p.kategori || 'Order Kuota';
-                  const pKet = p.keterangan || '';
-                  const pModal = Number(p.modal) || 0;
-                  const pJual = Number(p.jual) || 0;
-                  const pSysId = resolveSystemId(pCat, customLabels);
-                  const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleSelectPresetItem(p)}
-                      className="bg-[#faf5ff] hover:bg-purple-100 border border-purple-100 text-purple-700 text-[10px] font-black uppercase tracking-wide px-2.5 py-1 rounded-xl transition-all text-left shadow-xs cursor-pointer"
-                    >
-                      {isOrderKuota
-                        ? `${pKet} (Nom:${pModal / 1000}k Adm:${Math.max(0, pJual - pModal) / 1000}k)` 
-                        : pKet}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })()}
         </div>
 
         {/* AKSESORIS PAY MODE */}
@@ -3392,6 +3345,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* KETERANGAN ROW */}
         <div className="mb-4 px-5">
+          <div className="mb-2">
+            <RincianPenerimaField
+              value={penerima}
+              onChange={setPenerima}
+              onOpenKontak={() => setIsKontakModalOpen(true)}
+            />
+          </div>
           <div className="flex justify-between items-center mb-2 px-1">
             <label className="text-[10px] font-black text-[#334155] tracking-widest flex items-center gap-1.5">
               <i className="fa-solid fa-align-left text-gray-400"></i> KETERANGAN
@@ -3417,79 +3377,42 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                 {autoTextPrefix}
               </div>
             )}
-            <textarea 
-              ref={keteranganRef}
-              onFocus={handleInputFocus}
-              rows={isKetAuto ? 1 : 2}
-              placeholder={isLainnyaActive ? "Wajib tulis nama layanan / bank / produk disini..." : "Keterangan tambahan (opsional)..."} 
-              value={activeMode === 'TARIK' && keterangan.startsWith('TARIK_TUNAI|') ? keterangan.substring(12) : keterangan}
-              onChange={(e) => {
-                const val = e.target.value ? e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1) : '';
-                setKeterangan(val);
-                setErrorMsg(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  setTimeout(() => {
-                    nominalRef.current?.focus();
-                    nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }, 10);
-                }
-              }}
-              className="w-full resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[24px]"
-            ></textarea>
-          </div>
-          {/* Autocomplete Suggestions */}
-          {presets && presets.length > 0 && (activeMode === 'DIGITAL' || activeMode === 'TARIK') && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5 px-1">
-              {(() => {
-                const safeKet = keterangan || selectedTujuan || selectedBank || '';
-                const safeKat = kategori || '';
-                const cleanQuery = safeKet.toUpperCase()
-                  .replace(safeKat.toUpperCase(), '')
-                  .replace(/=/g, '')
-                  .replace(/-/g, '')
-                  .replace(/>/g, '')
-                  .trim()
-                  .toLowerCase();
-                const searchWords = cleanQuery.split(/\s+/).filter(Boolean);
-                if (searchWords.length === 0) return null;
-                const safeKatSysId = resolveSystemId(safeKat, customLabels);
-                const filtered = presets.filter(p => {
-                  if (!p || p.id?.startsWith?.('_') || typeof p.keterangan !== 'string' || !p.keterangan.trim()) return false;
-                  const pCat = p.kategori || 'Order Kuota';
-                  const pKetLower = p.keterangan.toLowerCase();
-                  const pSysId = resolveSystemId(pCat, customLabels);
-                  const catMatch = pCat.toLowerCase() === safeKat.toLowerCase() || (pSysId !== 'OTHER' && pSysId === safeKatSysId);
-                  return catMatch && searchWords.every(w => pKetLower.includes(w));
-                });
-                if (filtered.length === 0) return null;
-                return filtered.map(p => {
-                  const pCat = p.kategori || 'Order Kuota';
-                  const pKet = p.keterangan || '';
-                  const pModal = Number(p.modal) || 0;
-                  const pJual = Number(p.jual) || 0;
-                  const pSysId = resolveSystemId(pCat, customLabels);
-                  const isOrderKuota = isChannelPpob(pSysId, customLabels) || pCat.toLowerCase() === 'order kuota' || pCat.toLowerCase() === 'sinergi pulsa';
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleSelectPresetItem(p)}
-                      className="bg-[#faf5ff] hover:bg-purple-100 border border-purple-100 text-purple-700 text-[9px] font-black uppercase tracking-wide px-2.5 py-1.5 rounded-xl transition-all text-left shadow-sm cursor-pointer"
-                    >
-                      {isOrderKuota 
-                        ? (isCurrentNominalAdmin 
-                            ? `${pKet} (Nom:${pModal / 1000}k Adm:${Math.max(0, pJual - pModal) / 1000}k)` 
-                            : `${pKet} (M:${pModal / 1000}k J:${pJual / 1000}k)`)
-                        : pKet}
-                    </button>
-                  );
-                })
-              })()}
+            <div className="flex items-start gap-2">
+              {(activeMode === 'DIGITAL' || activeMode === 'TARIK') && (
+                <button
+                  type="button"
+                  onClick={() => setIsPresetModalOpen(true)}
+                  className="shrink-0 px-2 py-0.5 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Pilih Preset"
+                >
+                  <i className="fa-solid fa-bolt text-[8px]"></i>
+                  <span>PRESET</span>
+                </button>
+              )}
+              <textarea 
+                ref={keteranganRef}
+                onFocus={handleInputFocus}
+                rows={isKetAuto ? 1 : 2}
+                placeholder={isLainnyaActive ? "Wajib tulis nama layanan / bank / produk disini..." : "Keterangan tambahan (opsional)..."} 
+                value={activeMode === 'TARIK' && keterangan.startsWith('TARIK_TUNAI|') ? keterangan.substring(12) : keterangan}
+                onChange={(e) => {
+                  const val = e.target.value ? e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1) : '';
+                  setKeterangan(val);
+                  setErrorMsg(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setTimeout(() => {
+                      nominalRef.current?.focus();
+                      nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 10);
+                  }
+                }}
+                className="w-full flex-1 resize-none text-[11px] font-bold text-gray-700 bg-transparent outline-none p-0 min-h-[24px]"
+              ></textarea>
             </div>
-          )}
+          </div>
         </div>
 
         {/* PAYMENT MODE TOGGLE FOR AKSESORIS - TEMA 3 */}
@@ -4474,10 +4397,15 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
                             }
                             setKeterangan(''); // Keterangan manual dibiarkan bersih / kosong
                             setClassicPopupMode(null);
-                            setTimeout(() => {
-                              nominalRef.current?.focus();
-                              nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }, 150);
+                            const matchedPresets = getMatchingPresetsForContext(presets, kategori, item.name, customLabels);
+                            if (matchedPresets.length > 0) {
+                              setTimeout(() => setIsPresetModalOpen(true), 80);
+                            } else {
+                              setTimeout(() => {
+                                nominalRef.current?.focus();
+                                nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              }, 150);
+                            }
                           }} 
                           className={cn(
                             "w-full flex flex-col items-center justify-center p-2 border rounded-[14px] transition-all group shadow-sm bg-white relative",
@@ -5112,6 +5040,33 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         </div>,
         document.body
       )}
+      <PresetPickerModal
+        isOpen={isPresetModalOpen}
+        onClose={() => setIsPresetModalOpen(false)}
+        onSelect={handleSelectPresetItem}
+        onManual={() => {
+          setIsPresetModalOpen(false);
+          setTimeout(() => {
+            nominalRef.current?.focus();
+            nominalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 100);
+        }}
+        presets={presets}
+        kategori={kategori}
+        subTujuan={sumberAplikasi === 'BANK' ? selectedBank : selectedTujuan}
+        customLabels={customLabels}
+        isCurrentNominalAdmin={isCurrentNominalAdmin}
+        contextTitle={autoTextPrefix}
+      />
+
+      <KontakPickerModal
+        isOpen={isKontakModalOpen}
+        onClose={() => setIsKontakModalOpen(false)}
+        onSelect={(formatted) => setPenerima(formatted)}
+        onClear={() => setPenerima('')}
+        currentValue={penerima}
+        activeStoreId={effectiveStoreId}
+      />
     </div>
 
   )
