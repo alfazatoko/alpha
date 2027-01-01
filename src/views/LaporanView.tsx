@@ -34,6 +34,7 @@ import {
   isWalletModeEnabled,
   resolveWalletEndpoint,
   resolveClosingChannelEndpoint,
+  extractAdminPindahFee,
   type TransferSystemId
 } from '../lib/categoryHelper'
 
@@ -858,10 +859,12 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     currentTotalSaldoKasLama,
     currentTotalSaldoKas,
     currentTxCount,
-    currentUangMasuk
+    currentUangMasuk,
+    totalBiayaAdminPindah
   } = useMemo(() => {
     const isiBank = sum(props.transactions.filter(t => t.kategori === 'Isi Saldo Bank'));
     const walletDeltas = sumWalletCashAndBankDeltas(props.transactions, customLabels);
+    const biayaAdminPindah = props.transactions.reduce((s, t) => s + extractAdminPindahFee(t), 0);
     const penjualanDigital = sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels) && !(t.keterangan || '').includes('[KHUSUS]') && !(t.keterangan || '').includes('[NON_TUNAI]')));
     const saldoBank = isiBank - sumModalRiil(props.transactions.filter(t => isDigitalTransferTx(t, customLabels))) + walletDeltas.bankDelta;
 
@@ -905,7 +908,8 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
       currentTotalSaldoKasLama: totalSaldoKasLama,
       currentTotalSaldoKas: totalSaldoKas,
       currentTxCount: txCount,
-      currentUangMasuk: uangMasuk
+      currentUangMasuk: uangMasuk,
+      totalBiayaAdminPindah: biayaAdminPindah
     };
   }, [props.transactions, customLabels, props.kasModal, totalTunaiVoucher]);
 
@@ -1352,6 +1356,9 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
         drawPDFJurnalRow('1. Modal Saldo Bank (Isi)', 'Total pengisian/setoran saldo hari ini', currentIsiBank);
         drawPDFJurnalRow('2. Penjualan Digital', 'Saldo Bank yang sudah terpakai', currentPenjualanDigital, true);
+        if (totalBiayaAdminPindah > 0) {
+          drawPDFJurnalRow('   Biaya Admin Pindah Saldo', 'Potongan transfer antar dompet', totalBiayaAdminPindah, true);
+        }
         drawPDFJurnalRow('3. Sisa Saldo (Buku)', 'Uang seharusnya di bank', currentSaldoBank);
         drawPDFJurnalRow('4. Saldo Real App (HP)', "Input menu 'Isi Saldo'", props.saldoReal);
 
@@ -1549,6 +1556,9 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
         lines.push(`⚖️ *JURNAL PENYESUAIAN SALDO*`);
         lines.push(`• 1. Modal Saldo Bank (Isi): ${formatRupiah(currentIsiBank)}`);
         lines.push(`• 2. Penjualan Digital: -${formatRupiah(currentPenjualanDigital)}`);
+        if (totalBiayaAdminPindah > 0) {
+          lines.push(`• Biaya Admin Pindah Saldo: -${formatRupiah(totalBiayaAdminPindah)}`);
+        }
         lines.push(`• 3. Sisa Saldo (Buku): ${formatRupiah(currentSaldoBank)}`);
         lines.push(`• 4. Saldo Real HP: ${formatRupiah(props.saldoReal)}`);
 
@@ -1835,9 +1845,13 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
     const zeroRows = perAppClosingRows.filter(r => r.isKosongZero);
     const displayedWalletRows = showAllZeroWallets ? perAppClosingRows : priorityRows;
     const mismatchCount = priorityRows.filter(r => r.selisih !== 0).length;
+    const totalBukuKroscek = perAppClosingRows.reduce((s, r) => s + r.saldoSistem, 0);
+    const totalRealKroscek = perAppClosingRows.reduce((s, r) => s + r.saldoReal, 0);
+    const totalSelisihKroscek = totalRealKroscek - totalBukuKroscek;
+    const formatNoRp = (val: number) => formatRupiah(val).replace(/^Rp\s*/i, '');
 
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-700/70 overflow-hidden">
+      <div className={cn("bg-white dark:bg-slate-800 shadow-sm border border-slate-200/80 dark:border-slate-700/70 overflow-hidden", props.isPc ? "rounded-3xl" : "rounded-2xl")}>
         {/* Top Accent Strip */}
         <div
           className={cn(
@@ -1852,18 +1866,18 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           )}
         />
 
-        <div className="p-4 sm:p-5 space-y-3.5">
+        <div className={cn(props.isPc ? "p-5 space-y-3.5" : "px-1 py-2.5 space-y-2")}>
           {/* Header Row */}
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-2xl bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center text-sm shrink-0 shadow-xs">
+          <div className={cn("flex items-center justify-between gap-1.5", !props.isPc && "px-0.5")}>
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <div className={cn("rounded-xl bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center shrink-0 shadow-xs", props.isPc ? "w-9 h-9 text-sm rounded-2xl" : "w-7 h-7 text-xs")}>
                 <i className="fa-solid fa-scale-balanced"></i>
               </div>
-              <div className="min-w-0">
-                <h3 className="font-black text-xs sm:text-sm text-slate-800 dark:text-slate-100 tracking-wider uppercase truncate">
+              <div className="min-w-0 flex-1">
+                <h3 className={cn("font-black text-slate-800 dark:text-slate-100 uppercase leading-tight", props.isPc ? "text-sm tracking-wider" : "text-[10.5px] tracking-tight")}>
                   Jurnal Penyesuaian Saldo
                 </h3>
-                <p className="text-[10px] text-slate-400 font-bold truncate">
+                <p className={cn("text-slate-400 font-bold leading-tight mt-0.5", props.isPc ? "text-[10px]" : "text-[9px]")}>
                   Audit Buku Sistem vs Real HP ({perAppClosingRows.length} dompet aktif)
                 </p>
               </div>
@@ -1873,46 +1887,65 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               <button
                 type="button"
                 onClick={() => setShowSaldoRealModal(true)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 transition-all shrink-0 cursor-pointer"
+                className={cn(
+                  "rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase flex items-center gap-1 shadow-sm active:scale-95 transition-all shrink-0 cursor-pointer whitespace-nowrap",
+                  props.isPc ? "px-2.5 py-1.5 text-[10px] tracking-wider" : "px-2 py-1.5 text-[9px] tracking-tight"
+                )}
                 title="Input atau perbarui saldo closing aplikasi"
               >
-                <i className="fa-solid fa-pen-to-square text-[10px]"></i>
+                <i className="fa-solid fa-pen-to-square text-[9px]"></i>
                 <span>{hasClosingInput ? 'Update' : 'Input Closing'}</span>
               </button>
             )}
           </div>
 
           {/* Arus Saldo Masuk & Penjualan Digital */}
-          <div className="grid grid-cols-2 gap-2">
-            <div className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/60">
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="px-2 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/60">
               <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
                 + Modal / Isi Saldo
               </span>
-              <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 tabular-nums mt-0.5 block">
+              <span className={cn("font-black text-slate-800 dark:text-slate-100 tabular-nums mt-0.5 block", props.isPc ? "text-sm" : "text-xs")}>
                 {formatRupiah(currentIsiBank)}
               </span>
             </div>
 
-            <div className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/60">
+            <div className="px-2 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/60">
               <span className="text-[9px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-wider block">
                 - Penjualan Digital
               </span>
-              <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 tabular-nums mt-0.5 block">
+              <span className={cn("font-black text-slate-800 dark:text-slate-100 tabular-nums mt-0.5 block", props.isPc ? "text-sm" : "text-xs")}>
                 -{formatRupiah(currentPenjualanDigital)}
               </span>
             </div>
           </div>
 
+          {totalBiayaAdminPindah > 0 && (
+            <div className="px-2 py-1.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[9px] font-black text-amber-800 dark:text-amber-300 uppercase tracking-wider block">
+                  - Biaya Admin Pindah Saldo
+                </span>
+                <span className="text-[8px] font-bold text-amber-700/80 dark:text-amber-400/80 block truncate">
+                  Biaya transfer antar dompet (sudah kurangi Saldo Buku &amp; Laba)
+                </span>
+              </div>
+              <span className={cn("font-black text-rose-600 dark:text-rose-400 tabular-nums shrink-0", props.isPc ? "text-sm" : "text-xs")}>
+                -{formatRupiah(totalBiayaAdminPindah)}
+              </span>
+            </div>
+          )}
+
           {/* Perbandingan Utama: Saldo Buku vs Saldo Real HP */}
-          <div className="grid grid-cols-2 gap-2">
-            <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/50">
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="px-2 py-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/50">
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[9px] font-black text-blue-700 dark:text-blue-400 uppercase tracking-wider">
                   Saldo Buku
                 </span>
                 <i className="fa-solid fa-book-open text-[10px] text-blue-500"></i>
               </div>
-              <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums mt-1 leading-tight">
+              <p className={cn("font-black text-slate-900 dark:text-white tabular-nums mt-1 leading-tight", props.isPc ? "text-base" : "text-sm")}>
                 {formatRupiah(currentSaldoBank)}
               </p>
               <span className="text-[8.5px] font-bold text-slate-400 block mt-0.5">Hitungan sistem</span>
@@ -1921,7 +1954,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <div
               onClick={() => props.onUpdateSaldoReal && setShowSaldoRealModal(true)}
               className={cn(
-                "p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50",
+                "px-2 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50",
                 props.onUpdateSaldoReal && "cursor-pointer hover:border-emerald-400 transition-colors"
               )}
             >
@@ -1931,7 +1964,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 </span>
                 <i className="fa-solid fa-mobile-screen text-[10px] text-emerald-600"></i>
               </div>
-              <p className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-1 leading-tight">
+              <p className={cn("font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-1 leading-tight", props.isPc ? "text-base" : "text-sm")}>
                 {formatRupiah(props.saldoReal)}
               </p>
               <span className="text-[8.5px] font-bold text-slate-400 block mt-0.5">
@@ -1942,7 +1975,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
 
           {/* Banner Status Audit Total */}
           <div className={cn(
-            "px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 border",
+            "px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 border",
             isKlop
               ? "bg-emerald-600 border-emerald-500 text-white"
               : isSurplus
@@ -1968,16 +2001,16 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
               </p>
             </div>
             <div className="text-right shrink-0">
-              <span className="text-xs sm:text-sm font-black tabular-nums block">
+              <span className={cn("font-black tabular-nums block", props.isPc ? "text-sm" : "text-xs")}>
                 {isKlop ? '✓ Rp 0' : `${selisih > 0 ? '+' : ''}${formatRupiah(selisih)}`}
               </span>
             </div>
           </div>
 
-          {/* Rincian Kroscek 10 Dompet Aktif (Langsung Terbuka - Opsi 3A) */}
+          {/* Rincian Kroscek 10 Dompet Aktif (Tabel 4 Kolom Sejajar Mepet Pinggir + Baris Total) */}
           {walletMode && perAppClosingRows.length > 0 && (
-            <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/40 overflow-hidden">
-              <div className="px-3 py-2 border-b border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2">
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/40 overflow-hidden">
+              <div className={cn("py-1.5 border-b border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2", props.isPc ? "px-3" : "px-1.5")}>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
                     Kroscek 10 Dompet Aplikasi
@@ -1988,59 +2021,101 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                     </span>
                   )}
                 </div>
-                <span className="text-[8.5px] font-bold text-slate-400 shrink-0">Buku vs Real HP</span>
+                <span className="text-[8px] font-bold text-slate-400 shrink-0">Nominal (Rp)</span>
               </div>
 
               {displayedWalletRows.length === 0 ? (
-                <div className="px-3 py-3 text-center text-[10px] font-bold text-slate-400">
+                <div className="px-2 py-3 text-center text-[10px] font-bold text-slate-400">
                   Semua dompet aktif saat ini masih bersaldo Rp 0.
                 </div>
               ) : (
-                <div className="divide-y divide-slate-200/60 dark:divide-slate-700/60">
-                  {displayedWalletRows.map(row => (
-                    <div
-                      key={row.id}
-                      onClick={() => props.onUpdateSaldoReal && setShowSaldoRealModal(true)}
-                      className={cn(
-                        "px-3 py-2 flex items-center justify-between gap-2 text-[10px] bg-white/80 dark:bg-slate-800/60",
-                        props.onUpdateSaldoReal && "cursor-pointer hover:bg-emerald-50/50 dark:hover:bg-slate-800 transition-colors"
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-black text-slate-800 dark:text-slate-100 uppercase truncate">
-                            {row.label}
-                          </span>
-                          <span className="px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-[7.5px] font-bold text-slate-500 dark:text-slate-300 shrink-0">
-                            {row.id}
-                          </span>
-                        </div>
-                        <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 flex items-center gap-2 flex-wrap">
-                          <span>Buku: <b className="text-slate-700 dark:text-slate-200">{formatRupiah(row.saldoSistem)}</b></span>
-                          <span>•</span>
-                          <span>Real: <b className="text-emerald-700 dark:text-emerald-300">{formatRupiah(row.saldoReal)}</b></span>
-                        </div>
-                      </div>
+                <div className="w-full overflow-x-auto hide-scrollbar">
+                  <table className="w-full border-collapse table-auto">
+                    <thead>
+                      <tr className={cn("bg-slate-100/90 dark:bg-slate-800/80 border-b border-slate-200/70 dark:border-slate-700/70 font-black uppercase tracking-wider text-slate-500 dark:text-slate-400", props.isPc ? "text-[9.5px]" : "text-[8px]")}>
+                        <th className={cn("text-left py-1.5 pr-1", props.isPc ? "pl-3" : "pl-1.5")}>Dompet</th>
+                        <th className="text-right py-1.5 px-1 whitespace-nowrap">Buku</th>
+                        <th className="text-right py-1.5 px-1 whitespace-nowrap">Real HP</th>
+                        <th className={cn("text-right py-1.5 pl-1 whitespace-nowrap", props.isPc ? "pr-3" : "pr-1.5")}>Selisih</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/60 dark:divide-slate-700/60">
+                      {displayedWalletRows.map(row => (
+                        <tr
+                          key={row.id}
+                          onClick={() => props.onUpdateSaldoReal && setShowSaldoRealModal(true)}
+                          className={cn(
+                            "bg-white/90 dark:bg-slate-800/60",
+                            props.onUpdateSaldoReal && "cursor-pointer hover:bg-emerald-50/50 dark:hover:bg-slate-800 transition-colors"
+                          )}
+                        >
+                          <td className={cn("py-1.5 pr-1", props.isPc ? "pl-3" : "pl-1.5 max-w-[125px]")}>
+                            <span className={cn("font-black text-slate-800 dark:text-slate-100 uppercase block truncate leading-tight", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                              {row.label}
+                            </span>
+                            <span className={cn("font-bold text-slate-400 dark:text-slate-400 uppercase block truncate leading-tight", props.isPc ? "text-[8px]" : "text-[7px]")}>
+                              {row.id}
+                            </span>
+                          </td>
 
-                      {row.isKosongZero ? (
-                        <span className="px-2 py-0.5 rounded-full text-[8px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-400 shrink-0">
-                          Rp 0
-                        </span>
-                      ) : row.selisih === 0 ? (
-                        <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
-                          ✓ KLOP
-                        </span>
-                      ) : row.selisih > 0 ? (
-                        <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0 tabular-nums">
-                          +{formatRupiah(row.selisih)}
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0 tabular-nums">
-                          {formatRupiah(row.selisih)}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                          <td className={cn("py-1.5 px-1 text-right font-bold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                            {formatNoRp(row.saldoSistem)}
+                          </td>
+
+                          <td className={cn("py-1.5 px-1 text-right font-bold text-emerald-700 dark:text-emerald-300 tabular-nums whitespace-nowrap", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                            {formatNoRp(row.saldoReal)}
+                          </td>
+
+                          <td className={cn("py-1.5 pl-1 text-right tabular-nums whitespace-nowrap", props.isPc ? "pr-3" : "pr-1.5")}>
+                            {row.isKosongZero ? (
+                              <span className={cn("font-bold text-slate-400", props.isPc ? "text-[10.5px]" : "text-[9.5px]")}>
+                                0
+                              </span>
+                            ) : row.selisih === 0 ? (
+                              <span className={cn("inline-block px-1.5 py-0.5 rounded-full font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 whitespace-nowrap", props.isPc ? "text-[8.5px]" : "text-[7.5px]")}>
+                                ✓ KLOP
+                              </span>
+                            ) : row.selisih > 0 ? (
+                              <span className={cn("font-black text-amber-700 dark:text-amber-300", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                                +{formatNoRp(row.selisih)}
+                              </span>
+                            ) : (
+                              <span className={cn("font-black text-rose-600 dark:text-rose-400", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                                {formatNoRp(row.selisih)}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-100 dark:bg-slate-800 border-t-2 border-slate-200 dark:border-slate-700">
+                        <td className={cn("py-2 pr-1", props.isPc ? "pl-3" : "pl-1.5")}>
+                          <span className={cn("font-black text-slate-900 dark:text-white uppercase block leading-tight", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                            TOTAL
+                          </span>
+                          <span className={cn("font-bold text-slate-500 dark:text-slate-400 block leading-tight", props.isPc ? "text-[8px]" : "text-[7px]")}>
+                            {priorityRows.length} dompet aktif
+                          </span>
+                        </td>
+                        <td className={cn("py-2 px-1 text-right font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                          {formatNoRp(totalBukuKroscek)}
+                        </td>
+                        <td className={cn("py-2 px-1 text-right font-black text-emerald-700 dark:text-emerald-300 tabular-nums whitespace-nowrap", props.isPc ? "text-[11px]" : "text-[9.5px]")}>
+                          {formatNoRp(totalRealKroscek)}
+                        </td>
+                        <td className={cn("py-2 pl-1 text-right font-black tabular-nums whitespace-nowrap", props.isPc ? "pr-3 text-[11px]" : "pr-1.5 text-[9.5px]")}>
+                          {totalSelisihKroscek === 0 ? (
+                            <span className="text-emerald-700 dark:text-emerald-300">✓ KLOP</span>
+                          ) : totalSelisihKroscek > 0 ? (
+                            <span className="text-blue-700 dark:text-blue-300">+{formatNoRp(totalSelisihKroscek)}</span>
+                          ) : (
+                            <span className="text-rose-600 dark:text-rose-400">{formatNoRp(totalSelisihKroscek)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
                 </div>
               )}
 
@@ -2048,7 +2123,7 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => setShowAllZeroWallets(v => !v)}
-                  className="w-full py-2 px-3 border-t border-slate-200/70 dark:border-slate-700/70 text-[9.5px] font-black text-slate-500 hover:text-emerald-600 dark:text-slate-400 flex items-center justify-center gap-1.5 bg-slate-50/90 dark:bg-slate-900/50 transition-colors cursor-pointer"
+                  className="w-full py-2 px-2 border-t border-slate-200/70 dark:border-slate-700/70 text-[9.5px] font-black text-slate-500 hover:text-emerald-600 dark:text-slate-400 flex items-center justify-center gap-1.5 bg-slate-50/90 dark:bg-slate-900/50 transition-colors cursor-pointer"
                 >
                   <i className={cn("fa-solid text-[8.5px]", showAllZeroWallets ? "fa-chevron-up" : "fa-chevron-down")}></i>
                   <span>
@@ -3448,36 +3523,36 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
           </div>
 
           {/* 3 Kolom — hanya judul + nominal */}
-          <div className="grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-700/60 p-3">
+          <div className="grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-700/60 px-1.5 py-2.5">
             {/* Kas Masuk */}
             <div
               onClick={() => { setKasDetailFilter('masuk'); setShowKasDetailModal(true); }}
-              className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
+              className="flex flex-col gap-1 px-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
               <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Masuk</p>
-              <p className="text-sm font-black text-emerald-500">{formatRupiah(currentUangMasuk + totalTunaiVoucher + posSummary.totalCashAmount)}</p>
+              <p className="text-[13px] sm:text-sm font-black text-emerald-500 tabular-nums">{formatRupiah(currentUangMasuk + totalTunaiVoucher + posSummary.totalCashAmount)}</p>
             </div>
             {/* Kas Keluar */}
             <div
               onClick={() => { setKasDetailFilter('keluar'); setShowKasDetailModal(true); }}
-              className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
+              className="flex flex-col gap-1 px-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
               <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Keluar</p>
-              <p className="text-sm font-black text-rose-500">{formatRupiah(currentTotalTarik)}</p>
+              <p className="text-[13px] sm:text-sm font-black text-rose-500 tabular-nums">{formatRupiah(currentTotalTarik)}</p>
             </div>
             {/* Kas Masuk Non Tunai */}
             <div
               onClick={() => { setKasDetailFilter('lainnya'); setShowKasDetailModal(true); }}
-              className="flex flex-col gap-1 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
+              className="flex flex-col gap-1 px-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-xl transition-colors py-1"
             >
               <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Kas Non Tunai</p>
-              <p className="text-sm font-black text-violet-500">{formatRupiah(totalKhusus + totalNonTunai + totalAdminDalam + totalUangQris + posSummary.totalQrisAmount)}</p>
+              <p className="text-[13px] sm:text-sm font-black text-violet-500 tabular-nums">{formatRupiah(totalKhusus + totalNonTunai + totalAdminDalam + totalUangQris + posSummary.totalQrisAmount)}</p>
             </div>
           </div>
         </div>
 
-        <div className="bg-white border border-gray-100 rounded-[2rem] p-4 shadow-xl shadow-gray-200/50">
-          <div className="flex items-center justify-between mb-4">
+        <div className="bg-white border border-gray-100 rounded-2xl px-1 py-2.5 shadow-xl shadow-gray-200/50">
+          <div className="flex items-center justify-between mb-2.5 px-1">
             <h3 className="font-black text-xs text-gray-800 tracking-widest uppercase flex items-center gap-2">
               <i className="fa-solid fa-chart-pie text-indigo-500 text-sm"></i> Rekap per Kategori
             </h3>
@@ -3487,23 +3562,23 @@ const LaporanView: React.FC<LaporanViewProps> = (props) => {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-gray-400 border-b border-gray-50">
-                  <th className="pb-2 font-black uppercase text-[10px] tracking-widest opacity-80">Kategori</th>
+                  <th className="pb-2 pl-1 font-black uppercase text-[10px] tracking-widest opacity-80">Kategori</th>
                   <th className="pb-2 font-black uppercase text-[10px] tracking-widest opacity-80 text-center">Qty</th>
-                  <th className="pb-2 font-black uppercase text-[10px] tracking-widest opacity-80">Nominal</th>
-                  <th className="pb-2 font-black uppercase text-[10px] tracking-widest opacity-80 text-right">Laba</th>
+                  <th className="pb-2 font-black uppercase text-[10px] tracking-widest opacity-80 text-right pr-2">Nominal</th>
+                  <th className="pb-2 pr-1 font-black uppercase text-[10px] tracking-widest opacity-80 text-right">Laba</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 text-gray-700">
                 {categoryBreakdown.map(item => (
                   <tr key={item.key} className="group hover:bg-gray-50/80 transition-all">
-                    <td className="py-1 pr-2">
-                      <span className={cn("px-2 py-0.5 rounded-xl text-xs font-black whitespace-nowrap inline-block", item.printColor)}>
+                    <td className="py-1.5 pl-1 pr-1">
+                      <span className={cn("px-1.5 py-0.5 rounded-xl text-[11px] font-black whitespace-nowrap inline-block", item.printColor)}>
                         {item.label}
                       </span>
                     </td>
-                    <td className="py-1 font-bold text-gray-500 text-center text-xs">{item.txs.length}</td>
-                    <td className="py-1 font-black text-gray-800 text-xs">{formatRupiah(item.nominal)}</td>
-                    <td className="py-1 font-black text-emerald-600 text-right text-xs">{formatRupiah(item.adminFee)}</td>
+                    <td className="py-1.5 font-bold text-gray-500 text-center text-[11px] tabular-nums">{item.txs.length}</td>
+                    <td className="py-1.5 font-black text-gray-800 text-[11px] text-right pr-2 tabular-nums whitespace-nowrap">{formatRupiah(item.nominal)}</td>
+                    <td className="py-1.5 pr-1 font-black text-emerald-600 text-right text-[11px] tabular-nums whitespace-nowrap">{formatRupiah(item.adminFee)}</td>
                   </tr>
                 ))}
               </tbody>

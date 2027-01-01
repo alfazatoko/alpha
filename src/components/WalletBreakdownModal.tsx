@@ -194,7 +194,9 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
 
   const pindahNominalNum = parseNominal(pindahNominal)
   const pindahAdminNum = parseNominal(pindahAdmin)
-  const totalOutFromSource = pindahNominalNum + pindahAdminNum
+  const totalOutFromSource = pindahNominalNum
+  const netToDest = Math.max(0, pindahNominalNum - pindahAdminNum)
+  const isAdminExceedsNominal = pindahNominalNum > 0 && pindahAdminNum >= pindahNominalNum
   const srcLabel = getEndpointLabel(fromEndpoint)
   const dstLabel = getEndpointLabel(toEndpoint)
   const srcBalance = getEndpointBalance(fromEndpoint)
@@ -221,6 +223,10 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
       showToast('Masukkan nominal pindah saldo (> 0)!')
       return
     }
+    if (pindahAdminNum >= pindahNominalNum) {
+      showToast('Biaya admin harus lebih kecil dari nominal pindah!')
+      return
+    }
     if (kasirRole === 'owner' && !resolvedQuickKasir) {
       showToast('Pilih nama kasir terlebih dahulu!')
       return
@@ -233,7 +239,7 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
     onSimpanPindahSaldo({
       fromId: fromEndpoint,
       toId: toEndpoint,
-      nominal: pindahNominalNum,
+      nominal: netToDest,
       adminPindah: pindahAdminNum,
       keterangan: pindahNote,
       targetKasirId: kasirRole === 'owner' ? resolvedQuickKasir : undefined,
@@ -454,22 +460,22 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
                         {srcLabel} → {dstLabel}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold tabular-nums">
-                      <span className="text-slate-500">Masuk ke {dstLabel}:</span>
-                      <span className="font-black text-emerald-600 dark:text-emerald-400">
-                        +{formatRupiah(pindahNominalNum)}
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-black tabular-nums">
+                      <span className="text-rose-700 dark:text-rose-300">Total Keluar ({srcLabel}):</span>
+                      <span className="text-rose-600 dark:text-rose-400">
+                        -{formatRupiah(totalOutFromSource)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[10px] font-bold tabular-nums">
-                      <span className="text-slate-500">Biaya Admin Pindah:</span>
+                      <span className="text-slate-500">Biaya Admin (Potong Saldo):</span>
                       <span className="font-black text-slate-700 dark:text-slate-200">
-                        {pindahAdminNum > 0 ? formatRupiah(pindahAdminNum) : 'Rp 0 (Gratis)'}
+                        {pindahAdminNum > 0 ? `-${formatRupiah(pindahAdminNum)}` : 'Rp 0 (Gratis)'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] font-black tabular-nums">
-                      <span className="text-rose-700 dark:text-rose-300">Total Keluar dari {srcLabel}:</span>
-                      <span className="text-rose-600 dark:text-rose-400">
-                        -{formatRupiah(totalOutFromSource)}
+                      <span className="text-emerald-700 dark:text-emerald-300">Bersih Masuk ke {dstLabel}:</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        +{formatRupiah(netToDest)}
                       </span>
                     </div>
 
@@ -483,7 +489,7 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
                       <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700 text-right">
                         <span className="text-[8px] font-bold text-slate-400 block uppercase truncate">Saldo {dstLabel}</span>
                         <span className="font-black text-emerald-600 dark:text-emerald-400">
-                          {formatRupiah(dstBalance + pindahNominalNum)}
+                          {formatRupiah(dstBalance + netToDest)}
                         </span>
                       </div>
                     </div>
@@ -698,6 +704,16 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
                     className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-[10.5px] font-bold text-slate-800 dark:text-white outline-none focus:border-indigo-500"
                   />
 
+                  {/* Peringatan Biaya Admin >= Nominal */}
+                  {isAdminExceedsNominal && (
+                    <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 text-[9.5px] font-bold text-rose-700 dark:text-rose-300 flex items-start gap-1.5">
+                      <i className="fa-solid fa-circle-exclamation text-rose-600 mt-0.5 shrink-0"></i>
+                      <span>
+                        Biaya admin ({formatRupiah(pindahAdminNum)}) harus lebih kecil dari nominal pindah ({formatRupiah(pindahNominalNum)}).
+                      </span>
+                    </div>
+                  )}
+
                   {/* Peringatan Saldo Kurang */}
                   {isSourceInsufficient && (
                     <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-[9.5px] font-bold text-amber-800 dark:text-amber-200 flex items-start gap-1.5">
@@ -714,22 +730,22 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
                       <p className="text-[8.5px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                         Rincian Pindah Saldo:
                       </p>
-                      <div className="flex items-center justify-between text-slate-700 dark:text-slate-200 font-bold">
-                        <span>Masuk ke {dstLabel}:</span>
-                        <span className="font-black text-emerald-600 dark:text-emerald-400">
-                          +{formatRupiah(pindahNominalNum)} ({formatRupiah(dstBalance)} → {formatRupiah(dstBalance + pindahNominalNum)})
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-300 font-bold">
-                        <span>Biaya Admin Pindah:</span>
-                        <span className="font-black">
-                          {pindahAdminNum > 0 ? formatRupiah(pindahAdminNum) : 'Rp 0'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-rose-700 dark:text-rose-300 font-black pt-0.5 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex items-center justify-between text-rose-700 dark:text-rose-300 font-black">
                         <span>Total Keluar ({srcLabel}):</span>
                         <span>
                           -{formatRupiah(totalOutFromSource)} ({formatRupiah(srcBalance)} → {formatRupiah(srcBalance - totalOutFromSource)})
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-300 font-bold">
+                        <span>Biaya Admin (Potong Saldo):</span>
+                        <span className="font-black">
+                          {pindahAdminNum > 0 ? `-${formatRupiah(pindahAdminNum)}` : 'Rp 0'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-700 dark:text-slate-200 font-bold pt-0.5 border-t border-slate-100 dark:border-slate-800">
+                        <span>Bersih Masuk ({dstLabel}):</span>
+                        <span className="font-black text-emerald-600 dark:text-emerald-400">
+                          +{formatRupiah(netToDest)} ({formatRupiah(dstBalance)} → {formatRupiah(dstBalance + netToDest)})
                         </span>
                       </div>
                     </div>
@@ -745,7 +761,7 @@ export const WalletBreakdownModal: React.FC<WalletBreakdownModalProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={isSaving || pindahNominalNum <= 0 || fromEndpoint === toEndpoint}
+                      disabled={isSaving || pindahNominalNum <= 0 || isAdminExceedsNominal || fromEndpoint === toEndpoint}
                       className="col-span-2 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[10.5px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
                     >
                       <span>Lanjut Konfirmasi</span>

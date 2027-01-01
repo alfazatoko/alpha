@@ -11,6 +11,7 @@ import {
   isPpobTx,
   resolveSystemId,
   getTransactionFinancials,
+  extractAdminPindahFee,
   type TransferSystemId
 } from '../lib/categoryHelper';
 
@@ -32,6 +33,8 @@ interface DayProfitData {
   dayNum: number;
   dayName: string;
   totalAdmin: number;
+  biayaAdminPindah: number;
+  labaBersih: number;
   adminTunai: number;
   adminNonTunai: number;
   totalTrx: number;
@@ -44,6 +47,8 @@ interface MonthProfitData {
   monthLabel: string;
   year: number;
   totalAdmin: number;
+  biayaAdminPindah: number;
+  labaBersih: number;
   adminTunai: number;
   adminNonTunai: number;
   totalTrx: number;
@@ -53,6 +58,8 @@ interface MonthProfitData {
 
 interface MonthKPIType {
   totalAdmin: number;
+  totalBiayaAdminPindah: number;
+  labaBersih: number;
   totalTunai: number;
   totalNonTunai: number;
   totalTrx: number;
@@ -64,6 +71,8 @@ interface MonthKPIType {
 
 interface YearKPIType {
   totalAdmin: number;
+  totalBiayaAdminPindah: number;
+  labaBersih: number;
   totalTunai: number;
   totalNonTunai: number;
   totalTrx: number;
@@ -466,6 +475,53 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
     }
   }, [userId, effectiveStoreId]);
 
+  // Fetch ringan khusus mutasi Pindah Saldo dalam 1 tahun terpilih agar Biaya Admin Pindah
+  // di tab Tahun & Rekor tetap akurat walau data profit utama diambil dari SQL RPC
+  const fetchAdminPindahForYear = useCallback(async (year: number) => {
+    try {
+      let uid = userId;
+      if (!uid) {
+        const { data: authData } = await supabase.auth.getUser();
+        uid = authData.user?.id || '';
+      }
+
+      const startStr = `${year}-01-01T00:00:00`;
+      const endStr = `${year}-12-31T23:59:59`;
+      let query = supabase
+        .from('transactions')
+        .select('id, kasir_id, nominal, admin_fee, timestamp, kategori, store_id, keterangan')
+        .eq('kategori', 'Isi Pindah Saldo')
+        .gte('timestamp', startStr)
+        .lte('timestamp', endStr)
+        .limit(5000);
+
+      if (uid) query = query.eq('user_id', uid);
+      if (effectiveStoreId !== 'all') query = query.eq('store_id', effectiveStoreId);
+
+      const { data, error } = await query;
+      if (!error && data && data.length > 0) {
+        const formatted: Transaction[] = data.map(r => ({
+          id: r.id,
+          kategori: r.kategori,
+          nominal: Number(r.nominal || 0),
+          adminFee: Number(r.admin_fee ?? (r as any).adminFee ?? 0),
+          keterangan: r.keterangan || '',
+          timestamp: r.timestamp,
+          kasir_id: r.kasir_id,
+          store_id: r.store_id
+        }));
+        setRemoteTransactions(prev => {
+          const map = new Map<string, Transaction>();
+          prev.forEach(t => { if (t.id) map.set(t.id, t); });
+          formatted.forEach(t => { if (t.id) map.set(t.id, t); });
+          return Array.from(map.values());
+        });
+      }
+    } catch (e) {
+      console.warn('Gagal mengambil biaya admin pindah tahunan:', e);
+    }
+  }, [userId, effectiveStoreId]);
+
   // Fetch dari database SQL pre-aggregated: profit_harian & profit_bulanan (< 31 baris, instan!)
   const fetchSQLProfitData = useCallback(async () => {
     setIsLoadingSQL(true);
@@ -634,6 +690,13 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
     fetchTransactionsForMonth(selectedYear, selectedMonth);
   }, [fetchTransactionsForMonth, selectedYear, selectedMonth]);
 
+  // Fetch biaya admin pindah setahun penuh saat tab Tahun/Rekor aktif
+  useEffect(() => {
+    if (activeTab === 'tahun' || activeTab === 'thebest') {
+      fetchAdminPindahForYear(selectedYear);
+    }
+  }, [activeTab, selectedYear, fetchAdminPindahForYear]);
+
   // Combined transactions pool: local props + remote fetched
   const allTxPool = useMemo(() => {
     const map = new Map<string, Transaction>();
@@ -685,6 +748,30 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
     });
   }, [allTxPool, effectiveStoreId, filterKasir]);
 
+  // Agregasi Biaya Admin Pindah Saldo (biaya operasional bank) per tanggal, bulan, tahun & kasir
+  const adminPindahAgg = useMemo(() => {
+    const dailyMap: Record<string, number> = {};
+    const monthlyMap: Record<string, number> = {};
+    const yearlyMap: Record<number, number> = {};
+    const kasirMap: Record<string, number> = {};
+    allTxPool.forEach(t => {
+      if (!t || !t.timestamp) return;
+      if (effectiveStoreId !== 'all' && t.store_id && t.store_id !== effectiveStoreId) return;
+      if (filterKasir && filterKasir !== 'Semua' && t.kasir_id !== filterKasir) return;
+      const fee = extractAdminPindahFee(t);
+      if (fee <= 0) return;
+      const dateStr = t.timestamp.substring(0, 10);
+      const monthStr = t.timestamp.substring(0, 7);
+      const yearNum = parseInt(t.timestamp.substring(0, 4), 10);
+      const kId = t.kasir_id || 'Unknown';
+      dailyMap[dateStr] = (dailyMap[dateStr] || 0) + fee;
+      monthlyMap[monthStr] = (monthlyMap[monthStr] || 0) + fee;
+      if (!isNaN(yearNum)) yearlyMap[yearNum] = (yearlyMap[yearNum] || 0) + fee;
+      kasirMap[kId] = (kasirMap[kId] || 0) + fee;
+    });
+    return { dailyMap, monthlyMap, yearlyMap, kasirMap };
+  }, [allTxPool, effectiveStoreId, filterKasir]);
+
   // =========================================================================
   // 1. DATA HARIAN BULAN BERJALAN (1 s/d 31)
   // =========================================================================
@@ -697,14 +784,18 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
       const dateStr = `${monthKeySelected}-${String(d).padStart(2, '0')}`;
       const dateObj = new Date(selectedYear, selectedMonth - 1, d);
       const dayName = DAY_NAMES[dateObj.getDay()];
+      const biayaAdminPindah = adminPindahAgg.dailyMap[dateStr] || 0;
 
       if (isLoadedFromSQL && sqlDailyMap[dateStr]) {
         const sqlRow = sqlDailyMap[dateStr];
+        const totalAdmin = Number(sqlRow.total_profit_admin || 0);
         dayMap.set(d, {
           dateStr,
           dayNum: d,
           dayName,
-          totalAdmin: Number(sqlRow.total_profit_admin || 0),
+          totalAdmin,
+          biayaAdminPindah,
+          labaBersih: totalAdmin - biayaAdminPindah,
           adminTunai: Number(sqlRow.admin_tunai || 0),
           adminNonTunai: Number(sqlRow.admin_non_tunai || 0),
           totalTrx: Number(sqlRow.total_transaksi || 0),
@@ -716,6 +807,8 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
           dayNum: d,
           dayName,
           totalAdmin: 0,
+          biayaAdminPindah,
+          labaBersih: -biayaAdminPindah,
           adminTunai: 0,
           adminNonTunai: 0,
           totalTrx: 0,
@@ -737,6 +830,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
             const isNonTunai = (t.keterangan || '').includes('[NON_TUNAI]') || (t.keterangan || '').includes('[ADMIN_DALAM]');
 
             item.totalAdmin += fee;
+            item.labaBersih = item.totalAdmin - item.biayaAdminPindah;
             if (isNonTunai) {
               item.adminNonTunai += fee;
             } else {
@@ -751,11 +845,11 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
 
     const result = Array.from(dayMap.values());
     return sortAsc ? result : [...result].reverse();
-  }, [daysInSelectedMonth, monthKeySelected, selectedYear, selectedMonth, isLoadedFromSQL, sqlDailyMap, filteredTransactions, sortAsc]);
+  }, [daysInSelectedMonth, monthKeySelected, selectedYear, selectedMonth, isLoadedFromSQL, sqlDailyMap, filteredTransactions, sortAsc, adminPindahAgg]);
 
   const displayedDailyProfitList = useMemo(() => {
     if (filterOnlyActiveDays) {
-      return dailyProfitList.filter(d => d.totalAdmin > 0);
+      return dailyProfitList.filter(d => d.totalAdmin > 0 || d.biayaAdminPindah > 0);
     }
     return dailyProfitList;
   }, [dailyProfitList, filterOnlyActiveDays]);
@@ -763,6 +857,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
   // Daily Summary Stats (Month KPI)
   const monthKPI = useMemo<MonthKPIType>(() => {
     let totalAdmin = 0;
+    let totalBiayaAdminPindah = 0;
     let totalTunai = 0;
     let totalNonTunai = 0;
     let totalTrx = 0;
@@ -772,6 +867,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
 
     dailyProfitList.forEach(d => {
       totalAdmin += d.totalAdmin;
+      totalBiayaAdminPindah += d.biayaAdminPindah;
       totalTunai += d.adminTunai;
       totalNonTunai += d.adminNonTunai;
       totalTrx += d.totalTrx;
@@ -780,22 +876,25 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
       if (d.totalAdmin > 0 || d.totalTrx > 0) {
         activeDaysCount += 1;
       }
-      if (!bestDay || d.totalAdmin > bestDay.totalAdmin) {
+      if (!bestDay || d.labaBersih > bestDay.labaBersih) {
         bestDay = d;
       }
     });
 
+    const labaBersih = totalAdmin - totalBiayaAdminPindah;
     const todayDateStr = getLocalDateString();
     const passedDaysInCurrentMonth = todayDateStr.startsWith(monthKeySelected)
       ? parseInt(todayDateStr.substring(8, 10), 10)
       : daysInSelectedMonth;
 
     const divisor = passedDaysInCurrentMonth > 0 ? passedDaysInCurrentMonth : 1;
-    const avgPerDay = Math.round(totalAdmin / divisor);
-    const finalBestDay: DayProfitData | null = (bestDay && (bestDay as DayProfitData).totalAdmin > 0) ? bestDay : null;
+    const avgPerDay = Math.round(labaBersih / divisor);
+    const finalBestDay: DayProfitData | null = (bestDay && (bestDay as DayProfitData).labaBersih > 0) ? bestDay : null;
 
     return {
       totalAdmin,
+      totalBiayaAdminPindah,
+      labaBersih,
       totalTunai,
       totalNonTunai,
       totalTrx,
@@ -883,16 +982,20 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
     return MONTH_NAMES.map((name, idx) => {
       const mNum = idx + 1;
       const mKey = `${selectedYear}-${String(mNum).padStart(2, '0')}`;
+      const biayaAdminPindah = adminPindahAgg.monthlyMap[mKey] || 0;
 
       // 1. Jika data sudah ada di SQL pre-aggregated (profit_bulanan), langsung pakai instan!
       if (isLoadedFromSQL && sqlMonthlyMap[mKey]) {
         const sqlRow = sqlMonthlyMap[mKey];
+        const totalAdmin = Number(sqlRow.total_profit_admin || 0);
         return {
           monthKey: mKey,
           monthNum: mNum,
           monthLabel: `${name} ${selectedYear}`,
           year: selectedYear,
-          totalAdmin: Number(sqlRow.total_profit_admin || 0),
+          totalAdmin,
+          biayaAdminPindah,
+          labaBersih: totalAdmin - biayaAdminPindah,
           adminTunai: Number(sqlRow.admin_tunai || 0),
           adminNonTunai: Number(sqlRow.admin_non_tunai || 0),
           totalTrx: Number(sqlRow.total_transaksi || 0),
@@ -948,6 +1051,8 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
         monthLabel: `${name} ${selectedYear}`,
         year: selectedYear,
         totalAdmin,
+        biayaAdminPindah,
+        labaBersih: totalAdmin - biayaAdminPindah,
         adminTunai,
         adminNonTunai,
         totalTrx,
@@ -955,7 +1060,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
         bestDay
       };
     });
-  }, [selectedYear, isLoadedFromSQL, sqlMonthlyMap, filteredTransactions]);
+  }, [selectedYear, isLoadedFromSQL, sqlMonthlyMap, filteredTransactions, adminPindahAgg]);
 
   // Filtered & Sorted Monthly Profit List for Year View
   const displayedYearProfitList = useMemo(() => {
@@ -965,7 +1070,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
     if (filterYearMode === 'berjalan' && selectedYear === currentYearNum) {
       list = list.filter(m => m.monthNum <= currentMonthNum);
     } else if (filterYearMode === 'active') {
-      list = list.filter(m => m.totalAdmin > 0);
+      list = list.filter(m => m.totalAdmin > 0 || m.biayaAdminPindah > 0);
     }
 
     // Urutan: default sortYearAsc = false (Bulan terbaru/berjalan di paling atas, awal tahun di paling bawah)
@@ -974,6 +1079,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
 
   const yearKPI = useMemo<YearKPIType>(() => {
     let totalAdmin = 0;
+    let totalBiayaAdminPindah = 0;
     let totalTunai = 0;
     let totalNonTunai = 0;
     let totalTrx = 0;
@@ -983,20 +1089,24 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
 
     yearProfitList.forEach(m => {
       totalAdmin += m.totalAdmin;
+      totalBiayaAdminPindah += m.biayaAdminPindah;
       totalTunai += m.adminTunai;
       totalNonTunai += m.adminNonTunai;
       totalTrx += m.totalTrx;
       totalOmzet += m.totalOmzet;
       if (m.totalAdmin > 0) activeMonths += 1;
-      if (!bestMonth || m.totalAdmin > bestMonth.totalAdmin) {
+      if (!bestMonth || m.labaBersih > bestMonth.labaBersih) {
         bestMonth = m;
       }
     });
 
-    const avgPerMonth = activeMonths > 0 ? Math.round(totalAdmin / activeMonths) : 0;
-    const finalBestMonth: MonthProfitData | null = (bestMonth && (bestMonth as MonthProfitData).totalAdmin > 0) ? bestMonth : null;
+    const labaBersih = totalAdmin - totalBiayaAdminPindah;
+    const avgPerMonth = activeMonths > 0 ? Math.round(labaBersih / activeMonths) : 0;
+    const finalBestMonth: MonthProfitData | null = (bestMonth && (bestMonth as MonthProfitData).labaBersih > 0) ? bestMonth : null;
     return {
       totalAdmin,
+      totalBiayaAdminPindah,
+      labaBersih,
       totalTunai,
       totalNonTunai,
       totalTrx,
@@ -1071,6 +1181,19 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
       kasirMap[kId].omzet += nominal;
     });
 
+    Object.entries(monthMap).forEach(([mKey, item]) => {
+      item.admin = item.admin - (adminPindahAgg.monthlyMap[mKey] || 0);
+    });
+    Object.entries(yearMap).forEach(([yKey, item]) => {
+      item.admin = item.admin - (adminPindahAgg.yearlyMap[Number(yKey)] || 0);
+    });
+    Object.entries(dayMap).forEach(([dKey, item]) => {
+      item.admin = item.admin - (adminPindahAgg.dailyMap[dKey] || 0);
+    });
+    Object.entries(kasirMap).forEach(([kKey, item]) => {
+      item.admin = item.admin - (adminPindahAgg.kasirMap[kKey] || 0);
+    });
+
     const topMonths = Object.values(monthMap)
       .sort((a, b) => b.admin - a.admin)
       .slice(0, 5);
@@ -1091,7 +1214,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
       topDays,
       topKasirs
     };
-  }, [filteredTransactions, kasirList]);
+  }, [filteredTransactions, kasirList, adminPindahAgg]);
 
   // =========================================================================
   // 4. SINKRONISASI DATA PROFIT KE SUPABASE SECARA ONLINE
@@ -1470,11 +1593,16 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
               <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-black uppercase text-emerald-200 tracking-wider">
-                    Total Laba Admin Fee Bulan Ini
+                    {monthKPI.totalBiayaAdminPindah > 0 ? 'Laba Bersih Owner Bulan Ini' : 'Total Laba Admin Fee Bulan Ini'}
                   </span>
                   <h3 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-0.5 tabular-nums">
-                    {formatRupiah(monthKPI.totalAdmin)}
+                    {formatRupiah(monthKPI.labaBersih)}
                   </h3>
+                  {monthKPI.totalBiayaAdminPindah > 0 && (
+                    <p className="text-[9px] sm:text-[10px] font-bold text-emerald-100/90 mt-1 tabular-nums">
+                      Laba Admin: {formatRupiah(monthKPI.totalAdmin)} • Biaya Admin Pindah: <span className="text-rose-200 font-black">-{formatRupiah(monthKPI.totalBiayaAdminPindah)}</span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center sm:flex-col sm:items-end justify-between sm:justify-center gap-1.5 pt-2 sm:pt-0 border-t border-white/15 sm:border-none">
@@ -1518,7 +1646,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
                     <i className="fa-solid fa-fire text-amber-500 text-[10px]"></i>
                   </div>
                   <h4 className="text-sm sm:text-base font-black text-amber-600 tracking-tight mt-1 tabular-nums truncate">
-                    {monthKPI.bestDay ? formatRupiah(monthKPI.bestDay.totalAdmin) : 'Rp 0'}
+                    {monthKPI.bestDay ? formatRupiah(monthKPI.bestDay.labaBersih) : 'Rp 0'}
                   </h4>
                 </div>
                 <p className="text-[8px] sm:text-[9px] text-slate-500 font-black mt-1.5 truncate">
@@ -1551,6 +1679,22 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
                   </span>
                 </div>
               </div>
+              {monthKPI.totalBiayaAdminPindah > 0 && (
+                <div className="mt-2 bg-rose-50/80 border border-rose-200/80 p-2 sm:p-2.5 rounded-xl flex items-center justify-between gap-2 text-[10px] sm:text-xs">
+                  <div>
+                    <span className="text-[8.5px] text-rose-700 font-black uppercase block">Biaya Admin Pindah Saldo (Bank)</span>
+                    <span className="text-[8px] text-rose-500 font-bold">Biaya operasional transfer antar dompet</span>
+                  </div>
+                  <div className="text-right tabular-nums shrink-0">
+                    <span className="text-xs sm:text-sm font-black text-rose-600 block">
+                      -{formatRupiah(monthKPI.totalBiayaAdminPindah)}
+                    </span>
+                    <span className="text-[8.5px] font-black text-emerald-700">
+                      Bersih: {formatRupiah(monthKPI.labaBersih)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1804,15 +1948,20 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Kanan: Profit Admin Fee */}
+                      {/* Kanan: Profit Admin Fee (Bersih) */}
                       <div className="flex items-center gap-1.5 shrink-0">
                         <div className="text-right">
                           <p className={cn(
                             "text-xs sm:text-sm font-black tracking-tight tabular-nums",
-                            day.totalAdmin > 0 ? "text-emerald-700" : "text-slate-400"
+                            day.labaBersih > 0 ? "text-emerald-700" : day.labaBersih < 0 ? "text-rose-600" : "text-slate-400"
                           )}>
-                            {formatRupiah(day.totalAdmin)}
+                            {formatRupiah(day.labaBersih)}
                           </p>
+                          {day.biayaAdminPindah > 0 && (
+                            <p className="text-[7.5px] font-bold text-rose-500 tabular-nums">
+                              Admin Pindah -{formatRupiah(day.biayaAdminPindah)}
+                            </p>
+                          )}
                         </div>
                         <i className="fa-solid fa-chevron-right text-slate-300 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all text-[9px]"></i>
                       </div>
@@ -1848,7 +1997,12 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
                             Non-tunai: {formatRupiah(day.adminNonTunai)}
                           </span>
                         )}
-                        {day.totalAdmin === 0 && (
+                        {day.biayaAdminPindah > 0 && (
+                          <span className="text-rose-600 font-black">
+                            Admin Pindah: -{formatRupiah(day.biayaAdminPindah)}
+                          </span>
+                        )}
+                        {day.totalAdmin === 0 && day.biayaAdminPindah === 0 && (
                           <span className="text-slate-300 italic">Nol admin fee</span>
                         )}
                       </div>
@@ -1915,11 +2069,16 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
               <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                 <div>
                   <p className="text-[8px] sm:text-[9px] font-black uppercase text-blue-200 tracking-wider">
-                    Total Laba Admin Fee {selectedYear}
+                    {yearKPI.totalBiayaAdminPindah > 0 ? `Laba Bersih Owner ${selectedYear}` : `Total Laba Admin Fee ${selectedYear}`}
                   </p>
                   <h3 className="text-base sm:text-xl font-black tracking-tight text-white mt-0.5 tabular-nums">
-                    {formatRupiah(yearKPI.totalAdmin)}
+                    {formatRupiah(yearKPI.labaBersih)}
                   </h3>
+                  {yearKPI.totalBiayaAdminPindah > 0 && (
+                    <p className="text-[8.5px] sm:text-[9.5px] font-bold text-blue-100/90 mt-0.5 tabular-nums">
+                      Laba Admin: {formatRupiah(yearKPI.totalAdmin)} • Admin Pindah: -{formatRupiah(yearKPI.totalBiayaAdminPindah)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="pt-1 sm:pt-0 border-t border-white/15 sm:border-none flex items-center gap-1.5">
@@ -1962,7 +2121,7 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
                     <i className="fa-solid fa-crown text-amber-500 text-[9px]"></i>
                   </div>
                   <h4 className="text-xs sm:text-sm font-black text-amber-600 tracking-tight mt-0.5 tabular-nums">
-                    {yearKPI.bestMonth ? formatRupiah(yearKPI.bestMonth.totalAdmin) : 'Rp 0'}
+                    {yearKPI.bestMonth ? formatRupiah(yearKPI.bestMonth.labaBersih) : 'Rp 0'}
                   </h4>
                 </div>
                 <p className="text-[7.5px] sm:text-[8.5px] text-amber-700 font-black mt-1.5 flex items-center gap-1 truncate">
@@ -2117,14 +2276,19 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <div className="text-right">
                           <span className="text-[7px] sm:text-[7.5px] font-black uppercase text-slate-400 tracking-wider block">
-                            Laba Admin
+                            {month.biayaAdminPindah > 0 ? 'Laba Bersih' : 'Laba Admin'}
                           </span>
                           <span className={cn(
                             "text-xs sm:text-sm font-black tracking-tight tabular-nums block",
-                            month.totalAdmin > 0 ? "text-emerald-700" : "text-slate-400"
+                            month.labaBersih > 0 ? "text-emerald-700" : month.labaBersih < 0 ? "text-rose-600" : "text-slate-400"
                           )}>
-                            {formatRupiah(month.totalAdmin)}
+                            {formatRupiah(month.labaBersih)}
                           </span>
+                          {month.biayaAdminPindah > 0 && (
+                            <span className="text-[7.5px] font-bold text-rose-500 tabular-nums block">
+                              Adm Pindah -{formatRupiah(month.biayaAdminPindah)}
+                            </span>
+                          )}
                         </div>
                         <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-slate-100 group-hover:bg-blue-100 flex items-center justify-center text-slate-400 group-hover:text-blue-600 transition-colors">
                           <i className="fa-solid fa-chevron-right text-[8px]"></i>
@@ -2388,11 +2552,26 @@ export const ProfitOwnerView: React.FC<ProfitOwnerViewProps> = ({
 
             <div className="space-y-2.5">
               <div className="bg-emerald-50 p-3.5 rounded-2xl flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-900">Total Profit Admin Fee:</span>
+                <span className="text-xs font-bold text-emerald-900">
+                  {selectedDayDetail.biayaAdminPindah > 0 ? 'Laba Bersih Owner:' : 'Total Profit Admin Fee:'}
+                </span>
                 <span className="text-base font-black text-emerald-700">
-                  {formatRupiah(selectedDayDetail.totalAdmin)}
+                  {formatRupiah(selectedDayDetail.labaBersih)}
                 </span>
               </div>
+
+              {selectedDayDetail.biayaAdminPindah > 0 && (
+                <div className="bg-rose-50 p-2.5 rounded-xl border border-rose-200/80 space-y-1 text-xs">
+                  <div className="flex items-center justify-between font-bold text-slate-700">
+                    <span>Laba Admin Penjualan:</span>
+                    <span className="tabular-nums">{formatRupiah(selectedDayDetail.totalAdmin)}</span>
+                  </div>
+                  <div className="flex items-center justify-between font-black text-rose-600">
+                    <span>Biaya Admin Pindah (Bank):</span>
+                    <span className="tabular-nums">-{formatRupiah(selectedDayDetail.biayaAdminPindah)}</span>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2 text-center">
                 <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">

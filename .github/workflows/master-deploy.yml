@@ -101,16 +101,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success()
         with:
-          tag_name: v1.7.9
-          name: "ALFAZA ALPHA POS v1.7.9"
+          tag_name: v1.8.0
+          name: "ALFAZA ALPHA POS v1.8.0"
           body: |
-            ### Pembaruan Aplikasi v1.7.9
-            - **Form Transaksi (Tema 1, 2 & 3):**
-              - Mengganti daftar preset inline yang memenuhi layar dengan **Popup Preset** berkolom pencarian dan **filter cepat pintar** (filter operator otomatis untuk Pulsa/Data, nominal untuk Token/PLN, serta kata kunci/brand relevan untuk layanan lain).
-              - Popup preset terbuka otomatis setelah memilih sub-layanan yang memiliki preset, dan bisa dibuka ulang lewat tombol **`PRESET`** di sebelah kiri dalam kolom keterangan.
-              - Menambah kolom minimalis **Rincian Penerima** (tampilan awal 1 baris, otomatis menjadi 2 baris saat diisi) lengkap dengan popup **Kontak Penerima** (pencarian, tambah kontak baru sinkron Supabase, pakai sekali, hapus cepat) dan tag `[PENERIMA:...]` yang tampil rapi di **Riwayat** dan **Nota/Struk**.
-            - **Tampilan Absen, Gajih, Izin & Catatan:**
-              - Memberi jarak tepi (padding) yang lebih nyaman ke dalam (`px-3` mobile, `p-3 lg:p-4` PC) agar tidak mepet tepi layar dan selaras dengan halaman Riwayat.
+            ### Pembaruan Aplikasi v1.8.0
+            - **Pindah Saldo & Biaya Admin:**
+              - Biaya admin pindah saldo otomatis dipotong langsung dari nominal yang diterima dompet tujuan (`Masuk = Nominal - Admin`, `Keluar = Nominal`), sehingga saldo buku tetap sinkron tanpa selisih.
+              - Biaya admin pindah saldo dicatat sebagai beban operasional (`biayaAdminPindah`) dan dihitung sebagai pengurang **Laba Bersih Owner**.
+            - **Laporan & Kroscek 10 Dompet Aplikasi:**
+              - Tabel **Kroscek 10 Dompet Aplikasi** 4 kolom sejajar (`Dompet | Buku | Real HP | Selisih`) lengkap dengan baris **TOTAL** yang rapi untuk layar HP.
+              - Perbaikan tata letak & padding mobile halaman Laporan, form Transaksi, serta header **Jurnal Penyesuaian Saldo** agar tidak tertumpuk tombol **Input Closing**.
+            - **Profit Owner, Grafik & Performa Kasir (10 Dompet Dinamis):**
+              - Penyelarasan penuh seluruh dompet aktif (`APP_1`–`APP_10`) agar penambahan nama dompet baru otomatis terbaca di Profit Owner, Grafik/Beranda, dan Performa Kasir.
+            - **Paket Data — Input Produk Massal (Teks / AI):**
+              - Mendukung format terstruktur `nama provider/nama produk/harga modal/harga jual/stok/stok alert` dan edit field `Alert` (`minStockLevel`) langsung di kartu preview.
+              - Upgrade **Ekstrak AI (Teks/Foto)** memakai **Gemini AI** (kompresi foto otomatis, penyelamatan hasil parsial `[SCAN_PARTIAL]`, dan status kesiapan API Key).
           files: |
             android/app/build/outputs/apk/release/app-release.apk
         env:

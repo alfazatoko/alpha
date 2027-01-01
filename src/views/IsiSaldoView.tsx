@@ -969,10 +969,11 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
   };
 
   const executePindahSaldo = () => {
+    const netToDest = Math.max(0, pindahNominalNum - pindahAdminNum);
     props.onSimpanPindahSaldo?.({
       fromId: fromEndpoint,
       toId: toEndpoint,
-      nominal: pindahNominalNum,
+      nominal: netToDest,
       adminPindah: pindahAdminNum,
       keterangan: pindahNote,
       targetKasirId: props.kasirRole === 'owner' ? resolvedOwnerTargetKasir : undefined,
@@ -1006,7 +1007,9 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
 
   const srcMeta = getEndpointMeta(fromEndpoint);
   const dstMeta = getEndpointMeta(toEndpoint);
-  const totalOutFromSource = pindahNominalNum + pindahAdminNum;
+  const totalOutFromSource = pindahNominalNum;
+  const netToDest = Math.max(0, pindahNominalNum - pindahAdminNum);
+  const isAdminExceedsNominal = pindahNominalNum > 0 && pindahAdminNum >= pindahNominalNum;
   const isSourceInsufficient = pindahNominalNum > 0 && totalOutFromSource > srcMeta.balance;
   const canSwapEndpoints =
     fromEndpoint !== 'LACI' &&
@@ -1233,6 +1236,9 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
     }
     if (pindahNominalNum <= 0) {
       return props.showToast('Nominal pindah harus lebih dari 0!');
+    }
+    if (pindahAdminNum >= pindahNominalNum) {
+      return props.showToast('Biaya admin harus lebih kecil dari nominal pindah!');
     }
     if (props.kasirRole === 'owner' && !resolvedOwnerTargetKasir) {
       return props.showToast('Pilih nama kasir terlebih dahulu! Owner tidak membuat transaksi.');
@@ -1861,6 +1867,15 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
           />
         </div>
 
+        {isAdminExceedsNominal && (
+          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 text-[10px] font-bold text-rose-700 dark:text-rose-300 flex items-start gap-2">
+            <i className="fa-solid fa-circle-exclamation text-rose-600 mt-0.5 shrink-0"></i>
+            <span>
+              Biaya admin ({formatRupiah(pindahAdminNum)}) harus lebih kecil dari nominal pindah ({formatRupiah(pindahNominalNum)}).
+            </span>
+          </div>
+        )}
+
         {isSourceInsufficient && (
           <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-[10px] font-bold text-amber-800 dark:text-amber-200 flex items-start gap-2">
             <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
@@ -1873,8 +1888,8 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
         {pindahNominalNum > 0 && (
           <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 space-y-1 text-[11px]">
             <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-              <span>Simulasi Double-Entry</span>
-              <span>Laba/Omzet: Tetap</span>
+              <span>Rincian Potong Biaya Admin</span>
+              <span>{pindahAdminNum > 0 ? `Admin -${formatRupiah(pindahAdminNum)}` : 'Gratis Admin'}</span>
             </div>
             <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-200 tabular-nums">
               <span className="truncate pr-2">Keluar {srcMeta.label}:</span>
@@ -1882,10 +1897,18 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
                 {formatRupiah(srcMeta.balance)} → {formatRupiah(srcMeta.balance - totalOutFromSource)}
               </span>
             </div>
+            {pindahAdminNum > 0 && (
+              <div className="flex items-center justify-between font-bold text-slate-500 dark:text-slate-400 tabular-nums text-[10px]">
+                <span className="truncate pr-2">Biaya Admin (Potong Saldo &amp; Laba):</span>
+                <span className="font-black text-amber-700 dark:text-amber-400">
+                  -{formatRupiah(pindahAdminNum)}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-200 tabular-nums">
-              <span className="truncate pr-2">Masuk {dstMeta.label}:</span>
+              <span className="truncate pr-2">Bersih Masuk {dstMeta.label}:</span>
               <span className="text-emerald-600 dark:text-emerald-400 font-black">
-                {formatRupiah(dstMeta.balance)} → {formatRupiah(dstMeta.balance + pindahNominalNum)}
+                {formatRupiah(dstMeta.balance)} → {formatRupiah(dstMeta.balance + netToDest)}
               </span>
             </div>
           </div>
@@ -1896,7 +1919,7 @@ const IsiSaldoView: React.FC<IsiSaldoViewProps> = (props) => {
         <button
           type="button"
           onClick={handleSubmitPindahSaldo}
-          disabled={props.isSaving || pindahNominalNum <= 0 || fromEndpoint === toEndpoint || needsKasirSelection}
+          disabled={props.isSaving || pindahNominalNum <= 0 || isAdminExceedsNominal || fromEndpoint === toEndpoint || needsKasirSelection}
           className={cn(
             "w-full text-white text-xs font-black py-3.5 rounded-xl shadow-md transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
             fromEndpoint === 'OWNER_NON_TUNAI'

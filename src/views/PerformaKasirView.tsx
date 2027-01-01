@@ -3,7 +3,17 @@ import { GlobalHeader } from '../components/GlobalHeader'
 import { jsPDF } from 'jspdf'
 import { formatRupiah, cn } from '../lib/utils'
 import { supabase } from '../lib/supabase'
-import { fetchLaporanHarianRPC, fetchLaporanBulananRPC } from '../lib/laporanService'
+import { fetchLaporanHarianRPC, fetchLaporanBulananRPC, fetchLaporanKasirLeaderboardRPC } from '../lib/laporanService'
+import {
+  getStoredCustomLabels,
+  getTransactionFinancials,
+  getTransactionDisplayTitle,
+  extractAdminPindahFee,
+  resolveWalletEndpoint,
+  getChannelDisplayLabel,
+  WALLET_CH_TAG_REGEX,
+  type TransferSystemId
+} from '../lib/categoryHelper'
 import type { Transaction } from '../types'
 
 interface PerformaKasirViewProps {
@@ -25,6 +35,7 @@ interface DayKasirStat {
   tambahSaldo: number
   omset: number
   labaAdmin: number
+  biayaAdminPindah: number
   countTx: number
 }
 
@@ -180,8 +191,42 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
   // State Raw Data dari Supabase transactions
   const [monthlyRawDataMap, setMonthlyRawDataMap] = useState<Map<string, DayKasirStat>>(new Map())
   const [yearlyRawDataMap, setYearlyRawDataMap] = useState<Map<string, DayKasirStat>>(new Map())
+  const [rpcLeaderboardRows, setRpcLeaderboardRows] = useState<Array<{ kasir_id: string; total_transaksi: number; total_omzet: number; total_laba: number; tambah_saldo: number }> | null>(null)
+  const [monthSupplementTxs, setMonthSupplementTxs] = useState<any[]>([])
+  const [yearAdminPindahTxs, setYearAdminPindahTxs] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [expandedYearMonth, setExpandedYearMonth] = useState<string | null>(null)
+
+  const [customLabels, setCustomLabels] = useState(() => getStoredCustomLabels(props.targetStoreId))
+
+  useEffect(() => {
+    setCustomLabels(getStoredCustomLabels(props.targetStoreId))
+    if (props.targetStoreId && props.targetStoreId !== 'all') {
+      supabase
+        .from('store_custom_labels')
+        .select('labels')
+        .eq('store_id', props.targetStoreId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data?.labels) {
+            localStorage.setItem(`alphaPro_${props.targetStoreId}_custom_labels`, JSON.stringify(data.labels))
+            setCustomLabels(data.labels)
+          }
+        })
+    }
+  }, [props.targetStoreId])
+
+  useEffect(() => {
+    const handleLabelsUpdate = (e: any) => {
+      const detail = e.detail
+      const labels = detail?.labels || detail
+      if (labels && typeof labels === 'object') {
+        setCustomLabels(labels)
+      }
+    }
+    window.addEventListener('alphaCustomLabelsUpdated', handleLabelsUpdate)
+    return () => window.removeEventListener('alphaCustomLabelsUpdated', handleLabelsUpdate)
+  }, [])
 
   // Helper Kategori
   const isIsiCategory = useCallback((cat: string) => {
@@ -234,22 +279,68 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       const endDate = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`
 
       // ── 1. Prioritaskan Single Source of Truth SQL RPC ──
-      const { data: rpcHarian, error: rpcErr } = await fetchLaporanHarianRPC({
-        userId: props.googleUid,
-        storeId: props.targetStoreId,
-        kasirId: filterKasir,
-        startDate: startDate,
-        endDate: `${selectedMonth}-31`
-      })
+      const [resHarianRPC, resLeaderboardRPC] = await Promise.all([
+        fetchLaporanHarianRPC({
+          userId: props.googleUid,
+          storeId: props.targetStoreId,
+          kasirId: filterKasir,
+          startDate: startDate,
+          endDate: `${selectedMonth}-31`
+        }),
+        fetchLaporanKasirLeaderboardRPC({
+          userId: props.googleUid,
+          storeId: props.targetStoreId,
+          startDate: startDate,
+          endDate: `${selectedMonth}-31`
+        })
+      ])
 
-      if (!rpcErr && rpcHarian && rpcHarian.length > 0) {
-        const tmpMap = new Map()
-        rpcHarian.forEach(r => {
+      if (!resLeaderboardRPC.error && resLeaderboardRPC.data) {
+        setRpcLeaderboardRows(resLeaderboardRPC.data)
+      } else {
+        setRpcLeaderboardRows(null)
+      }
+
+      // Ambil transaksi bulan terpilih (untuk rincian dompet per-aplikasi, topup per dompet, & biaya admin pindah)
+      try {
+        let suppFrom = 0
+        const suppStep = 1000
+        let suppMore = true
+        const suppRows: any[] = []
+        while (suppMore) {
+          let sQuery = supabase
+            .from('transactions')
+            .select('id, nominal, admin_fee, kategori, keterangan, timestamp, kasir_id, store_id')
+            .eq('user_id', props.googleUid)
+            .gte('timestamp', startDate)
+            .lt('timestamp', endDate)
+            .range(suppFrom, suppFrom + suppStep - 1)
+          if (props.targetStoreId && props.targetStoreId !== 'all') {
+            sQuery = sQuery.eq('store_id', props.targetStoreId)
+          }
+          const { data: sData, error: sErr } = await sQuery
+          if (sErr || !sData || sData.length === 0) {
+            suppMore = false
+          } else {
+            suppRows.push(...sData)
+            suppFrom += suppStep
+            if (sData.length < suppStep || suppFrom >= 15000) suppMore = false
+          }
+        }
+        setMonthSupplementTxs(suppRows)
+      } catch (e) {
+        console.warn('Gagal memuat rincian dompet bulanan:', e)
+      }
+
+      if (!resHarianRPC.error && resHarianRPC.data && resHarianRPC.data.length > 0) {
+        const tmpMap = new Map<string, DayKasirStat>()
+        resHarianRPC.data.forEach(r => {
           const kId = (filterKasir && filterKasir !== 'Semua') ? filterKasir : 'Semua'
           tmpMap.set(`${r.tanggal}_${kId}`, {
             tambahSaldo: Number(r.tambah_saldo || 0),
             omset: Number(r.total_omzet || 0),
             labaAdmin: Number(r.total_laba || 0),
+            biayaAdminPindah: 0,
             countTx: Number(r.total_transaksi || 0)
           })
         })
@@ -289,17 +380,22 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
             const key = `${dStr}_${kId}`
 
             if (!tmpMap.has(key)) {
-              tmpMap.set(key, { tambahSaldo: 0, omset: 0, labaAdmin: 0, countTx: 0 })
+              tmpMap.set(key, { tambahSaldo: 0, omset: 0, labaAdmin: 0, biayaAdminPindah: 0, countTx: 0 })
             }
             const cur = tmpMap.get(key)!
+            const admPindah = extractAdminPindahFee(t)
+            if (admPindah > 0) {
+              cur.biayaAdminPindah += admPindah
+            }
 
             if (isIsiCategory(t.kategori)) {
               cur.tambahSaldo += Number(t.nominal) || 0
             } else if (isServiceCategory(t.kategori, t.keterangan)) {
+              const fin = getTransactionFinancials(t, customLabels)
               cur.countTx += 1
-              cur.labaAdmin += Number(t.admin_fee ?? t.adminFee ?? 0)
+              cur.labaAdmin += fin.adminBersih
               if ((t.kategori || '').toLowerCase() !== 'tarik tunai') {
-                cur.omset += Number(t.nominal) || 0
+                cur.omset += fin.modalRiil
               }
             }
           })
@@ -318,7 +414,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
     } finally {
       setIsLoading(false)
     }
-  }, [props.googleUid, props.targetStoreId, selectedMonth, isIsiCategory, isServiceCategory])
+  }, [props.googleUid, props.targetStoreId, selectedMonth, filterKasir, customLabels, isIsiCategory, isServiceCategory])
 
   // =========================================================================
   // 2. FETCH DATA TAHUNAN LANGSUNG DARI TABEL TRANSACTIONS
@@ -331,6 +427,27 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       const startDate = `${year}-01-01`
       const endDate = `${Number(year) + 1}-01-01`
 
+      // Ambil mutasi Pindah Saldo setahun agar Biaya Admin Pindah di rekap tahunan selalu akurat
+      try {
+        let pQuery = supabase
+          .from('transactions')
+          .select('id, nominal, admin_fee, kategori, keterangan, timestamp, kasir_id, store_id')
+          .eq('user_id', props.googleUid)
+          .eq('kategori', 'Isi Pindah Saldo')
+          .gte('timestamp', startDate)
+          .lt('timestamp', endDate)
+          .limit(5000)
+        if (props.targetStoreId && props.targetStoreId !== 'all') {
+          pQuery = pQuery.eq('store_id', props.targetStoreId)
+        }
+        const { data: pData, error: pErr } = await pQuery
+        if (!pErr && pData) {
+          setYearAdminPindahTxs(pData)
+        }
+      } catch (e) {
+        console.warn('Gagal memuat biaya admin pindah tahunan:', e)
+      }
+
       // ── 1. Prioritaskan Single Source of Truth SQL RPC Bulanan ──
       const { data: rpcBulanan, error: rpcYearErr } = await fetchLaporanBulananRPC({
         userId: props.googleUid,
@@ -340,13 +457,14 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       })
 
       if (!rpcYearErr && rpcBulanan && rpcBulanan.length > 0) {
-        const tmpMap = new Map()
+        const tmpMap = new Map<string, DayKasirStat>()
         rpcBulanan.forEach(r => {
           const kId = (filterKasir && filterKasir !== 'Semua') ? filterKasir : 'Semua'
           tmpMap.set(`${r.bulan_key}_${kId}`, {
             tambahSaldo: Number(r.tambah_saldo || 0),
             omset: Number(r.total_omzet || 0),
             labaAdmin: Number(r.total_laba || 0),
+            biayaAdminPindah: 0,
             countTx: Number(r.total_transaksi || 0)
           })
         })
@@ -383,17 +501,22 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
             const key = `${mStr}_${kId}`
 
             if (!tmpMap.has(key)) {
-              tmpMap.set(key, { tambahSaldo: 0, omset: 0, labaAdmin: 0, countTx: 0 })
+              tmpMap.set(key, { tambahSaldo: 0, omset: 0, labaAdmin: 0, biayaAdminPindah: 0, countTx: 0 })
             }
             const cur = tmpMap.get(key)!
+            const admPindah = extractAdminPindahFee(t)
+            if (admPindah > 0) {
+              cur.biayaAdminPindah += admPindah
+            }
 
             if (isIsiCategory(t.kategori)) {
               cur.tambahSaldo += Number(t.nominal) || 0
             } else if (isServiceCategory(t.kategori, t.keterangan)) {
+              const fin = getTransactionFinancials(t, customLabels)
               cur.countTx += 1
-              cur.labaAdmin += Number(t.admin_fee ?? t.adminFee ?? 0)
+              cur.labaAdmin += fin.adminBersih
               if ((t.kategori || '').toLowerCase() !== 'tarik tunai') {
-                cur.omset += Number(t.nominal) || 0
+                cur.omset += fin.modalRiil
               }
             }
           })
@@ -411,7 +534,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
     } finally {
       setIsLoading(false)
     }
-  }, [props.googleUid, props.targetStoreId, selectedMonth, isIsiCategory, isServiceCategory])
+  }, [props.googleUid, props.targetStoreId, selectedMonth, filterKasir, customLabels, isIsiCategory, isServiceCategory])
 
   // Trigger fetch saat tab aktif atau bulan berubah
   useEffect(() => {
@@ -422,6 +545,96 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       fetchMonthlyData()
     }
   }, [props.active, props.googleUid, props.targetStoreId, selectedMonth, activeTab, fetchMonthlyData, fetchYearlyData])
+
+  // Pool transaksi bulan terpilih (gabungan fetch server + memori lokal hari ini)
+  const mergedMonthTxs = useMemo(() => {
+    const map = new Map<string, any>()
+    monthSupplementTxs.forEach(t => {
+      if (t?.id) map.set(t.id, t)
+    })
+    props.transactions.forEach(t => {
+      if (t?.id && t.timestamp?.startsWith(selectedMonth)) {
+        map.set(t.id, t)
+      }
+    })
+    return Array.from(map.values())
+  }, [monthSupplementTxs, props.transactions, selectedMonth])
+
+  // Agregasi Biaya Admin Pindah, Rincian Topup Per-Dompet (10 Slot + Laci), dan Dompet Teraktif per Kasir
+  const { adminPindahBulananAgg, walletTopupBreakdown, kasirWalletUsageMap } = useMemo(() => {
+    const dailyMap: Record<string, number> = {}
+    const kasirMap: Record<string, number> = {}
+    const topupMap = new Map<string, { key: string; label: string; saldoAwal: number; topup: number; total: number }>()
+    const walletByKasir = new Map<string, Map<string, { label: string; count: number; omset: number }>>()
+
+    mergedMonthTxs.forEach(t => {
+      if (!t || !t.timestamp) return
+      const dStr = t.timestamp.substring(0, 10)
+      const rawKId = (t.kasir_id || '').trim()
+      const resolvedKId = rawKId ? resolveCashierKey(rawKId) : 'Unknown'
+      const matchesFilter = filterKasir === 'Semua' || resolvedKId === filterKasir || rawKId === filterKasir
+
+      // 1. Biaya Admin Pindah Saldo
+      const admPindah = extractAdminPindahFee(t)
+      if (admPindah > 0) {
+        if (matchesFilter) {
+          dailyMap[dStr] = (dailyMap[dStr] || 0) + admPindah
+        }
+        if (rawKId && rawKId.toLowerCase() !== 'owner') {
+          kasirMap[resolvedKId] = (kasirMap[resolvedKId] || 0) + admPindah
+        }
+      }
+
+      // 2. Rincian Tambah Saldo Per Dompet (sesuai filter kasir)
+      const lowerKat = (t.kategori || '').trim().toLowerCase()
+      if (matchesFilter && (lowerKat === 'isi saldo bank' || lowerKat === 'isi modal tunai kasir')) {
+        const nom = Number(t.nominal) || 0
+        if (nom > 0) {
+          if (lowerKat === 'isi modal tunai kasir') {
+            const cur = topupMap.get('LACI') || { key: 'LACI', label: 'Laci Kasir (Tunai)', saldoAwal: 0, topup: 0, total: 0 }
+            cur.topup += nom
+            cur.total += nom
+            topupMap.set('LACI', cur)
+          } else {
+            const ket = (t.keterangan || '').trim()
+            const chMatch = ket.match(WALLET_CH_TAG_REGEX)
+            const ep = chMatch ? resolveWalletEndpoint(chMatch[1], customLabels) : resolveWalletEndpoint(ket, customLabels)
+            const epKey = String(ep)
+            const epLabel = ep === 'UMUM'
+              ? 'Saldo Umum'
+              : (ep === 'LACI' ? 'Laci Kasir (Tunai)' : (ep === 'OWNER_NON_TUNAI' ? 'Dompet Owner' : getChannelDisplayLabel(ep as TransferSystemId, customLabels)))
+            const isSaldoAwal = /\[SALDO_AWAL\]|operan\s*saldo|saldo\s*awal/i.test(ket)
+            const cur = topupMap.get(epKey) || { key: epKey, label: epLabel, saldoAwal: 0, topup: 0, total: 0 }
+            if (isSaldoAwal) cur.saldoAwal += nom
+            else cur.topup += nom
+            cur.total += nom
+            topupMap.set(epKey, cur)
+          }
+        }
+      }
+
+      // 3. Dompet / Kategori Teraktif Per Kasir
+      if (rawKId && rawKId.toLowerCase() !== 'owner' && isServiceCategory(t.kategori, t.keterangan)) {
+        const title = getTransactionDisplayTitle(t, customLabels)
+        const fin = getTransactionFinancials(t, customLabels)
+        if (!walletByKasir.has(resolvedKId)) {
+          walletByKasir.set(resolvedKId, new Map())
+        }
+        const kwMap = walletByKasir.get(resolvedKId)!
+        const prev = kwMap.get(title) || { label: title, count: 0, omset: 0 }
+        prev.count += 1
+        prev.omset += fin.modalRiil
+        kwMap.set(title, prev)
+      }
+    })
+
+    const topupList = Array.from(topupMap.values()).sort((a, b) => b.total - a.total)
+    return {
+      adminPindahBulananAgg: { dailyMap, kasirMap },
+      walletTopupBreakdown: topupList,
+      kasirWalletUsageMap: walletByKasir
+    }
+  }, [mergedMonthTxs, filterKasir, customLabels, resolveCashierKey, isServiceCategory])
 
   // =========================================================================
   // 3. KALKULASI DATA HARIAN (TANGGAL 1 s/d AKHIR BULAN)
@@ -434,11 +647,12 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       maxDay = today.getDate()
     }
 
-    const map = new Map<string, { tambahSaldo: number; omset: number; labaAdmin: number; totalTx: number }>()
+    const map = new Map<string, { tambahSaldo: number; omset: number; labaAdmin: number; biayaAdminPindah: number; labaBersih: number; totalTx: number }>()
 
     for (let i = 1; i <= maxDay; i++) {
       const dStr = `${selectedMonth}-${String(i).padStart(2, '0')}`
-      map.set(dStr, { tambahSaldo: 0, omset: 0, labaAdmin: 0, totalTx: 0 })
+      const admPindah = adminPindahBulananAgg.dailyMap[dStr] || 0
+      map.set(dStr, { tambahSaldo: 0, omset: 0, labaAdmin: 0, biayaAdminPindah: admPindah, labaBersih: -admPindah, totalTx: 0 })
     }
 
     // 1. Agregasi dari monthlyRawDataMap
@@ -456,6 +670,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       dayItem.tambahSaldo += stat.tambahSaldo
       dayItem.omset += stat.omset
       dayItem.labaAdmin += stat.labaAdmin
+      dayItem.labaBersih = dayItem.labaAdmin - dayItem.biayaAdminPindah
       dayItem.totalTx += stat.countTx
     }
 
@@ -480,10 +695,11 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
             if (isIsiCategory(t.kategori)) {
               liveTambah += Number(t.nominal) || 0
             } else if (isServiceCategory(t.kategori, t.keterangan)) {
+              const fin = getTransactionFinancials(t, customLabels)
               liveCount += 1
-              liveAdmin += Number(t.adminFee ?? (t as any).admin_fee ?? 0)
+              liveAdmin += fin.adminBersih
               if ((t.kategori || '').toLowerCase() !== 'tarik tunai') {
-                liveOmset += Number(t.nominal) || 0
+                liveOmset += fin.modalRiil
               }
             }
           }
@@ -493,6 +709,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
         if (liveOmset > todayItem.omset) todayItem.omset = liveOmset
         if (liveAdmin > todayItem.labaAdmin) todayItem.labaAdmin = liveAdmin
         if (liveCount > todayItem.totalTx) todayItem.totalTx = liveCount
+        todayItem.labaBersih = todayItem.labaAdmin - todayItem.biayaAdminPindah
       }
     }
 
@@ -501,7 +718,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       arr.reverse()
     }
     return arr
-  }, [monthlyRawDataMap, selectedMonth, filterKasir, props.transactions, todayStr, today, isIsiCategory, isServiceCategory, sortOrder, resolveCashierKey])
+  }, [monthlyRawDataMap, selectedMonth, filterKasir, props.transactions, todayStr, today, customLabels, adminPindahBulananAgg, isIsiCategory, isServiceCategory, sortOrder, resolveCashierKey])
 
   // Total summary bulanan
   const totalBulananSummary = useMemo(() => {
@@ -509,16 +726,18 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       acc.tambahSaldo += data.tambahSaldo
       acc.omset += data.omset
       acc.labaAdmin += data.labaAdmin
+      acc.biayaAdminPindah += data.biayaAdminPindah
+      acc.labaBersih = acc.labaAdmin - acc.biayaAdminPindah
       acc.totalTx += data.totalTx
       return acc
-    }, { tambahSaldo: 0, omset: 0, labaAdmin: 0, totalTx: 0 })
+    }, { tambahSaldo: 0, omset: 0, labaAdmin: 0, biayaAdminPindah: 0, labaBersih: 0, totalTx: 0 })
   }, [profitBulananData])
 
   // =========================================================================
   // 4. LEADERBOARD & PERFORMA MASING-MASING KASIR (TAMPILKAN SEMUA KASIR)
   // =========================================================================
   const kasirLeaderboard = useMemo(() => {
-    const kMap = new Map<string, { omset: number; laba: number; tambahSaldo: number; count: number; name: string }>()
+    const kMap = new Map<string, { omset: number; laba: number; biayaAdminPindah: number; labaBersih: number; tambahSaldo: number; count: number; name: string; topWallets: { label: string; count: number }[] }>()
 
     // Daftarkan SEMUA kasir dari effectiveKasirList (exclude owner)
     Object.entries(effectiveKasirList).forEach(([kId, data]: [string, any]) => {
@@ -526,40 +745,86 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
         kMap.set(kId, {
           omset: 0,
           laba: 0,
+          biayaAdminPindah: 0,
+          labaBersih: 0,
           tambahSaldo: 0,
           count: 0,
-          name: getKasirDisplayName(kId)
+          name: getKasirDisplayName(kId),
+          topWallets: []
         })
       }
     })
 
-    // Agregasi dari monthlyRawDataMap
-    for (const [key, stat] of monthlyRawDataMap.entries()) {
-      const [_, rawKId] = key.split('_')
-      if (!rawKId || rawKId.toLowerCase() === 'owner') continue
+    // Prioritaskan data per-kasir dari RPC Leaderboard jika tersedia (mengatasi bug key '_Semua' pada RPC harian)
+    if (rpcLeaderboardRows && rpcLeaderboardRows.length > 0) {
+      rpcLeaderboardRows.forEach(r => {
+        const rawKId = (r.kasir_id || '').trim()
+        if (!rawKId || rawKId.toLowerCase() === 'owner' || rawKId.toLowerCase() === 'semua') return
+        const resolvedKId = resolveCashierKey(rawKId)
+        if (!kMap.has(resolvedKId)) {
+          kMap.set(resolvedKId, {
+            omset: 0,
+            laba: 0,
+            biayaAdminPindah: 0,
+            labaBersih: 0,
+            tambahSaldo: 0,
+            count: 0,
+            name: getKasirDisplayName(resolvedKId),
+            topWallets: []
+          })
+        }
+        const cur = kMap.get(resolvedKId)!
+        cur.omset += Number(r.total_omzet || 0)
+        cur.laba += Number(r.total_laba || 0)
+        cur.count += Number(r.total_transaksi || 0)
+        cur.tambahSaldo += Number(r.tambah_saldo || 0)
+      })
+    } else {
+      // Fallback dari monthlyRawDataMap jika RPC leaderboard belum ada
+      for (const [key, stat] of monthlyRawDataMap.entries()) {
+        const [_, rawKId] = key.split('_')
+        if (!rawKId || rawKId.toLowerCase() === 'owner' || rawKId.toLowerCase() === 'semua') continue
 
-      const resolvedKId = resolveCashierKey(rawKId)
-      if (!kMap.has(resolvedKId)) {
-        kMap.set(resolvedKId, {
-          omset: 0,
-          laba: 0,
-          tambahSaldo: 0,
-          count: 0,
-          name: getKasirDisplayName(resolvedKId)
-        })
+        const resolvedKId = resolveCashierKey(rawKId)
+        if (!kMap.has(resolvedKId)) {
+          kMap.set(resolvedKId, {
+            omset: 0,
+            laba: 0,
+            biayaAdminPindah: 0,
+            labaBersih: 0,
+            tambahSaldo: 0,
+            count: 0,
+            name: getKasirDisplayName(resolvedKId),
+            topWallets: []
+          })
+        }
+        const cur = kMap.get(resolvedKId)!
+        cur.omset += stat.omset
+        cur.laba += stat.labaAdmin
+        cur.count += stat.countTx
+        cur.tambahSaldo += stat.tambahSaldo
       }
-      const cur = kMap.get(resolvedKId)!
-      cur.omset += stat.omset
-      cur.laba += stat.labaAdmin
-      cur.count += stat.countTx
-      cur.tambahSaldo += stat.tambahSaldo
     }
+
+    // Lengkapi biaya admin pindah & dompet teraktif masing-masing kasir
+    kMap.forEach((cur, kId) => {
+      const admPindah = adminPindahBulananAgg.kasirMap[kId] || 0
+      cur.biayaAdminPindah = admPindah
+      cur.labaBersih = cur.laba - admPindah
+      const kw = kasirWalletUsageMap.get(kId)
+      if (kw) {
+        cur.topWallets = Array.from(kw.values())
+          .sort((a, b) => b.count - a.count || b.omset - a.omset)
+          .slice(0, 4)
+          .map(w => ({ label: w.label, count: w.count }))
+      }
+    })
 
     // Tampilkan SEMUA kasir terdaftar walaupun penjualan belum lengkap atau masih 0 transaksi
     return Array.from(kMap.entries())
       .filter(([kId]) => kId.toLowerCase() !== 'owner' && (effectiveKasirList[kId]?.role || '').toLowerCase() !== 'owner')
-      .sort((a, b) => b[1].laba - a[1].laba || b[1].count - a[1].count)
-  }, [monthlyRawDataMap, effectiveKasirList, resolveCashierKey, getKasirDisplayName])
+      .sort((a, b) => b[1].labaBersih - a[1].labaBersih || b[1].count - a[1].count)
+  }, [rpcLeaderboardRows, monthlyRawDataMap, effectiveKasirList, adminPindahBulananAgg, kasirWalletUsageMap, resolveCashierKey, getKasirDisplayName])
 
   // =========================================================================
   // 5. DATA TAHUNAN (12 BULAN)
@@ -567,6 +832,19 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
   const yearlySummaryData = useMemo(() => {
     const year = selectedMonth.split('-')[0]
     const result = []
+
+    const adminPindahByMonth: Record<string, number> = {}
+    yearAdminPindahTxs.forEach(t => {
+      if (!t || !t.timestamp) return
+      const rawKId = (t.kasir_id || '').trim()
+      const resolvedKId = rawKId ? resolveCashierKey(rawKId) : 'Unknown'
+      if (filterKasir !== 'Semua' && resolvedKId !== filterKasir && rawKId !== filterKasir) return
+      const fee = extractAdminPindahFee(t)
+      if (fee > 0) {
+        const mKey = t.timestamp.substring(0, 7)
+        adminPindahByMonth[mKey] = (adminPindahByMonth[mKey] || 0) + fee
+      }
+    })
 
     for (let i = 1; i <= 12; i++) {
       const mStr = `${year}-${String(i).padStart(2, '0')}`
@@ -576,6 +854,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
       let totalLaba = 0
       let totalTambahSaldo = 0
       let totalTx = 0
+      let rawAdmPindah = 0
 
       for (const [key, stat] of yearlyRawDataMap.entries()) {
         if (key.startsWith(mStr + '_')) {
@@ -590,20 +869,24 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
           totalLaba += stat.labaAdmin
           totalTambahSaldo += stat.tambahSaldo
           totalTx += stat.countTx
+          rawAdmPindah += stat.biayaAdminPindah
         }
       }
 
+      const biayaAdminPindah = adminPindahByMonth[mStr] || rawAdmPindah
       result.push({
         monthStr: mStr,
         label: mLabel,
         totalOmset,
         totalLaba,
+        biayaAdminPindah,
+        labaBersih: totalLaba - biayaAdminPindah,
         totalTambahSaldo,
         totalTx
       })
     }
     return result
-  }, [yearlyRawDataMap, selectedMonth, filterKasir, resolveCashierKey])
+  }, [yearlyRawDataMap, yearAdminPindahTxs, selectedMonth, filterKasir, resolveCashierKey])
 
   // PDF Export
   const handleDownloadPDF = () => {
@@ -634,13 +917,13 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
 
     profitBulananData.forEach(([date, data]) => {
       const dayNum = date.split('-')[2]
-      if (data.totalTx > 0 || data.omset > 0 || data.labaAdmin > 0) {
+      if (data.totalTx > 0 || data.omset > 0 || data.labaAdmin > 0 || data.biayaAdminPindah > 0) {
         pdf.setTextColor(51, 65, 85)
         pdf.text(dayNum, 20, y)
         pdf.text(`${data.totalTx} Transaksi`, 70, y)
         pdf.text(formatRupiah(data.omset).replace(',00', ''), 135, y, { align: 'right' })
         pdf.setTextColor(16, 185, 129)
-        pdf.text(formatRupiah(data.labaAdmin).replace(',00', ''), 190, y, { align: 'right' })
+        pdf.text(formatRupiah(data.labaBersih).replace(',00', ''), 190, y, { align: 'right' })
 
         pdf.setDrawColor(241, 245, 249)
         pdf.line(15, y + 3, 195, y + 3)
@@ -662,7 +945,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
     pdf.setTextColor(226, 232, 240)
     pdf.text(formatRupiah(totalBulananSummary.omset).replace(',00', ''), 135, y + 1, { align: 'right' })
     pdf.setTextColor(52, 211, 153)
-    pdf.text(formatRupiah(totalBulananSummary.labaAdmin).replace(',00', ''), 190, y + 1, { align: 'right' })
+    pdf.text(formatRupiah(totalBulananSummary.labaBersih).replace(',00', ''), 190, y + 1, { align: 'right' })
 
     pdf.save(`Performa_Transaksi_${selectedMonth}.pdf`)
   }
@@ -777,8 +1060,13 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                   </span>
                 </div>
                 <h2 className="text-2xl lg:text-3xl font-black tracking-tight text-white">
-                  +{formatRupiah(totalBulananSummary.labaAdmin).replace(',00', '')}
+                  {totalBulananSummary.labaBersih >= 0 ? '+' : ''}{formatRupiah(totalBulananSummary.labaBersih).replace(',00', '')}
                 </h2>
+                {totalBulananSummary.biayaAdminPindah > 0 && (
+                  <p className="text-[10px] font-bold text-emerald-100/90 mt-1">
+                    Kotor +{formatRupiah(totalBulananSummary.labaAdmin).replace(',00', '')} • Adm Pindah -{formatRupiah(totalBulananSummary.biayaAdminPindah).replace(',00', '')}
+                  </p>
+                )}
               </div>
               <p className="text-[10px] text-emerald-100 font-semibold mt-3 pt-2.5 border-t border-emerald-500/30 flex items-center justify-between">
                 <span>Periode {selectedMonth}</span>
@@ -874,8 +1162,13 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                   </span>
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                  +{formatRupiah(totalBulananSummary.labaAdmin).replace(',00', '')}
+                  {totalBulananSummary.labaBersih >= 0 ? '+' : ''}{formatRupiah(totalBulananSummary.labaBersih).replace(',00', '')}
                 </h2>
+                {totalBulananSummary.biayaAdminPindah > 0 && (
+                  <p className="text-[10px] font-bold text-emerald-100/90 mt-1">
+                    Kotor +{formatRupiah(totalBulananSummary.labaAdmin).replace(',00', '')} • Adm Pindah -{formatRupiah(totalBulananSummary.biayaAdminPindah).replace(',00', '')}
+                  </p>
+                )}
               </div>
               <div className="text-[10px] text-emerald-100 font-semibold mt-2.5 pt-2 border-t border-emerald-500/30 flex items-center justify-between">
                 <span>Periode {selectedMonth}</span>
@@ -943,22 +1236,42 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
               </button>
             </div>
 
-            {/* Rincian Dropdown Isi Saldo Bank */}
+            {/* Rincian Dropdown Isi Saldo Bank & Per-Dompet */}
             {showModalSaldo && (
-              <div className="bg-white rounded-2xl p-3 border border-blue-100 shadow-sm space-y-1.5 max-h-60 overflow-y-auto custom-scrollbar animate-in slide-in-from-top-2 duration-200">
+              <div className="bg-white rounded-2xl p-3 border border-blue-100 shadow-sm space-y-2 max-h-72 overflow-y-auto custom-scrollbar animate-in slide-in-from-top-2 duration-200">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-blue-600">Rincian Pengisian Saldo Modal</span>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-blue-600">Rincian Tambah Saldo Per Dompet</span>
                   <span className="text-[9px] font-bold text-slate-400">Total: {formatRupiah(totalBulananSummary.tambahSaldo).replace(',00', '')}</span>
                 </div>
-                {profitBulananData
-                  .filter(([_, d]) => d.tambahSaldo > 0)
-                  .map(([date, d]) => (
-                    <div key={date} className="flex justify-between items-center py-1.5 px-2 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                      <span className="font-bold text-slate-700">Tanggal {date}</span>
-                      <span className="font-black text-blue-600">+{formatRupiah(d.tambahSaldo).replace(',00', '')}</span>
-                    </div>
-                  ))}
-                {profitBulananData.every(([_, d]) => d.tambahSaldo <= 0) && (
+                {walletTopupBreakdown.length > 0 && (
+                  <div className="space-y-1">
+                    {walletTopupBreakdown.map(w => (
+                      <div key={w.key} className="flex justify-between items-center py-1.5 px-2 rounded-xl bg-blue-50/70 border border-blue-100 text-xs">
+                        <div className="min-w-0 pr-2">
+                          <span className="font-black text-slate-800 block truncate">{w.label}</span>
+                          {w.saldoAwal > 0 && w.topup > 0 && (
+                            <span className="text-[9px] font-bold text-slate-500">
+                              Awal {formatRupiah(w.saldoAwal).replace(',00', '')} + Topup {formatRupiah(w.topup).replace(',00', '')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-black text-blue-700 shrink-0 tabular-nums">+{formatRupiah(w.total).replace(',00', '')}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="pt-1 border-t border-slate-100 space-y-1">
+                  <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block">Per Tanggal</span>
+                  {profitBulananData
+                    .filter(([_, d]) => d.tambahSaldo > 0)
+                    .map(([date, d]) => (
+                      <div key={date} className="flex justify-between items-center py-1.5 px-2 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                        <span className="font-bold text-slate-700">Tanggal {date}</span>
+                        <span className="font-black text-blue-600 tabular-nums">+{formatRupiah(d.tambahSaldo).replace(',00', '')}</span>
+                      </div>
+                    ))}
+                </div>
+                {profitBulananData.every(([_, d]) => d.tambahSaldo <= 0) && walletTopupBreakdown.length === 0 && (
                   <p className="text-xs text-slate-400 text-center py-2.5">Belum ada transaksi pengisian modal bank di bulan ini</p>
                 )}
               </div>
@@ -1053,7 +1366,7 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                     const monthNum = Number(date.split('-')[1])
                     const monthShort = INDO_MONTHS[monthNum - 1]?.substring(0, 3) || ''
                     const isToday = date === todayStr
-                    const hasActivity = data.totalTx > 0 || data.labaAdmin > 0 || data.omset > 0 || data.tambahSaldo > 0
+                    const hasActivity = data.totalTx > 0 || data.labaAdmin > 0 || data.biayaAdminPindah > 0 || data.omset > 0 || data.tambahSaldo > 0
 
                     return (
                       <div 
@@ -1144,23 +1457,30 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                             {/* Kotak 4: Laba Bersih Admin (Kanan Bawah) - Dikecilkan Kanan Kiri */}
                             <div className={cn(
                               "rounded-lg sm:rounded-xl py-1.5 px-1 sm:py-2 sm:px-2 flex flex-col justify-between min-w-0 border transition-colors shadow-2xs",
-                              data.labaAdmin > 0 
+                              data.labaBersih > 0 
                                 ? "bg-emerald-50/90 border-emerald-200/90" 
-                                : "bg-slate-50/50 border-slate-100"
+                                : data.labaBersih < 0
+                                  ? "bg-rose-50/90 border-rose-200/90"
+                                  : "bg-slate-50/50 border-slate-100"
                             )}>
                               <span className={cn(
                                 "text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider flex items-center gap-1 mb-0.5 truncate",
-                                data.labaAdmin > 0 ? "text-emerald-700" : "text-slate-400"
+                                data.labaBersih > 0 ? "text-emerald-700" : data.labaBersih < 0 ? "text-rose-600" : "text-slate-400"
                               )}>
                                 <i className="fa-solid fa-coins text-[7.5px] sm:text-[8.5px] text-emerald-500"></i>
                                 <span>Laba Bersih</span>
                               </span>
                               <p className={cn(
                                 "text-[10px] sm:text-xs font-black tracking-tighter leading-tight whitespace-nowrap",
-                                data.labaAdmin > 0 ? "text-emerald-600" : "text-slate-400"
-                              )} title={formatRupiah(data.labaAdmin).replace(',00', '')}>
-                                {data.labaAdmin > 0 ? `+${formatRupiah(data.labaAdmin).replace(',00', '')}` : 'Rp 0'}
+                                data.labaBersih > 0 ? "text-emerald-600" : data.labaBersih < 0 ? "text-rose-600" : "text-slate-400"
+                              )} title={formatRupiah(data.labaBersih).replace(',00', '')}>
+                                {data.labaBersih !== 0 ? `${data.labaBersih > 0 ? '+' : ''}${formatRupiah(data.labaBersih).replace(',00', '')}` : 'Rp 0'}
                               </p>
+                              {data.biayaAdminPindah > 0 && (
+                                <span className="text-[7.5px] font-bold text-rose-500 leading-none truncate">
+                                  Adm pindah -{formatRupiah(data.biayaAdminPindah).replace(',00', '')}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1199,19 +1519,39 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
               </div>
 
               {showModalSaldo && (
-                <div className="p-4 border-t border-blue-50 space-y-2 max-h-72 overflow-y-auto custom-scrollbar animate-in slide-in-from-top-2 duration-200">
-                  <p className="text-[10px] font-bold text-slate-400 italic mb-2">
-                    Rincian pengisian/setoran modal saldo bank dari Owner/Agen untuk operasional kasir:
+                <div className="p-4 border-t border-blue-50 space-y-3 max-h-80 overflow-y-auto custom-scrollbar animate-in slide-in-from-top-2 duration-200">
+                  <p className="text-[10px] font-bold text-slate-400 italic">
+                    Rincian pengisian/setoran modal saldo per dompet aplikasi &amp; laci kasir:
                   </p>
-                  {profitBulananData
-                    .filter(([_, d]) => d.tambahSaldo > 0)
-                    .map(([date, d]) => (
-                      <div key={date} className="flex justify-between items-center py-2 px-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                        <span className="font-bold text-slate-700">Tanggal {date}</span>
-                        <span className="font-black text-blue-600">+{formatRupiah(d.tambahSaldo).replace(',00', '')}</span>
-                      </div>
-                    ))}
-                  {profitBulananData.every(([_, d]) => d.tambahSaldo <= 0) && (
+                  {walletTopupBreakdown.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {walletTopupBreakdown.map(w => (
+                        <div key={w.key} className="flex justify-between items-center py-2 px-3 rounded-xl bg-blue-50/70 border border-blue-100 text-xs">
+                          <div className="min-w-0 pr-2">
+                            <span className="font-black text-slate-800 block truncate">{w.label}</span>
+                            {w.saldoAwal > 0 && w.topup > 0 && (
+                              <span className="text-[9px] font-bold text-slate-500">
+                                Awal {formatRupiah(w.saldoAwal).replace(',00', '')} + Topup {formatRupiah(w.topup).replace(',00', '')}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-black text-blue-700 shrink-0 tabular-nums">+{formatRupiah(w.total).replace(',00', '')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                    <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block">Rincian Per Tanggal</span>
+                    {profitBulananData
+                      .filter(([_, d]) => d.tambahSaldo > 0)
+                      .map(([date, d]) => (
+                        <div key={date} className="flex justify-between items-center py-2 px-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                          <span className="font-bold text-slate-700">Tanggal {date}</span>
+                          <span className="font-black text-blue-600 tabular-nums">+{formatRupiah(d.tambahSaldo).replace(',00', '')}</span>
+                        </div>
+                      ))}
+                  </div>
+                  {profitBulananData.every(([_, d]) => d.tambahSaldo <= 0) && walletTopupBreakdown.length === 0 && (
                     <p className="text-xs text-slate-400 text-center py-4">Belum ada transaksi pengisian modal bank di bulan ini</p>
                   )}
                 </div>
@@ -1250,8 +1590,8 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                 <div className="space-y-3">
                   {kasirLeaderboard.map(([kId, data], idx) => {
                     const displayName = data.name || getKasirDisplayName(kId)
-                    const totalProfit = totalBulananSummary.labaAdmin || 1
-                    const percent = data.laba > 0 ? Math.min(100, Math.round((data.laba / totalProfit) * 100)) : 0
+                    const totalProfit = totalBulananSummary.labaBersih || totalBulananSummary.labaAdmin || 1
+                    const percent = data.labaBersih > 0 ? Math.min(100, Math.round((data.labaBersih / totalProfit) * 100)) : 0
                     const hasSales = data.count > 0 || data.omset > 0 || data.laba > 0
 
                     return (
@@ -1288,15 +1628,30 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                           <div className="text-right shrink-0">
                             <span className={cn(
                               "text-xs sm:text-sm font-black block tracking-tight",
-                              data.laba > 0 ? "text-emerald-600" : "text-slate-400"
+                              data.labaBersih > 0 ? "text-emerald-600" : data.labaBersih < 0 ? "text-rose-600" : "text-slate-400"
                             )}>
-                              {data.laba > 0 ? `+${formatRupiah(data.laba).replace(',00', '')}` : 'Rp 0'}
+                              {data.labaBersih !== 0 ? `${data.labaBersih > 0 ? '+' : ''}${formatRupiah(data.labaBersih).replace(',00', '')}` : 'Rp 0'}
                             </span>
+                            {data.biayaAdminPindah > 0 && (
+                              <span className="text-[8.5px] font-bold text-rose-500 block">
+                                Adm pindah -{formatRupiah(data.biayaAdminPindah).replace(',00', '')}
+                              </span>
+                            )}
                             <span className="text-[9px] font-bold text-slate-400">
                               {hasSales ? `Kontribusi ${percent}%` : 'Belum Ada Penjualan'}
                             </span>
                           </div>
                         </div>
+
+                        {data.topWallets.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {data.topWallets.map(w => (
+                              <span key={w.label} className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[9px] font-bold text-slate-600">
+                                {w.label} ({w.count})
+                              </span>
+                            ))}
+                          </div>
+                        )}
 
                         {/* Progress Bar Kontribusi */}
                         <div className="w-full bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
@@ -1397,9 +1752,14 @@ const PerformaKasirView: React.FC<PerformaKasirViewProps> = (props) => {
                         </div>
 
                         <div className="text-right">
-                          <span className={cn("text-xs sm:text-sm font-black block", hasData ? "text-emerald-600" : "text-slate-300")}>
-                            +{formatRupiah(m.totalLaba).replace(',00', '')}
+                          <span className={cn("text-xs sm:text-sm font-black block", m.labaBersih > 0 ? "text-emerald-600" : m.labaBersih < 0 ? "text-rose-600" : "text-slate-300")}>
+                            {m.labaBersih >= 0 ? '+' : ''}{formatRupiah(m.labaBersih).replace(',00', '')}
                           </span>
+                          {m.biayaAdminPindah > 0 && (
+                            <span className="text-[8.5px] font-bold text-rose-500 block">
+                              Adm pindah -{formatRupiah(m.biayaAdminPindah).replace(',00', '')}
+                            </span>
+                          )}
                           <span className="text-[9px] font-bold text-slate-400 flex items-center justify-end gap-1">
                             <span>Buka Bulan</span>
                             <i className="fa-solid fa-chevron-right text-[8px]"></i>

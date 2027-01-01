@@ -10,7 +10,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { formatInputRupiah, parseNominal } from '../../../lib/utils';
+import { compressImage, formatInputRupiah, parseNominal } from '../../../lib/utils';
 import {
   PAKET_DATA_CATEGORIES,
   PAKET_DATA_OPERATOR_ORDER,
@@ -72,7 +72,9 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
   const [bulkImagePreview, setBulkImagePreview] = useState<string | undefined>(undefined);
   const [bulkDrafts, setBulkDrafts] = useState<BulkParsedProductDraft[]>([]);
   const [isAiParsing, setIsAiParsing] = useState(false);
+  const [isPartialAiScan, setIsPartialAiScan] = useState(false);
   const [bulkError, setBulkError] = useState('');
+  const hasGeminiKey = Boolean((localStorage.getItem('alphaPro_gemini_api_key') || '').trim());
 
   useEffect(() => {
     if (mode === 'form') {
@@ -161,13 +163,14 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
 
   const handleParseBulkInstant = () => {
     setBulkError('');
+    setIsPartialAiScan(false);
     if (!bulkRawText.trim()) {
       setBulkError('Tempel daftar harga teks atau tabel terlebih dahulu.');
       return;
     }
     const parsed = parseBulkProductsText(bulkRawText);
     if (parsed.length === 0) {
-      setBulkError('Format baris belum terbaca otomatis. Coba gunakan tombol Proses via AI.');
+      setBulkError('Format baris belum terbaca otomatis. Gunakan format: nama provider/nama produk/harga modal/harga jual/stok/stok alert atau klik Ekstrak AI.');
       return;
     }
     setBulkDrafts(parsed);
@@ -175,28 +178,47 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
 
   const handleParseBulkAI = async () => {
     setBulkError('');
+    setIsPartialAiScan(false);
     if (!bulkRawText.trim() && !bulkImageBase64) {
       setBulkError('Isi teks daftar produk atau unggah foto nota/daftar harga terlebih dahulu.');
       return;
     }
     setIsAiParsing(true);
     try {
-      const parsed = await parseBulkProductsWithAI(bulkRawText, bulkImageBase64, bulkImageMime);
-      if (parsed.length === 0) {
-        setBulkError('AI tidak menemukan baris produk yang valid.');
+      const { items, isPartial } = await parseBulkProductsWithAI(bulkRawText, bulkImageBase64, bulkImageMime);
+      if (items.length === 0) {
+        setBulkError(
+          isPartial
+            ? 'Batas panjang AI tercapai sebelum ada produk yang terbaca. Coba kurangi jumlah teks atau bagi per bagian.'
+            : 'Gemini AI tidak menemukan baris produk yang valid.'
+        );
       } else {
-        setBulkDrafts(parsed);
+        setBulkDrafts(items);
+        setIsPartialAiScan(isPartial);
       }
     } catch (err: any) {
-      setBulkError(err?.message || 'Gagal memproses dengan AI. Periksa koneksi internet.');
+      setBulkError(err?.message || 'Gagal memproses dengan Gemini AI. Periksa koneksi internet.');
     } finally {
       setIsAiParsing(false);
     }
   };
 
-  const handleBulkImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBulkImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    try {
+      const compressedDataUrl = await compressImage(file, 1400, 1400, 0.85);
+      const parts = compressedDataUrl.split(',');
+      if (parts.length === 2) {
+        setBulkImageBase64(parts[1]);
+        setBulkImageMime('image/jpeg');
+        setBulkImagePreview(compressedDataUrl);
+        setBulkError('');
+        return;
+      }
+    } catch {
+      // Fallback ke FileReader langsung bila canvas gagal
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const result = String(reader.result || '');
@@ -533,28 +555,51 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
               <div className="space-y-2">
                 <div>
-                  <label className="block text-[9.5px] font-black text-slate-600 dark:text-slate-300 uppercase mb-1">
-                    Tempel Teks Daftar Harga / Salinan Excel
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-[9.5px] font-black text-slate-600 dark:text-slate-300 uppercase">
+                      Tempel Daftar Produk (Teks / WA / Excel)
+                    </label>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[8.5px] font-black shrink-0 ${hasGeminiKey ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'}`}>
+                      {hasGeminiKey ? 'Gemini AI Siap' : 'API Key Belum Diset'}
+                    </span>
+                  </div>
+                  <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700 rounded-lg px-2 py-1 mb-1.5">
+                    Format: <span className="text-indigo-600 dark:text-indigo-400 font-black">nama provider/nama produk/harga modal/harga jual/stok/stok alert</span>
+                  </p>
                   <textarea
-                    rows={3}
+                    rows={4}
                     value={bulkRawText}
                     onChange={(e) => setBulkRawText(e.target.value)}
-                    placeholder={'Contoh:\nTSEL 3GB 5Hr = 14000 / 16000 (10)\nISAT 5GB 7Hr = 15000 / 18000 (5)'}
+                    placeholder={'Contoh format standar:\nTelkomsel/TSEL 5GB 7Hr/14000/16000/10/5\nIndosat/ISAT 10GB 30Hr/25000/28000/8/4\n\nAtau tempel teks daftar harga bebas / hasil foto untuk diekstrak Gemini AI.'}
                     className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-[11px] font-semibold text-slate-800 dark:text-white outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[9.5px] font-black text-slate-600 dark:text-slate-300 uppercase mb-1">
-                    Foto Nota / Daftar Harga (Opsional)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[9.5px] font-black text-slate-600 dark:text-slate-300 uppercase">
+                      Foto Nota / Daftar Harga (Gemini Vision)
+                    </label>
+                    {bulkImagePreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkImageBase64(undefined);
+                          setBulkImageMime(undefined);
+                          setBulkImagePreview(undefined);
+                        }}
+                        className="text-[9px] font-black text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Hapus Foto
+                      </button>
+                    )}
+                  </div>
                   <label className="min-h-[60px] border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center gap-2 p-2 cursor-pointer hover:border-blue-400 transition-colors bg-slate-50/70 dark:bg-slate-900/50">
                     {bulkImagePreview ? (
-                      <img src={bulkImagePreview} alt="Preview Nota" className="max-h-16 rounded-lg object-contain" />
+                      <img src={bulkImagePreview} alt="Preview Nota" className="max-h-20 rounded-lg object-contain" />
                     ) : (
                       <>
                         <ImagePlus className="w-4 h-4 text-blue-500 shrink-0" />
-                        <span className="text-[10px] font-bold text-slate-500">Pilih Foto Daftar Harga</span>
+                        <span className="text-[10px] font-bold text-slate-500">Pilih Foto Daftar Harga / Nota</span>
                       </>
                     )}
                     <input type="file" accept="image/*" onChange={handleBulkImageChange} className="hidden" />
@@ -578,9 +623,15 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
                   className="px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[10px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   {isAiParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Bot className="w-3.5 h-3.5 shrink-0" />}
-                  <span className="truncate">{isAiParsing ? 'Proses AI...' : 'Ekstrak AI (Teks/Foto)'}</span>
+                  <span className="truncate">{isAiParsing ? 'Proses Gemini...' : 'Ekstrak AI (Teks/Foto)'}</span>
                 </button>
               </div>
+
+              {isPartialAiScan && (
+                <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700 text-[9.5px] font-bold text-amber-800 dark:text-amber-300">
+                  Sebagian daftar terlalu panjang dan terpotong batas token AI. Item yang sudah terbaca tetap ditampilkan di bawah.
+                </div>
+              )}
 
               {bulkError && (
                 <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-700 text-[10px] font-bold text-rose-700 dark:text-rose-300">
@@ -588,7 +639,7 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
                 </div>
               )}
 
-              {/* PREVIEW HASIL PARSING (KARTU VERTIKAL RAMPING) */}
+              {/* PREVIEW HASIL PARSING (KARTU VERTIKAL RAMPING 6 FIELD) */}
               {bulkDrafts.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-1">
@@ -619,60 +670,78 @@ export const PaketDataProductModals: React.FC<PaketDataProductModalsProps> = ({
                           <input
                             type="text"
                             value={d.name}
+                            title="Nama Produk"
                             onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, name: e.target.value } : x))}
                             className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-black text-slate-900 dark:text-white"
                           />
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
-                          <select
-                            value={d.operator}
-                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, operator: e.target.value as PaketDataOperator } : x))}
-                            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[10px] font-bold"
-                          >
-                            {OPERATORS.map(op => <option key={op} value={op}>{op}</option>)}
-                          </select>
-                          <select
-                            value={normalizePaketDataCategory(d.category)}
-                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, category: e.target.value as PaketDataCategory } : x))}
-                            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[10px] font-bold"
-                          >
-                            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                          </select>
+                          <div>
+                            <span className="text-[8px] font-black uppercase text-slate-400 block mb-0.5">Provider</span>
+                            <select
+                              value={d.operator}
+                              onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, operator: e.target.value as PaketDataOperator } : x))}
+                              className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[10px] font-bold"
+                            >
+                              {OPERATORS.map(op => <option key={op} value={op}>{op}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <span className="text-[8px] font-black uppercase text-slate-400 block mb-0.5">Kategori</span>
+                            <select
+                              value={normalizePaketDataCategory(d.category)}
+                              onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, category: e.target.value as PaketDataCategory } : x))}
+                              className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[10px] font-bold"
+                            >
+                              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                          </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <div className="relative">
-                            <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[8.5px] font-black text-slate-400 pointer-events-none select-none">
-                              Rp
-                            </span>
+                        <div className="grid grid-cols-4 gap-1">
+                          <div>
+                            <span className="text-[8px] font-black uppercase text-slate-400 block mb-0.5">Modal</span>
                             <input
                               type="text"
                               inputMode="numeric"
                               title="Harga Modal"
                               value={formatInputRupiah(String(d.costPrice))}
                               onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, costPrice: parseNominal(e.target.value) } : x))}
-                              className="w-full text-right bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-5 pr-1.5 py-1 text-[10px] font-bold tabular-nums"
+                              className="w-full text-right bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold tabular-nums"
                             />
                           </div>
-                          <div className="relative">
-                            <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[8.5px] font-black text-slate-400 pointer-events-none select-none">
-                              Rp
-                            </span>
+                          <div>
+                            <span className="text-[8px] font-black uppercase text-slate-400 block mb-0.5">Jual</span>
                             <input
                               type="text"
                               inputMode="numeric"
                               title="Harga Jual"
                               value={formatInputRupiah(String(d.sellingPrice))}
                               onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, sellingPrice: parseNominal(e.target.value) } : x))}
-                              className="w-full text-right bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-5 pr-1.5 py-1 text-[10px] font-bold tabular-nums"
+                              className="w-full text-right bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold tabular-nums"
                             />
                           </div>
-                          <input
-                            type="number"
-                            title="Stok Awal"
-                            value={d.currentStock}
-                            onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, currentStock: Number(e.target.value) || 0 } : x))}
-                            className="w-full text-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-black tabular-nums"
-                          />
+                          <div>
+                            <span className="text-[8px] font-black uppercase text-slate-400 block mb-0.5">Stok</span>
+                            <input
+                              type="number"
+                              min={0}
+                              title="Stok Awal"
+                              value={d.currentStock}
+                              onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, currentStock: Math.max(0, Number(e.target.value) || 0) } : x))}
+                              className="w-full text-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-1 text-[10px] font-black tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-[8px] font-black uppercase text-amber-600 block mb-0.5">Alert</span>
+                            <input
+                              type="number"
+                              min={1}
+                              title="Stok Alert"
+                              value={d.minStockLevel}
+                              onChange={(e) => setBulkDrafts(prev => prev.map(x => x.tempId === d.tempId ? { ...x, minStockLevel: Math.max(1, Number(e.target.value) || 5) } : x))}
+                              className="w-full text-center bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-700 rounded-lg px-1 py-1 text-[10px] font-black tabular-nums text-amber-700 dark:text-amber-300"
+                            />
+                          </div>
                         </div>
                       </div>
                     ))}

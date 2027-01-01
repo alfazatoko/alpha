@@ -12,7 +12,8 @@ import {
   resolveSystemId,
   isPpobTx,
   getTransactionFinancials,
-  getTarikCashKeluar
+  getTarikCashKeluar,
+  extractAdminPindahFee
 } from '../lib/categoryHelper'
 
 interface RiwayatViewProps {
@@ -1041,6 +1042,7 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                         .replace(/\[\s*(?:ch|pindah|admin_pindah|ambil_owner|saldo_awal)\s*:?[^\]]*\]/gi, '')
                         .replace(/\s+/g, ' ')
                         .trim() || '-';
+                      const adminPindahFee = extractAdminPindahFee(t);
 
                       return (
                         <tr key={t.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/30 transition-colors">
@@ -1051,8 +1053,22 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                               {jenisLabel}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-xs text-slate-600 dark:text-slate-400 font-bold">{cleanKet}</td>
-                          <td className="py-2 px-3 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums">{t.nominal.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-3 text-xs text-slate-600 dark:text-slate-400 font-bold">
+                            <div>{cleanKet}</div>
+                            {adminPindahFee > 0 && (
+                              <div className="text-[10px] font-black text-amber-600 dark:text-amber-400 mt-0.5">
+                                Admin Pindah: -{formatRupiah(adminPindahFee)} • Keluar Asal: {formatRupiah(t.nominal + adminPindahFee)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-xs font-black text-right text-slate-900 dark:text-white tabular-nums">
+                            <div>{t.nominal.toLocaleString('id-ID')}</div>
+                            {adminPindahFee > 0 && (
+                              <div className="text-[9px] font-bold text-rose-500">
+                                -{adminPindahFee.toLocaleString('id-ID')} adm
+                              </div>
+                            )}
+                          </td>
                           <td className="py-2 px-3">
                             <div className="flex items-center justify-center gap-1.5">
                               {canEdit ? (
@@ -1616,6 +1632,16 @@ const RiwayatView: React.FC<RiwayatViewProps> = (props) => {
                                    .replace(/\s+/g, ' ')
                                    .trim() || '-'}
                                </div>
+
+                               {(() => {
+                                 const admPindah = extractAdminPindahFee(t);
+                                 if (admPindah <= 0) return null;
+                                 return (
+                                   <div className="text-[9px] font-black text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-block mt-0.5 w-fit">
+                                     Admin Pindah: -{formatRupiah(admPindah)} • Keluar: {formatRupiah(t.nominal + admPindah)}
+                                   </div>
+                                 );
+                               })()}
 
                                <div className="text-[9px] text-slate-400 font-bold mt-1">
                                   {(() => {

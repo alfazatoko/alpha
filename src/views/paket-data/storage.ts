@@ -472,8 +472,23 @@ export function normalizeOperatorName(raw: string, fallbackName = ''): PaketData
   return 'Lainnya';
 }
 
+function parseFlexiblePriceNumber(raw: string): number {
+  const cleaned = (raw || '').trim().toLowerCase().replace(/^rp\.?\s*/i, '');
+  if (!cleaned) return 0;
+  const kMatch = cleaned.match(/^(\d+(?:[.,]\d+)?)\s*(?:k|rb)\b/i);
+  if (kMatch) {
+    const val = parseFloat(kMatch[1].replace(',', '.'));
+    return isNaN(val) ? 0 : Math.round(val * 1000);
+  }
+  const digits = cleaned.replace(/[^0-9]/g, '');
+  return digits ? (parseInt(digits, 10) || 0) : 0;
+}
+
 /**
  * Parser teks lokal super cepat untuk salinan daftar harga WA/Excel tanpa bergantung API AI.
+ * Mendukung format utama:
+ *   nama provider/nama produk/harga modal/harga jual/stok/stok alert
+ * serta format '=', '|', ';', tab, maupun teks bebas seperti "TSEL 3GB 5Hr = 14000 / 16000 (10)".
  */
 export function parseBulkProductsText(rawText: string): BulkParsedProductDraft[] {
   const lines = (rawText || '')
@@ -484,14 +499,52 @@ export function parseBulkProductsText(rawText: string): BulkParsedProductDraft[]
   const drafts: BulkParsedProductDraft[] = [];
 
   for (const line of lines) {
-    // Lewati baris judul murni tanpa angka harga (misal "=== TELKOMSEL ===")
+    // Lewati baris header / judul murni tanpa angka harga
     if (/^[=\-*#\s]+[A-Za-z\s]+$/.test(line) && !/\d{3,}/.test(line)) continue;
+    if (/^nama\s*provider\s*[/=;|]/i.test(line)) continue;
 
-    // Jika format tabular dipisah tab, titik koma, atau koma kolom Excel
+    // Prioritas 1: Format 4-6 kolom: nama provider / nama produk / harga modal / harga jual / stok / stok alert
+    let structuredParts: string[] | null = null;
+    for (const sep of ['/', '=', '|', ';', '\t']) {
+      if (line.includes(sep)) {
+        const parts = line.split(sep).map(s => s.trim());
+        if (parts.length >= 4 && parts[0] && parts[1]) {
+          structuredParts = parts;
+          break;
+        }
+      }
+    }
+
+    if (structuredParts) {
+      const providerRaw = structuredParts[0];
+      const name = structuredParts[1];
+      const costPrice = parseFlexiblePriceNumber(structuredParts[2]);
+      const sellingPrice = parseFlexiblePriceNumber(structuredParts[3]) || costPrice;
+      const currentStock = structuredParts[4] ? Math.max(0, parseInt(structuredParts[4].replace(/[^0-9]/g, ''), 10) || 0) : 0;
+      const minStockRaw = structuredParts[5] ? parseInt(structuredParts[5].replace(/[^0-9]/g, ''), 10) : NaN;
+      const minStockLevel = !isNaN(minStockRaw) && minStockRaw > 0 ? minStockRaw : 5;
+
+      drafts.push({
+        tempId: generatePaketDataId('TMP'),
+        selected: true,
+        name,
+        operator: normalizeOperatorName(providerRaw, name),
+        category: 'Voucher',
+        costPrice,
+        sellingPrice,
+        currentStock,
+        minStockLevel,
+      });
+      continue;
+    }
+
+    // Prioritas 2: Format 3 kolom Excel (tab / titik koma / pipa): Nama | Modal | Jual | [Stok] | [Alert]
     const delimitedParts = line.includes('\t')
       ? line.split('\t').map(s => s.trim())
       : line.includes(';')
       ? line.split(';').map(s => s.trim())
+      : line.includes('|')
+      ? line.split('|').map(s => s.trim())
       : null;
 
     if (delimitedParts && delimitedParts.length >= 3) {
@@ -499,12 +552,13 @@ export function parseBulkProductsText(rawText: string): BulkParsedProductDraft[]
       if (!name) continue;
       const numericCols = delimitedParts
         .slice(1)
-        .map(p => parseInt(p.replace(/[^0-9]/g, ''), 10))
+        .map(p => parseFlexiblePriceNumber(p))
         .filter(n => !isNaN(n));
       if (numericCols.length >= 2) {
         const costPrice = numericCols[0] || 0;
         const sellingPrice = numericCols[1] || costPrice;
         const currentStock = numericCols[2] ?? 0;
+        const minStockLevel = numericCols[3] && numericCols[3] > 0 ? numericCols[3] : 5;
         const operator = detectOperatorFromName(name);
         drafts.push({
           tempId: generatePaketDataId('TMP'),
@@ -515,14 +569,14 @@ export function parseBulkProductsText(rawText: string): BulkParsedProductDraft[]
           costPrice,
           sellingPrice,
           currentStock,
-          minStockLevel: 5,
+          minStockLevel,
         });
         continue;
       }
     }
 
-    // Format teks bebas misal: "TSEL 3GB 5Hr = 14000 / 16000 (10)" atau "ISAT 5GB 15k 18k"
-    const normalized = line.replace(/(\d+)\s*[kK]\b/g, (_, num) => String(Number(num) * 1000));
+    // Prioritas 3: Format teks bebas misal: "TSEL 3GB 5Hr = 14000 / 16000 (10)" atau "ISAT 5GB 15k 18k"
+    const normalized = line.replace(/(\d+)\s*(?:k|rb)\b/gi, (_, num) => String(Number(num) * 1000));
     const numberMatches = [...normalized.matchAll(/(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,7}|\b\d{1,3}\b)/gi)];
     const bigNumbers = numberMatches
       .map(m => ({ raw: m[0], val: parseInt(m[1].replace(/[.,]/g, ''), 10), index: m.index ?? 0 }))
@@ -558,61 +612,122 @@ export function parseBulkProductsText(rawText: string): BulkParsedProductDraft[]
 }
 
 /**
- * Ekstraksi daftar produk massal menggunakan Gemini AI (mendukung teks bebas maupun gambar nota/daftar harga).
+ * Menyelamatkan objek JSON produk yang sudah lengkap jika respons Gemini terpotong batas token ([SCAN_PARTIAL]).
+ */
+function salvagePartialBulkJson(rawText: string): any[] {
+  const text = rawText.replace(/\[SCAN_PARTIAL\]/g, '').trim();
+  const clean = text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+
+  const start = clean.indexOf('[');
+  if (start === -1) return [];
+  const body = clean.slice(start);
+
+  try {
+    const r = JSON.parse(body.endsWith(']') ? body : body + ']');
+    if (Array.isArray(r) && r.length > 0) return r;
+  } catch {}
+
+  const lastBrace = body.lastIndexOf('}');
+  if (lastBrace > 0) {
+    try {
+      const r = JSON.parse(body.substring(0, lastBrace + 1) + ']');
+      if (Array.isArray(r) && r.length > 0) return r;
+    } catch {}
+  }
+
+  const matches = body.match(/\{[^{}]+\}/g);
+  if (matches) {
+    const salvaged = matches
+      .map(m => { try { return JSON.parse(m); } catch { return null; } })
+      .filter(Boolean)
+      .filter(obj => obj.name || obj.operator);
+    if (salvaged.length > 0) return salvaged;
+  }
+
+  return [];
+}
+
+/**
+ * Ekstraksi daftar produk massal menggunakan Gemini AI (mengadopsi logika upload massal halaman Voucher,
+ * mendukung teks acak, format nama provider/nama produk/harga modal/harga jual/stok/stok alert, maupun foto nota).
  */
 export async function parseBulkProductsWithAI(
   promptText: string,
   imageBase64?: string,
   imageMimeType?: string
-): Promise<BulkParsedProductDraft[]> {
-  const apiKey = localStorage.getItem('alphaPro_gemini_api_key') || '';
+): Promise<{ items: BulkParsedProductDraft[]; isPartial: boolean }> {
+  const apiKey = (localStorage.getItem('alphaPro_gemini_api_key') || '').trim();
   if (!apiKey) {
-    throw new Error('API Key Gemini belum diset (atur lewat ikon Bot Alpha di Beranda), atau gunakan Ekstrak Teks Instan (Offline).');
+    throw new Error('API Key Gemini belum diset. Silakan isi di pengaturan Bot Alpha (ikon bot di beranda) atau gunakan Ekstrak Instan.');
   }
 
-  const instruction = `Ekstrak daftar produk Voucher / Perdana / Pulsa konter dari input berikut menjadi JSON Array valid SAJA (tanpa markdown \`\`\` atau teks lain).
-Format tiap item:
-{
-  "name": "Nama Produk singkat & jelas",
-  "operator": "Telkomsel" | "Indosat" | "XL" | "Tri" | "Axis" | "Smartfren" | "Lainnya",
-  "category": "Voucher" | "Perdana" | "Pulsa" | "Lainnya",
-  "costPrice": number (harga modal dalam rupiah bulat, 0 jika tidak tercantum),
-  "sellingPrice": number (harga jual dalam rupiah bulat),
-  "currentStock": number (stok awal, 0 jika tidak tercantum)
-}
-Catatan input pengguna: ${promptText || 'Ekstrak semua baris produk dan harga dari gambar nota/daftar harga.'}`;
+  const systemPrompt = `Anda adalah sistem data extractor cerdas untuk aplikasi Paket Data & Voucher konter.
+Tugas Anda: Ekstrak SEMUA data produk dari teks berantakan maupun gambar nota/daftar harga.
+Abaikan kalimat obrolan atau header dekoratif yang tidak relevan.
+Konversi singkatan harga (misal: "25rb", "25k", "14.5k") menjadi angka rupiah utuh (25000, 14500).
+Jika input berbentuk baris dengan pemisah "/" atau "=" seperti "nama provider/nama produk/harga modal/harga jual/stok/stok alert", petakan tepat ke field yang sesuai.
+Kembalikan HANYA array JSON valid (tanpa markdown \`\`\` atau teks lain) dengan format per item:
+[{ "operator": "Telkomsel" | "Indosat" | "XL" | "Tri" | "Axis" | "Smartfren" | "Lainnya", "name": "string", "category": "Voucher" | "Perdana" | "Pulsa" | "Lainnya", "costPrice": number, "sellingPrice": number, "currentStock": number, "minStockLevel": number }]
+Jika stok alert tidak disebutkan, isi minStockLevel dengan 5. Jika stok awal tidak disebutkan, isi currentStock dengan 0. Jika harga modal tidak disebutkan, isi costPrice dengan 0. Jika operator tidak jelas, deteksi dari nama produk atau isi "Lainnya".
+PENTING: Output harus dimulai dari karakter "[" dan diakhiri "]". Jangan tambahkan teks penjelasan apapun.`;
+
+  const userPrompt = promptText.trim()
+    ? `Ekstrak semua produk paket data / voucher dari input berikut:\n${promptText}`
+    : 'Ekstrak semua baris produk paket data / voucher beserta harga modal, harga jual, dan stok dari foto nota/daftar harga ini.';
 
   const rawReply = await callGeminiAPI(
-    instruction,
+    userPrompt,
     [],
     apiKey,
-    undefined,
+    systemPrompt,
     4096,
     imageBase64 ? { mimeType: imageMimeType || 'image/jpeg', base64: imageBase64 } : null
   );
-  const cleaned = rawReply.replace(/```json/gi, '').replace(/```/g, '').trim();
-  const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
-  const jsonStr = arrayMatch ? arrayMatch[0] : cleaned;
-  const parsed = JSON.parse(jsonStr);
-  if (!Array.isArray(parsed)) return [];
 
-  return parsed
+  const isPartial = rawReply.includes('[SCAN_PARTIAL]');
+  let cleanReply = rawReply.replace(/\[SCAN_PARTIAL\]/g, '').trim();
+  cleanReply = cleanReply.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+
+  const arrayMatch = cleanReply.match(/(\[[\s\S]*\])/);
+  if (arrayMatch) cleanReply = arrayMatch[1];
+
+  let parsed: any[] = [];
+  try {
+    parsed = JSON.parse(cleanReply);
+    if (!Array.isArray(parsed)) parsed = [];
+  } catch {
+    if (isPartial) {
+      parsed = salvagePartialBulkJson(rawReply);
+    } else {
+      throw new Error(
+        'Gemini merespons tapi format JSON belum terbaca. Coba kurangi jumlah baris sekali scan atau gunakan Ekstrak Instan.'
+      );
+    }
+  }
+
+  const items = parsed
     .filter((item: any) => item && typeof item.name === 'string' && item.name.trim())
     .map((item: any) => {
       const name = String(item.name).trim();
       const cat = normalizePaketDataCategory(String(item.category || 'Voucher'));
+      const minRaw = Number(item.minStockLevel);
       return {
         tempId: generatePaketDataId('AI'),
         selected: true,
         name,
         operator: normalizeOperatorName(String(item.operator || ''), name),
         category: cat,
-        costPrice: Math.max(0, Number(item.costPrice) || 0),
-        sellingPrice: Math.max(0, Number(item.sellingPrice) || 0),
-        currentStock: Math.max(0, Number(item.currentStock) || 0),
-        minStockLevel: 5,
+        costPrice: Math.max(0, Math.round(Number(item.costPrice) || 0)),
+        sellingPrice: Math.max(0, Math.round(Number(item.sellingPrice) || 0)),
+        currentStock: Math.max(0, Math.round(Number(item.currentStock ?? item.stock) || 0)),
+        minStockLevel: !isNaN(minRaw) && minRaw > 0 ? Math.round(minRaw) : 5,
       };
     });
+
+  return { items, isPartial };
 }
 
 /**

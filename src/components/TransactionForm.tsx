@@ -1898,14 +1898,14 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       </div>
       
       {/* HEADER ACTION BUTTONS */}
-      <div className={cn("flex items-center gap-1.5 sm:gap-2 mb-3 px-2.5 sm:px-3", hideHeader ? "justify-end" : "justify-between")}>
+      <div className={cn("flex items-center gap-1.5 mb-3 px-1", hideHeader ? "justify-end" : "justify-between")}>
         {!hideHeader && (
           <div className="flex flex-col min-w-0 flex-1">
             <h2 className="text-[16px] sm:text-[21px] font-black text-[#1a1a1a] leading-none tracking-tight truncate">Form Transaksi</h2>
             <p className="text-[10px] sm:text-[12px] font-bold text-[#666666] leading-tight mt-0.5 truncate">Kategori Layanan</p>
           </div>
         )}
-        <div className="flex items-start gap-2 sm:gap-2.5 px-2 sm:px-2.5 py-1.5 mr-2 sm:mr-3 bg-white border border-gray-200 rounded-2xl shadow-sm shrink-0">
+        <div className="flex items-start gap-2 px-2 py-1.5 mr-0 bg-white border border-gray-200 rounded-2xl shadow-sm shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1994,7 +1994,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
       {activeTheme === 'TEMA_1' ? (
       <>
-      <div className="grid grid-cols-4 gap-1.5 mb-1.5 px-3">
+      <div className="grid grid-cols-4 gap-1.5 mb-1.5 px-0.5">
         {([
           { id: 'DIGITAL', label: customLabels['DIGITAL'] || 'Transfer', icon: 'fa-paper-plane', key: 'Q', ref: btnDigitalRef, active: 'from-blue-500 to-blue-700 shadow-blue-500/40', ic: 'text-blue-500', hov: 'hover:bg-blue-50 hover:border-blue-200' },
           { id: 'TARIK', label: customLabels['TARIK'] || 'Tarik Tunai', icon: 'fa-money-bill-transfer', key: 'W', ref: btnTarikRef, active: 'from-red-500 to-red-700 shadow-red-500/40', ic: 'text-red-500', hov: 'hover:bg-red-50 hover:border-red-200' },
@@ -2257,7 +2257,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         )}
 
         {/* KARTU UTAMA TEMA 1: KETERANGAN + NOMINAL/ADMIN + MULTI PAY + SIMPAN + RINGKASAN */}
-        <div className="mx-1.5 sm:mx-2 mb-2 bg-[#eef5ff] rounded-[24px] border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-2.5 py-2.5 space-y-2">
+        <div className="mx-0 mb-2 bg-[#eef5ff] rounded-2xl border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-1.5 py-2 space-y-2">
         <div className="mb-1.5">
           <RincianPenerimaField
             value={penerima}
@@ -2615,7 +2615,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       ) : activeTheme === 'TEMA_2' ? (
       <>
         {/* 4 TOMBOL LAYANAN */}
-        <div className="grid grid-cols-4 gap-1.5 mb-1.5 px-3">
+        <div className="grid grid-cols-4 gap-1.5 mb-1.5 px-0.5">
           {([
             { id: 'DIGITAL',   label: (customLabels['DIGITAL'] || 'TRANSFER').toUpperCase(),     icon: 'fa-paper-plane',        iconBg: '#0066ff' },
             { id: 'TARIK',     label: (customLabels['TARIK'] || 'TARIK TUNAI').toUpperCase(),  icon: 'fa-money-bill-transfer', iconBg: '#10b981' },
@@ -2663,7 +2663,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* SUMBER / METODE */}
         {activeMode === 'DIGITAL' && (
-          <div className="mb-1.5 px-3">
+          <div className="mb-1.5 px-0.5">
             <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, frontFourChannels.length + (extraPopupChannels.length > 0 ? 1 : 0))}, minmax(0, 1fr))` }}>
               {frontFourChannels.map(src => {
                 const normSumber = normalizeChannelKey(sumberAplikasi);
@@ -2739,7 +2739,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           </div>
         )}
         {activeMode === 'TARIK' && (
-          <div className="mb-2 px-3">
+          <div className="mb-2 px-0.5">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest flex items-center gap-1 shrink-0">
                 <i className="fa-solid fa-credit-card text-emerald-500"></i> Pilih Sumber Masuk:
@@ -2821,7 +2821,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* SUMBER KELUAR & MASUK ROW */}
         {activeMode === 'DIGITAL' && (
-          <div className="px-3 grid grid-cols-2 gap-2 mb-2">
+          <div className="px-0.5 grid grid-cols-2 gap-1.5 mb-2">
             {/* KOLOM 1: UANG KELUAR */}
             <div 
               className="flex items-center gap-2 bg-white rounded-full px-1.5 py-1 pr-2.5 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.1)] border border-slate-100 cursor-pointer hover:border-red-300 transition-all"
@@ -2869,7 +2869,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* Banner Aksesoris Tema 2 */}
         {activeMode === 'AKSESORIS' && (
-          <div className="mb-2 px-3 animate-in fade-in slide-in-from-top-2">
+          <div className="mb-2 px-0.5 animate-in fade-in slide-in-from-top-2">
             <div 
               onClick={() => setClassicPopupMode('AKSESORIS')}
               className="flex items-center justify-between bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl px-3 py-1.5 cursor-pointer hover:border-purple-400 hover:shadow-sm transition-all"
@@ -2894,7 +2894,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         )}
 
         {/* KARTU UTAMA TERPADU: KETERANGAN + NOMINAL/ADMIN + MULTI PAY + SIMPAN */}
-        <div className="mx-1.5 sm:mx-2 mb-2 bg-[#eef5ff] rounded-[24px] border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-2.5 py-2.5 space-y-2">
+        <div className="mx-0 mb-2 bg-[#eef5ff] rounded-2xl border-[1.5px] border-blue-200/90 shadow-[0_3px_14px_-4px_rgba(0,102,255,0.14)] px-1.5 py-2 space-y-2">
         {/* RINCIAN PENERIMA */}
         <RincianPenerimaField
           value={penerima}
@@ -3231,7 +3231,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       ) : (
       <>
         {/* TEMA 3 LAYOUT (KOMPAK & SIDEBAR) */}
-        <div className="px-4">
+        <div className="px-0.5">
         <button 
           ref={btnTema3MainRef}
           onClick={() => { 
@@ -3271,7 +3271,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* SUMBER KELUAR & MASUK ROW - TEMA 3 */}
         {activeMode === 'DIGITAL' && (
-          <div className="mb-4 px-5 animate-in fade-in slide-in-from-top-2">
+          <div className="mb-4 px-0.5 animate-in fade-in slide-in-from-top-2">
             <div className="grid grid-cols-2 gap-2">
               {/* KOLOM 1: UANG KELUAR */}
               <div 
@@ -3320,7 +3320,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {/* Banner Aksesoris Tema 3 */}
         {activeMode === 'AKSESORIS' && (
-          <div className="mb-3 px-5 animate-in fade-in slide-in-from-top-2">
+          <div className="mb-3 px-0.5 animate-in fade-in slide-in-from-top-2">
             <div 
               onClick={() => setClassicPopupMode('AKSESORIS')}
               className="flex items-center justify-between bg-purple-50/60 border border-purple-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-purple-400 transition-all shadow-sm"
@@ -3344,7 +3344,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         )}
 
         {/* KETERANGAN ROW */}
-        <div className="mb-4 px-5">
+        <div className="mb-4 px-0.5">
           <div className="mb-2">
             <RincianPenerimaField
               value={penerima}
@@ -3651,8 +3651,8 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         <div className={cn(
           "bg-white relative overflow-hidden animate-in slide-in-from-bottom-4 fade-in",
           activeTheme !== 'TEMA_3'
-            ? "mx-1.5 sm:mx-2 mt-2.5 border border-slate-200/90 rounded-2xl p-2.5 px-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]"
-            : "mt-4 border border-gray-200 rounded-[1.25rem] p-3 shadow-sm"
+            ? "mx-0 mt-2.5 border border-slate-200/90 rounded-2xl p-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]"
+            : "mt-4 border border-gray-200 rounded-[1.25rem] p-2.5 shadow-sm"
         )}>
           <div className={cn("flex items-center justify-between", activeTheme !== 'TEMA_3' ? "mb-1.5" : "mb-2")}>
             <div className="flex items-center gap-2">

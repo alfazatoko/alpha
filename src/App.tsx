@@ -4080,9 +4080,13 @@ const MainApp: React.FC<MainAppProps> = ({
     }
 
     const kasirLabel = kasirList[finalKasirId]?.name || finalKasirId
+    const totalKeluar = nominal + adminPindah
+    const toastMsg = adminPindah > 0
+      ? `Berhasil pindah Rp ${totalKeluar.toLocaleString('id-ID')} (Masuk Rp ${nominal.toLocaleString('id-ID')}, Admin Rp ${adminPindah.toLocaleString('id-ID')}) (${getEpLabel(fromId)} → ${getEpLabel(toId)}) • ${kasirLabel}`
+      : `Berhasil pindah Rp ${nominal.toLocaleString('id-ID')} (${getEpLabel(fromId)} → ${getEpLabel(toId)}) • ${kasirLabel}`
     commitSaldoTransaction(
       newTx,
-      `Berhasil pindah Rp ${nominal.toLocaleString('id-ID')} (${getEpLabel(fromId)} → ${getEpLabel(toId)}) • ${kasirLabel}`,
+      toastMsg,
       () => {
         onSuccess?.()
       }
@@ -5903,7 +5907,7 @@ const MainApp: React.FC<MainAppProps> = ({
                 activeStoreId={activeStoreId}
               />
 
-              <div className="px-2 mt-2 pb-24 relative z-10">
+              <div className="px-1.5 mt-1.5 pb-24 relative z-10">
                 <TransactionForm 
                   onSave={handleSimpanTransaksi as any} 
                   isSaving={isSaving} 

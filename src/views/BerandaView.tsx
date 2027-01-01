@@ -11,10 +11,10 @@ import SummaryCards from '../components/SummaryCards'
 import PosKasirView from './PosKasirView'
 import type { Transaction, Store } from '../types'
 import { saveKasirAccounts, type KasirAccount } from '../components/LoginScreen'
-import ProfitOwnerView from './ProfitOwnerView'
+import ProfitOwnerView, { getCategoryColor } from './ProfitOwnerView'
 import { printThermalReceipt, isAndroidBridgeAvailable } from '../lib/printerService'
 import { AbsenSelfieGalleryModal } from '../components/AbsenSelfieGalleryModal'
-import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials, sumWalletCashAndBankDeltas, calculateWalletBalances, isWalletModeEnabled, getTarikCashKeluar, type TransferSystemId, type WalletEndpointId, type WalletChannelKey } from '../lib/categoryHelper'
+import { isDigitalTransferTx, getStoredCustomLabels, getTransactionDisplayTitle, parseTransactionDetails, getTransactionFinancials, sumWalletCashAndBankDeltas, calculateWalletBalances, isWalletModeEnabled, getTarikCashKeluar, extractAdminPindahFee, type TransferSystemId, type WalletEndpointId, type WalletChannelKey } from '../lib/categoryHelper'
 interface BerandaViewProps {
   active: boolean
   activeView: string
@@ -5560,6 +5560,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   const [grafikRange, setGrafikRange] = useState<'harian'|'mingguan'|'bulanan'>('harian')
   const [grafikType, setGrafikType] = useState<'bar'|'line'|'pie'>('bar')
   const [grafikRefreshKey, setGrafikRefreshKey] = useState(0)
+  const [showAllGrafikCategories, setShowAllGrafikCategories] = useState(false)
 
   // Performa State
   const [performaRange, setPerformaRange] = useState<'harian'|'mingguan'|'bulanan'>('bulanan')
@@ -5590,6 +5591,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
   // Analytics State
   const [analyticsData, setAnalyticsData] = useState<any[]>([])
   const [analyticsRawData, setAnalyticsRawData] = useState<any[]>([])
+  const [analyticsAdminPindahTxs, setAnalyticsAdminPindahTxs] = useState<any[]>([])
   const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(false)
 
   const activeOwnerSubView = (props.activeView?.startsWith('view-owner-') && props.activeView !== 'view-owner-paket-data') ? props.activeView.replace('view-owner-', '') : null
@@ -5623,6 +5625,14 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
 
           // Helper to process and aggregate rows safely
           const processTransactions = (rows: any[]) => {
+            const adminPindahRows = rows.filter(r => {
+              if (!r) return false
+              if (storeId !== 'all' && r.store_id && r.store_id !== storeId) return false
+              const txDay = typeof r.timestamp === 'string' ? r.timestamp.substring(0, 10) : ''
+              if (startStr && txDay < startStr) return false
+              return extractAdminPindahFee(r) > 0
+            })
+
             const valid = rows.filter(r => {
               if (!isPureSalesTx(r)) return false
               if (storeId !== 'all' && r.store_id && r.store_id !== storeId) return false
@@ -5638,15 +5648,22 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
               if (!acc[key]) {
                 acc[key] = { kasir_id: kId, tanggal: day, total_omzet: 0, total_transaksi: 0, total_admin: 0 }
               }
-              acc[key].total_omzet += Number(row.nominal || 0)
+              const txStoreId = row.store_id || (storeId !== 'all' ? storeId : undefined)
+              const txLabels = txStoreId ? getStoredCustomLabels(txStoreId) : ownerCustomLabels
+              const fin = getTransactionFinancials(row, txLabels)
+              const isTarik = (row.kategori || '').toLowerCase() === 'tarik tunai'
+              if (!isTarik) {
+                acc[key].total_omzet += fin.modalRiil
+              }
               acc[key].total_transaksi += 1
-              acc[key].total_admin += Number(row.admin_fee ?? row.adminFee ?? 0)
+              acc[key].total_admin += fin.adminBersih
               return acc
             }, {} as Record<string, any>)
 
             return {
               grouped: Object.values(aggregated),
-              raw: valid
+              raw: valid,
+              adminPindahRows
             }
           }
 
@@ -5659,6 +5676,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
           if (localResult.grouped.length > 0 && isSubscribed) {
             setAnalyticsData(localResult.grouped)
             setAnalyticsRawData(localResult.raw)
+          }
+          if (isSubscribed) {
+            setAnalyticsAdminPindahTxs(localResult.adminPindahRows)
           }
 
           // 2. Muat langsung dari tabel rekap instan database (profit_harian)
@@ -5885,6 +5905,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 setAnalyticsData(remoteResult.grouped);
               }
               setAnalyticsRawData(remoteResult.raw);
+              setAnalyticsAdminPindahTxs(remoteResult.adminPindahRows);
             }
           } catch (e) {
             console.warn('Raw fetch error:', e);
@@ -10242,8 +10263,12 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   const fromGrouped = filteredAnalytics.filter(r => r.tanggal && r.tanggal.startsWith(prefix))
                                                        .reduce((s, r) => s + Number(r.total_omzet || 0), 0);
                   if (fromGrouped > 0) return fromGrouped;
-                  return filteredRawTxs.filter(t => isPureSalesTx(t) && t.timestamp && t.timestamp.startsWith(prefix))
-                                       .reduce((s, t) => s + Number(t.nominal || 0), 0);
+                  return filteredRawTxs.filter(t => isPureSalesTx(t) && (t.kategori || '').toLowerCase() !== 'tarik tunai' && t.timestamp && t.timestamp.startsWith(prefix))
+                                       .reduce((s, t) => {
+                                         const txStoreId = t.store_id || (ownerEffectiveStoreId !== 'all' ? ownerEffectiveStoreId : undefined);
+                                         const txLabels = txStoreId ? getStoredCustomLabels(txStoreId) : ownerCustomLabels;
+                                         return s + getTransactionFinancials(t, txLabels).modalRiil;
+                                       }, 0);
                 };
 
                 const adminByPrefix = (prefix: string) => {
@@ -10251,7 +10276,23 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                                        .reduce((s, r) => s + Number(r.total_admin || 0), 0);
                   if (fromGrouped > 0) return fromGrouped;
                   return filteredRawTxs.filter(t => isPureSalesTx(t) && t.timestamp && t.timestamp.startsWith(prefix))
-                                       .reduce((s, t) => s + Number(t.adminFee ?? (t as any).admin_fee ?? 0), 0);
+                                       .reduce((s, t) => {
+                                         const txStoreId = t.store_id || (ownerEffectiveStoreId !== 'all' ? ownerEffectiveStoreId : undefined);
+                                         const txLabels = txStoreId ? getStoredCustomLabels(txStoreId) : ownerCustomLabels;
+                                         return s + getTransactionFinancials(t, txLabels).adminBersih;
+                                       }, 0);
+                };
+
+                const adminPindahByPrefix = (prefix: string) => {
+                  return analyticsAdminPindahTxs
+                    .filter(t => {
+                      if (!t.timestamp || !t.timestamp.startsWith(prefix)) return false;
+                      if (grafikFilterKasir !== 'Semua') {
+                        return (t.kasir_id || '').trim().toLowerCase() === grafikFilterKasir.trim().toLowerCase();
+                      }
+                      return true;
+                    })
+                    .reduce((s, t) => s + extractAdminPindahFee(t), 0);
                 };
 
                 // Trend Data generation based on range
@@ -10326,7 +10367,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                 const totalVolume = trendData.reduce((sum, d) => sum + d.value, 0);
                 const totalItems = trendData.reduce((sum, d) => sum + d.count, 0);
                 const avgTransaction = totalItems > 0 ? Math.round(totalVolume / totalItems) : 0;
-                const totalAdminLaba = trendData.reduce((sum, d) => sum + d.admin, 0);
+                const totalAdminKotor = trendData.reduce((sum, d) => sum + d.admin, 0);
+                const totalBiayaAdminPindahGrafik = trendData.reduce((sum, d) => sum + adminPindahByPrefix(d.dateKey), 0);
+                const totalAdminLaba = totalAdminKotor - totalBiayaAdminPindahGrafik;
                 const maxTrendVal = Math.max(...trendData.map(d => d.value), 1);
                 const peakTrendItem = trendData.reduce((prev, curr) => (curr.value > prev.value ? curr : prev), trendData[0] || { value: 0, label: '-' });
 
@@ -10342,7 +10385,7 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                   return activeDateKeys.has(dayKey);
                 };
 
-                // Breakdown Kategori Penjualan (Hanya transaksi riil pada rentang terpilih)
+                // Breakdown Kategori Penjualan (Mendukung seluruh 10 dompet + label custom per toko)
                 const kategoriMap = new Map<string, { nominal: number; count: number }>();
                 if (filteredRawTxs && filteredRawTxs.length > 0) {
                   filteredRawTxs.forEach(t => {
@@ -10351,9 +10394,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                     const txStoreId = t.store_id || (ownerEffectiveStoreId !== 'all' ? ownerEffectiveStoreId : undefined);
                     const txLabels = txStoreId ? getStoredCustomLabels(txStoreId) : ownerCustomLabels;
                     const cat = getTransactionDisplayTitle(t, txLabels);
+                    const fin = getTransactionFinancials(t, txLabels);
                     const prev = kategoriMap.get(cat) || { nominal: 0, count: 0 };
                     kategoriMap.set(cat, {
-                      nominal: prev.nominal + (Number(t.nominal) || 0),
+                      nominal: prev.nominal + fin.modalRiil,
                       count: prev.count + 1
                     });
                   });
@@ -10548,7 +10592,9 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                       <div className="bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600 p-4 rounded-2xl text-white shadow-md shadow-orange-500/10 relative overflow-hidden group">
                         <div className="absolute -right-3 -top-3 w-16 h-16 bg-white/10 rounded-full blur-xl group-hover:scale-150 transition-transform duration-700"></div>
                         <div className="flex items-center justify-between mb-2">
-                          <p className="text-[9px] font-black text-amber-100 uppercase tracking-widest">Laba / Admin Fee</p>
+                          <p className="text-[9px] font-black text-amber-100 uppercase tracking-widest">
+                            {totalBiayaAdminPindahGrafik > 0 ? 'Laba Bersih Owner' : 'Laba / Admin Fee'}
+                          </p>
                           <span className="w-6 h-6 rounded-lg bg-white/20 flex items-center justify-center text-[10px]">
                             <i className="fa-solid fa-coins"></i>
                           </span>
@@ -10556,8 +10602,10 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                         <h3 className="text-base sm:text-lg font-black text-white truncate tabular-nums">
                           Rp {totalAdminLaba.toLocaleString('id-ID')}
                         </h3>
-                        <p className="text-[9px] text-amber-100 mt-1 font-bold">
-                          {totalItems > 0 ? `Rata-rata Rp ${Math.round(totalAdminLaba / totalItems).toLocaleString('id-ID')} / trx` : '-'}
+                        <p className="text-[9px] text-amber-100 mt-1 font-bold truncate">
+                          {totalBiayaAdminPindahGrafik > 0
+                            ? `Kotor Rp ${totalAdminKotor.toLocaleString('id-ID')} • Adm Pindah -Rp ${totalBiayaAdminPindahGrafik.toLocaleString('id-ID')}`
+                            : (totalItems > 0 ? `Rata-rata Rp ${Math.round(totalAdminLaba / totalItems).toLocaleString('id-ID')} / trx` : '-')}
                         </p>
                       </div>
 
@@ -10858,11 +10906,11 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                           </div>
                         ) : (
                           <div className="space-y-3 flex-1 flex flex-col justify-center">
-                            {categoryData.slice(0, 5).map((cat, idx) => {
+                            {(showAllGrafikCategories ? categoryData : categoryData.slice(0, 5)).map((cat, idx) => {
                               const pct = ((cat.value / totalCatNominal) * 100);
-                              const color = categoryColors[idx % categoryColors.length];
+                              const color = getCategoryColor(cat.label, ownerCustomLabels) || categoryColors[idx % categoryColors.length];
                               return (
-                                <div key={idx} className="space-y-1">
+                                <div key={cat.label} className="space-y-1">
                                   <div className="flex items-center justify-between text-[11px]">
                                     <div className="flex items-center gap-2 min-w-0">
                                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }}></span>
@@ -10883,6 +10931,17 @@ const BerandaView: React.FC<BerandaViewProps> = (props) => {
                                 </div>
                               );
                             })}
+                            {categoryData.length > 5 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllGrafikCategories(prev => !prev)}
+                                className="mt-1 w-full py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-[9.5px] font-black uppercase text-slate-600 transition-all cursor-pointer"
+                              >
+                                {showAllGrafikCategories
+                                  ? 'Sembunyikan Sebagian'
+                                  : `Lihat Semua (${categoryData.length} Dompet / Kategori)`}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>

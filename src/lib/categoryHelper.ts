@@ -1444,6 +1444,21 @@ export const resolveWalletEndpoint = (
 export const WALLET_CH_TAG_REGEX = /\[\s*CH:(BANK|ewallet|PPOB|BANK_2|PPOB_2|APP_6|APP_7|APP_8|APP_9|APP_10|UMUM)\s*\]/i;
 
 /**
+ * Mengekstrak nominal biaya admin pindah saldo dari tag [ADMIN_PINDAH:...] pada transaksi Pindah Saldo.
+ */
+export const extractAdminPindahFee = (
+  txOrKet: { kategori?: string; keterangan?: string } | string | null | undefined
+): number => {
+  const ket = typeof txOrKet === 'string' ? txOrKet : (txOrKet?.keterangan || '');
+  if (typeof txOrKet !== 'string' && txOrKet) {
+    const kat = (txOrKet.kategori || '').trim().toLowerCase();
+    if (kat !== 'isi pindah saldo' && !/\[\s*PINDAH:/i.test(ket)) return 0;
+  }
+  const match = ket.match(/\[\s*ADMIN_PINDAH:(\d+)\s*\]/i);
+  return match ? (parseInt(match[1], 10) || 0) : 0;
+};
+
+/**
  * Mengekstrak channel dompet dari teks keterangan transaksi Closing / Operan Saldo.
  * Prioritas 1: Tag eksplisit [CH:<SYSTEM_ID>] (mendukung BANK..APP_10 & UMUM).
  * Prioritas 2: Fallback ke pencocokan label tampilan / alias lewat resolveWalletEndpoint.
@@ -1659,6 +1674,7 @@ export const calculateWalletBalances = (
         const dstId = resolveWalletEndpoint(pindahMatch[2], labels);
         const srcName = getEndpointDisplayName(srcId);
         const dstName = getEndpointDisplayName(dstId);
+        const adminSuffix = adminPindah > 0 ? ` (Admin Rp ${adminPindah.toLocaleString('id-ID')})` : '';
 
         // Keluar dari sumber
         if (srcId === 'LACI') {
@@ -1671,7 +1687,7 @@ export const calculateWalletBalances = (
             id: txId,
             timestamp: txTime,
             type: 'PINDAH_KELUAR',
-            label: `Pindah ke ${dstName}`,
+            label: `Pindah ke ${dstName}${adminSuffix}`,
             amount: -(nominal + adminPindah),
             adminPindah,
             kasirId: tx.kasir_id,
@@ -1686,7 +1702,7 @@ export const calculateWalletBalances = (
             id: txId,
             timestamp: txTime,
             type: 'PINDAH_KELUAR',
-            label: `Pindah ke ${dstName}`,
+            label: `Pindah ke ${dstName}${adminSuffix}`,
             amount: -(nominal + adminPindah),
             adminPindah,
             kasirId: tx.kasir_id,
